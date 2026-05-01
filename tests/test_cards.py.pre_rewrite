@@ -1,0 +1,326 @@
+"""Tests for the prospect card renderer."""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from diamond_projections.cards import render_prospect_card, render_cards_from_predictions
+
+import pandas as pd
+
+
+@pytest.fixture
+def sample_player_data():
+    return {
+        "name": "Test Prospect",
+        "position": "SS",
+        "age": 21,
+        "org": "NYY",
+        "level": "AA",
+        "draft_year": 2022,
+        "player_type": "hitter",
+    }
+
+
+@pytest.fixture
+def sample_predictions():
+    return {
+        "p_mlber": 0.72,
+        "p_star": 0.28,
+        "projected_career_war": 12.4,
+        "projected_peak_war": 3.8,
+        "role_tier": "Starter",
+        "milbe_woba": 0.328,
+        "k_pct": 0.18,
+        "bb_pct": 0.10,
+    }
+
+
+@pytest.fixture
+def sample_predictions_with_tiers():
+    return {
+        "p_mlber": 0.72,
+        "p_star": 0.28,
+        "projected_career_war": 12.4,
+        "projected_peak_war": 3.8,
+        "role_tier": "Starter",
+        "milbe_woba": 0.328,
+        "k_pct": 0.18,
+        "bb_pct": 0.10,
+        "p_elite": 0.02,
+        "p_allstar": 0.10,
+        "p_starter": 0.25,
+        "p_platoon": 0.35,
+        "p_bust": 0.28,
+    }
+
+
+@pytest.fixture
+def sample_comps():
+    return [
+        {"name": "Player A", "similarity": 0.85, "career_war": 25.3, "is_mlber": True, "is_star": True},
+        {"name": "Player B", "similarity": 0.78, "career_war": 8.1, "is_mlber": True, "is_star": False},
+        {"name": "Player C", "similarity": 0.74, "career_war": 1.2, "is_mlber": False, "is_star": False},
+    ]
+
+
+@pytest.fixture
+def sample_trajectory():
+    return [
+        {"year": 2022, "milbe_stat": 0.290},
+        {"year": 2023, "milbe_stat": 0.310},
+        {"year": 2024, "milbe_stat": 0.328},
+    ]
+
+
+class TestRenderProspectCard:
+    def test_basic_render(self, sample_player_data, sample_predictions, tmp_path):
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions,
+            output_path=tmp_path / "test_card.png",
+        )
+        assert path.exists()
+        assert path.suffix == ".png"
+        assert os.path.getsize(path) > 1000  # non-trivial file
+
+    def test_render_with_comps(self, sample_player_data, sample_predictions, sample_comps, tmp_path):
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions,
+            comps=sample_comps,
+            output_path=tmp_path / "test_card_comps.png",
+        )
+        assert path.exists()
+
+    def test_render_with_trajectory(self, sample_player_data, sample_predictions, sample_trajectory, tmp_path):
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions,
+            trajectory=sample_trajectory,
+            output_path=tmp_path / "test_card_traj.png",
+        )
+        assert path.exists()
+
+    def test_render_full_card(self, sample_player_data, sample_predictions, sample_comps, sample_trajectory, tmp_path):
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions,
+            comps=sample_comps,
+            trajectory=sample_trajectory,
+            output_path=tmp_path / "test_card_full.png",
+        )
+        assert path.exists()
+
+    def test_render_with_tier_probabilities(self, sample_player_data, sample_predictions_with_tiers, sample_comps, sample_trajectory, tmp_path):
+        """Card with stacked outcome tier bar should render correctly."""
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions_with_tiers,
+            comps=sample_comps,
+            trajectory=sample_trajectory,
+            output_path=tmp_path / "test_card_tiers.png",
+        )
+        assert path.exists()
+        assert os.path.getsize(path) > 1000
+
+    def test_render_with_tier_probabilities_no_comps(self, sample_player_data, sample_predictions_with_tiers, tmp_path):
+        """Card with tier bar but no comps/trajectory."""
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions_with_tiers,
+            output_path=tmp_path / "test_card_tiers_only.png",
+        )
+        assert path.exists()
+
+    def test_render_pitcher(self, tmp_path):
+        path = render_prospect_card(
+            player_data={
+                "name": "Test Pitcher",
+                "position": "RHP",
+                "age": 22,
+                "org": "LAD",
+                "level": "AAA",
+                "draft_year": 2021,
+                "player_type": "pitcher",
+            },
+            predictions={
+                "p_mlber": 0.55,
+                "p_star": 0.15,
+                "projected_career_war": 6.2,
+                "projected_peak_war": 2.1,
+                "role_tier": "Starter",
+                "milbe_fip": 3.45,
+                "k_pct": 0.27,
+                "bb_pct": 0.08,
+            },
+            output_path=tmp_path / "test_pitcher.png",
+        )
+        assert path.exists()
+
+    def test_render_elite_tier(self, sample_player_data, tmp_path):
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions={
+                "p_mlber": 0.95,
+                "p_star": 0.80,
+                "projected_career_war": 45.0,
+                "projected_peak_war": 8.5,
+                "role_tier": "Elite",
+                "milbe_woba": 0.380,
+                "k_pct": 0.12,
+                "bb_pct": 0.14,
+                "p_elite": 0.25,
+                "p_allstar": 0.35,
+                "p_starter": 0.25,
+                "p_platoon": 0.10,
+                "p_bust": 0.05,
+            },
+            output_path=tmp_path / "test_elite.png",
+        )
+        assert path.exists()
+
+    def test_render_minimal_data(self, tmp_path):
+        """Card should render even with missing/minimal data."""
+        path = render_prospect_card(
+            player_data={"name": "Minimal Player", "player_type": "hitter"},
+            predictions={"p_mlber": 0.1, "p_star": 0.01},
+            output_path=tmp_path / "test_minimal.png",
+        )
+        assert path.exists()
+
+    def test_default_output_path(self, sample_player_data, sample_predictions):
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions,
+        )
+        assert path.exists()
+        assert "cards" in str(path.parent)
+        # Clean up
+        path.unlink(missing_ok=True)
+
+    def test_render_zero_probabilities(self, tmp_path):
+        path = render_prospect_card(
+            player_data={"name": "Zero Prob", "player_type": "hitter"},
+            predictions={
+                "p_mlber": 0.0,
+                "p_star": 0.0,
+                "projected_career_war": 0.0,
+                "projected_peak_war": 0.0,
+                "role_tier": "Org Depth",
+                "milbe_woba": 0.250,
+                "k_pct": 0.30,
+                "bb_pct": 0.05,
+                "p_elite": 0.0,
+                "p_allstar": 0.0,
+                "p_starter": 0.0,
+                "p_platoon": 0.0,
+                "p_bust": 1.0,
+            },
+            output_path=tmp_path / "test_zero.png",
+        )
+        assert path.exists()
+
+    def test_render_dense_trajectory(self, sample_player_data, sample_predictions, tmp_path):
+        """Test that a dense trajectory with many close points doesn't overlap."""
+        trajectory = [
+            {"year": 2020, "milbe_stat": 0.280, "level": "A"},
+            {"year": 2021, "milbe_stat": 0.285, "level": "A"},
+            {"year": 2022, "milbe_stat": 0.290, "level": "A+"},
+            {"year": 2023, "milbe_stat": 0.295, "level": "AA"},
+            {"year": 2024, "milbe_stat": 0.310, "level": "AA"},
+            {"year": 2025, "milbe_stat": 0.328, "level": "AAA"},
+        ]
+        path = render_prospect_card(
+            player_data=sample_player_data,
+            predictions=sample_predictions,
+            trajectory=trajectory,
+            output_path=tmp_path / "test_dense_traj.png",
+        )
+        assert path.exists()
+
+
+class TestRenderCardsFromPredictions:
+    def test_batch_render(self, tmp_path):
+        df = pd.DataFrame({
+            "player_id": [1, 2, 3],
+            "player_type": ["hitter", "hitter", "pitcher"],
+            "p_mlber": [0.8, 0.5, 0.3],
+            "p_star": [0.4, 0.1, 0.05],
+            "projected_career_war": [20.0, 5.0, 2.0],
+            "projected_peak_war": [5.0, 1.5, 0.8],
+            "role_tier": ["All-Star", "Starter", "Platoon-Bench"],
+            "milbe_woba": [0.350, 0.310, 0.0],
+            "milbe_fip": [0.0, 0.0, 3.8],
+            "k_pct": [0.15, 0.22, 0.25],
+            "bb_pct": [0.12, 0.08, 0.09],
+        })
+        names = {1: "Star Player", 2: "Good Player", 3: "Pitcher Guy"}
+        meta = {
+            1: {"position": "CF", "age": 20, "org": "ATL", "level": "AA", "draft_year": 2023},
+            2: {"position": "1B", "age": 23, "org": "SEA", "level": "AAA", "draft_year": 2021},
+            3: {"position": "LHP", "age": 22, "org": "STL", "level": "A+", "draft_year": 2022},
+        }
+
+        paths = render_cards_from_predictions(
+            predictions_df=df,
+            player_names=names,
+            player_meta=meta,
+            output_dir=tmp_path,
+        )
+        assert len(paths) == 3
+        assert all(p.exists() for p in paths)
+
+    def test_batch_render_with_tier_probs(self, tmp_path):
+        """Batch render should pass tier probabilities through to cards."""
+        df = pd.DataFrame({
+            "player_id": [1, 2],
+            "player_type": ["hitter", "hitter"],
+            "p_mlber": [0.8, 0.5],
+            "p_star": [0.4, 0.1],
+            "projected_career_war": [20.0, 5.0],
+            "projected_peak_war": [5.0, 1.5],
+            "role_tier": ["All-Star", "Starter"],
+            "milbe_woba": [0.350, 0.310],
+            "k_pct": [0.15, 0.22],
+            "bb_pct": [0.12, 0.08],
+            "p_elite": [0.05, 0.01],
+            "p_allstar": [0.20, 0.05],
+            "p_starter": [0.30, 0.20],
+            "p_platoon": [0.25, 0.24],
+            "p_bust": [0.20, 0.50],
+        })
+        names = {1: "Star Player", 2: "Good Player"}
+        meta = {
+            1: {"position": "CF", "age": 20, "org": "ATL", "level": "AA", "draft_year": 2023},
+            2: {"position": "1B", "age": 23, "org": "SEA", "level": "AAA", "draft_year": 2021},
+        }
+
+        paths = render_cards_from_predictions(
+            predictions_df=df,
+            player_names=names,
+            player_meta=meta,
+            output_dir=tmp_path,
+        )
+        assert len(paths) == 2
+        assert all(p.exists() for p in paths)
+
+    def test_max_cards_limit(self, tmp_path):
+        df = pd.DataFrame({
+            "player_id": range(10),
+            "player_type": ["hitter"] * 10,
+            "p_mlber": [0.9 - i * 0.05 for i in range(10)],
+            "p_star": [0.5 - i * 0.03 for i in range(10)],
+        })
+        names = {i: f"Player {i}" for i in range(10)}
+        meta = {i: {} for i in range(10)}
+
+        paths = render_cards_from_predictions(
+            predictions_df=df,
+            player_names=names,
+            player_meta=meta,
+            output_dir=tmp_path,
+            max_cards=3,
+        )
+        assert len(paths) == 3

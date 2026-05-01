@@ -1,0 +1,127 @@
+"""Welcome — landing page. Brief overview, what's available, how to read
+the projections honestly.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+from diamond_projections.app_data import build_prospects_table
+from diamond_projections.config import MODEL_VERSION
+
+
+@st.cache_data(show_spinner="Projecting prospects…")
+def _load_prospects() -> pd.DataFrame:
+    return build_prospects_table()
+
+
+def main() -> None:
+    df = _load_prospects()
+    n_total = len(df)
+    n_rookie = int(df["is_rookie_eligible"].fillna(False).sum())
+    n_strict = int(df["is_strict_prospect"].fillna(False).sum())
+    n_hitters = int((df["player_type"] == "hitter").sum())
+    n_pitchers = int((df["player_type"] == "pitcher").sum())
+    cur_year = int(pd.to_numeric(df["year"], errors="coerce").max())
+
+    st.title("Diamond Projections")
+    st.caption(
+        "Translating minor-league stats to MLB outcomes via "
+        "k-nearest-neighbors comps at each developmental stage."
+    )
+
+    # Headline stats row
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Prospects in pool", f"{n_total:,}")
+    c2.metric(
+        "Rookie-eligible", f"{n_rookie:,}",
+        help=(
+            "MLB rookie rule: ≤130 MLB PAs (hitters) / ≤50 MLB IPs "
+            "(pitchers). The 45-day active-roster cap isn't applied."
+        ),
+    )
+    c3.metric(
+        "Actual prospects", f"{n_strict:,}",
+        help=(
+            "Stricter cut: ≤50 PA / ≤20 IP — drops prospects who've "
+            "already had more than a brief MLB callup."
+        ),
+    )
+    c4.metric("Hitters / Pitchers",
+              f"{n_hitters:,} / {n_pitchers:,}")
+    c5.metric(f"{cur_year} snapshot",
+              f"Model {MODEL_VERSION}",
+              help=(
+                  "Walk-forward MLBer AUC: 0.871 hitter / 0.887 pitcher. "
+                  "Read the Methodology page for the full evaluation."
+              ))
+
+    st.divider()
+
+    # Three pages explainer
+    st.subheader("What's on each page")
+    cols = st.columns(3)
+    with cols[0]:
+        st.markdown("### 📊 Rankings")
+        st.markdown(
+            f"Browse the **{n_rookie:,}** rookie-eligible prospects (or "
+            "narrow to the stricter ≤50 PA / ≤20 IP cut from the sidebar). "
+            "Click any row to see that player's prospect card with live, "
+            "sortable comps + year-by-year stats. Pin 2-4 rows to compare "
+            "side-by-side. Sidebar filters cover scope, quality (min "
+            "P(MLBer)/Star), and the usual level/position/dev stage."
+        )
+    with cols[1]:
+        st.markdown("### 🏟️ Organizations")
+        st.markdown(
+            "Farm-system rankings for all 30 MLB orgs — total projected "
+            "WAR, P(MLBer)/P(Star) averages, count by tier, top 3 prospects "
+            "per team. Filterable by player type / level / position group; "
+            "individual orgs can be drilled into for the full roster."
+        )
+    with cols[2]:
+        st.markdown("### 📐 Methodology")
+        st.markdown(
+            "How MiLBe is fit (network method, park-neutralization, "
+            "survivorship balancing), how the comp model produces tier "
+            "probabilities, the cohort-cap on Star thresholds, and the "
+            "honest walk-forward AUCs. Read this before quoting any "
+            "specific probability."
+        )
+
+    st.divider()
+
+    # How to read the numbers
+    st.subheader("How to read the projections")
+    st.markdown(
+        """
+- **P(MLBer)** = calibrated probability the prospect ends up with 2+ career
+  fWAR and 500+ PA (200+ IP for pitchers). Calibrated against the
+  2011-2015 holdout — a 60% means roughly 60% of similar historical comps
+  cleared the bar.
+- **P(Star)** = P(All-Star) + P(Elite) — top ~15% career fWAR/PA rate
+  among MLBers. Calibrated. Star probabilities are typically 0-25%; they
+  do not look like they should because the bar is genuinely high.
+- **Projected career / peak WAR** = comp-weighted mean across the top
+  ~30 historical comps. NOT conditioned on making MLB — for an unlikely
+  prospect, the comp-pool mean is mostly weighted toward bust outcomes
+  near zero, with a long tail of high-WAR comps.
+- **Headline** ("Likely Elite", "Possible Starter", etc.) = cumulative-
+  probability call. We pick the highest tier whose cumulative probability
+  crosses its threshold, so a prospect with 8% Elite + 18% All-Star + 30%
+  Starter reads as "Probable Starter" (P ≥ Starter = 56%), not "Probable
+  Bust".
+
+If you're staring at one number, you're using it wrong. The **comp list**
+is the model's actual output; the headline is just a summary.
+"""
+    )
+
+    st.caption(
+        "Project structure, design log, and unvarnished history of every "
+        "shipped change live in the repo's CLAUDE.md."
+    )
+
+
+main()

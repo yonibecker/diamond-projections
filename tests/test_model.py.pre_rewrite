@@ -1,0 +1,385 @@
+"""Tests for the prospect projection model module."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from diamond_projections.model import (
+    HITTER_FEATURES,
+    PITCHER_FEATURES,
+    ROLE_TIERS,
+    TIER_TARGETS,
+    add_engineered_features,
+    assign_role_tier,
+    predict,
+    train_models,
+)
+
+
+# ---------------------------------------------------------------------------
+# Helpers to generate synthetic feature DataFrames
+# ---------------------------------------------------------------------------
+
+
+def _make_hitter_df(n: int = 200, seed: int = 42) -> pd.DataFrame:
+    """Create a synthetic hitter feature DataFrame for testing."""
+    rng = np.random.RandomState(seed)
+    stages = ["Draft", "Draft+1", "Draft+2", "Draft+3+"]
+    records = []
+    for i in range(n):
+        milbe_woba = rng.uniform(0.250, 0.400)
+        is_mlber = int(milbe_woba > 0.320 and rng.random() > 0.3)
+        is_star = int(is_mlber and milbe_woba > 0.360 and rng.random() > 0.4)
+        career_war = max(0, rng.normal(is_mlber * 8 + is_star * 15, 5))
+        peak_war = max(0, career_war * rng.uniform(0.15, 0.4))
+        records.append({
+            "player_id": i,
+            "dev_stage": stages[i % 4],
+            "draft_year": 2005 + (i % 15),
+            "milbe_woba": milbe_woba,
+            "milbe_woba_delta": rng.normal(0, 0.02),
+            "k_pct": rng.uniform(0.15, 0.35),
+            "bb_pct": rng.uniform(0.05, 0.15),
+            "k_minus_bb_pct": rng.uniform(0.05, 0.25),
+            "k_pct_delta": rng.normal(0, 0.03),
+            "k_pct_slope": rng.normal(0, 0.01),
+            "bb_pct_slope": rng.normal(0, 0.01),
+            "iso": rng.uniform(0.08, 0.25),
+            "hr_rate": rng.uniform(0.01, 0.06),
+            "babip": rng.uniform(0.260, 0.360),
+            "total_pa": rng.randint(100, 600),
+            "milbe_woba_std": rng.uniform(0, 0.04),
+            "highest_level": rng.choice(["A", "A+", "AA", "AAA"]),
+            "highest_level_rank": rng.randint(1, 5),
+            "age_vs_level": rng.normal(0, 1.5),
+            "age_vs_level_sq": rng.uniform(0, 4),
+            "height_inches": rng.randint(68, 78),
+            "weight_lbs": rng.randint(170, 230),
+            "years_since_draft": i % 4,
+            "has_college_stats": float(rng.random() < 0.3),
+            "is_catcher": float(rng.random() < 0.1),
+            "is_middle_if": float(rng.random() < 0.2),
+            "is_corner": float(rng.random() < 0.2),
+            "is_outfielder": float(rng.random() < 0.3),
+            "is_mlber": is_mlber,
+            "is_star": is_star,
+            "career_war": career_war,
+            "peak_season_war": peak_war,
+        })
+    return pd.DataFrame(records)
+
+
+def _make_pitcher_df(n: int = 200, seed: int = 43) -> pd.DataFrame:
+    """Create a synthetic pitcher feature DataFrame for testing."""
+    rng = np.random.RandomState(seed)
+    stages = ["Draft", "Draft+1", "Draft+2", "Draft+3+"]
+    records = []
+    for i in range(n):
+        milbe_fip = rng.uniform(2.5, 5.5)
+        is_mlber = int(milbe_fip < 4.0 and rng.random() > 0.3)
+        is_star = int(is_mlber and milbe_fip < 3.2 and rng.random() > 0.4)
+        career_war = max(0, rng.normal(is_mlber * 6 + is_star * 12, 4))
+        peak_war = max(0, career_war * rng.uniform(0.15, 0.4))
+        records.append({
+            "player_id": 1000 + i,
+            "dev_stage": stages[i % 4],
+            "draft_year": 2005 + (i % 15),
+            "milbe_fip": milbe_fip,
+            "milbe_fip_delta": rng.normal(0, 0.3),
+            "k_pct": rng.uniform(0.15, 0.35),
+            "bb_pct": rng.uniform(0.05, 0.12),
+            "k_minus_bb_pct": rng.uniform(0.05, 0.25),
+            "k_pct_delta": rng.normal(0, 0.03),
+            "k_pct_slope": rng.normal(0, 0.01),
+            "bb_pct_slope": rng.normal(0, 0.01),
+            "hr_per_9": rng.uniform(0.5, 2.0),
+            "total_ip": rng.uniform(30, 180),
+            "milbe_fip_std": rng.uniform(0, 0.5),
+            "highest_level": rng.choice(["A", "A+", "AA", "AAA"]),
+            "highest_level_rank": rng.randint(1, 5),
+            "age_vs_level": rng.normal(0, 1.5),
+            "age_vs_level_sq": rng.uniform(0, 4),
+            "height_inches": rng.randint(70, 80),
+            "weight_lbs": rng.randint(180, 240),
+            "years_since_draft": i % 4,
+            "has_college_stats": float(rng.random() < 0.3),
+            "is_starter": float(rng.random() < 0.6),
+            "is_mlber": is_mlber,
+            "is_star": is_star,
+            "career_war": career_war,
+            "peak_season_war": peak_war,
+        })
+    return pd.DataFrame(records)
+
+
+# ---------------------------------------------------------------------------
+# Tests: role tier assignment
+# ---------------------------------------------------------------------------
+
+
+class TestRoleTiers:
+    def test_elite(self):
+        assert assign_role_tier(35.0) == "Elite"
+
+    def test_all_star(self):
+        assert assign_role_tier(20.0) == "All-Star"
+
+    def test_starter(self):
+        assert assign_role_tier(8.0) == "Starter"
+
+    def test_platoon_bench(self):
+        assert assign_role_tier(2.5) == "Platoon-Bench"
+
+    def test_org_depth(self):
+        assert assign_role_tier(0.5) == "Org Depth"
+
+    def test_zero_war(self):
+        assert assign_role_tier(0.0) == "Org Depth"
+
+    def test_negative_war(self):
+        assert assign_role_tier(-2.0) == "Org Depth"
+
+    def test_boundary_elite(self):
+        assert assign_role_tier(30.0) == "Elite"
+
+    def test_boundary_starter(self):
+        assert assign_role_tier(5.0) == "Starter"
+
+    def test_tiers_are_ordered(self):
+        """Tier thresholds must be in descending order."""
+        thresholds = [t for _, t in ROLE_TIERS if t != -np.inf]
+        assert thresholds == sorted(thresholds, reverse=True)
+
+
+# ---------------------------------------------------------------------------
+# Tests: engineered features
+# ---------------------------------------------------------------------------
+
+
+class TestEngineeredFeatures:
+    def test_hitter_adds_columns(self):
+        df = _make_hitter_df(10)
+        result = add_engineered_features(df, "hitter")
+        assert "has_trajectory" in result.columns
+        assert "pa_per_year" in result.columns
+        assert "woba_x_level" in result.columns
+
+    def test_pitcher_adds_columns(self):
+        df = _make_pitcher_df(10)
+        result = add_engineered_features(df, "pitcher")
+        assert "has_trajectory" in result.columns
+        assert "ip_per_year" in result.columns
+        assert "fip_x_level" in result.columns
+
+    def test_nan_delta_fills_zero(self):
+        df = _make_hitter_df(5)
+        df.loc[0, "milbe_woba_delta"] = np.nan
+        result = add_engineered_features(df, "hitter")
+        assert result.loc[0, "milbe_woba_delta"] == 0.0
+        assert result.loc[0, "has_trajectory"] == 0.0
+
+    def test_has_trajectory_true(self):
+        df = _make_hitter_df(5)
+        df.loc[0, "milbe_woba_delta"] = 0.05
+        result = add_engineered_features(df, "hitter")
+        assert result.loc[0, "has_trajectory"] == 1.0
+
+    def test_does_not_modify_input(self):
+        df = _make_hitter_df(5)
+        original_cols = set(df.columns)
+        add_engineered_features(df, "hitter")
+        assert set(df.columns) == original_cols
+
+
+# ---------------------------------------------------------------------------
+# Tests: train_models (end-to-end with synthetic data)
+# ---------------------------------------------------------------------------
+
+
+class TestTrainModels:
+    @pytest.fixture
+    def hitter_df(self):
+        return _make_hitter_df(300, seed=1)
+
+    @pytest.fixture
+    def pitcher_df(self):
+        return _make_pitcher_df(300, seed=2)
+
+    def test_train_gbt(self, hitter_df, pitcher_df):
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2014),
+            test_draft_years=range(2014, 2020),
+            model_type="gbt",
+        )
+        # Should have hitter_mlber, hitter_star, pitcher_mlber, pitcher_star
+        # plus two-stage WAR regression models
+        assert "hitter_mlber" in results
+        assert "hitter_star" in results
+        assert "pitcher_mlber" in results
+        assert "hitter_war_given_mlb" in results
+
+        # Classification models should have AUC
+        assert "auc" in results["hitter_mlber"]["metrics"]
+
+        # Two-stage regression models should have MAE
+        assert "mae" in results["hitter_war_given_mlb"]["metrics"]
+
+    def test_train_logistic(self, hitter_df, pitcher_df):
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2014),
+            test_draft_years=range(2014, 2020),
+            model_type="logistic",
+        )
+        assert "hitter_mlber" in results
+
+    def test_train_per_stage(self, hitter_df, pitcher_df):
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2014),
+            test_draft_years=range(2014, 2020),
+            per_stage=True,
+        )
+        # Should have stage-specific models (at least some)
+        stage_models = [k for k in results if "draftp3p" in k]
+        assert len(stage_models) > 0
+
+    def test_empty_df(self):
+        results = train_models(
+            pd.DataFrame(), pd.DataFrame(),
+        )
+        assert results == {}
+
+    def test_feature_importance_present(self, hitter_df, pitcher_df):
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2014),
+            test_draft_years=range(2014, 2020),
+        )
+        fi = results["hitter_mlber"]["feature_importance"]
+        assert len(fi) > 0
+        assert all(isinstance(v, float) for v in fi.values())
+
+    def test_tier_classifiers_trained(self, hitter_df, pitcher_df):
+        """Tier classifiers (starter_plus, allstar_plus, elite_plus) should be trained."""
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2014),
+            test_draft_years=range(2014, 2020),
+        )
+        # At least starter_plus should be trainable (enough positive examples)
+        assert "hitter_starter_plus" in results
+
+
+# ---------------------------------------------------------------------------
+# Tests: predict
+# ---------------------------------------------------------------------------
+
+
+class TestPredict:
+    def test_predict_hitters(self):
+        hitter_df = _make_hitter_df(300, seed=10)
+        pitcher_df = _make_pitcher_df(100, seed=11)
+
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2016),
+            test_draft_years=range(2016, 2020),
+        )
+
+        # Predict on a subset
+        prospects = hitter_df[hitter_df["draft_year"] >= 2016].head(20).copy()
+        preds = predict(results, prospects, "hitter")
+
+        assert "p_mlber" in preds.columns
+        assert "p_star" in preds.columns
+        assert "projected_career_war" in preds.columns
+        assert "projected_peak_war" in preds.columns
+        assert "role_tier" in preds.columns
+
+        # Probabilities should be in [0, 1]
+        assert preds["p_mlber"].between(0, 1).all()
+        assert preds["p_star"].between(0, 1).all()
+
+        # WAR should be non-negative (clamped)
+        assert (preds["projected_career_war"] >= 0).all()
+        assert (preds["projected_peak_war"] >= 0).all()
+
+        # Role tier should be a valid tier
+        valid_tiers = {name for name, _ in ROLE_TIERS} | {"Unknown"}
+        assert set(preds["role_tier"]).issubset(valid_tiers)
+
+    def test_predict_pitchers(self):
+        hitter_df = _make_hitter_df(100, seed=12)
+        pitcher_df = _make_pitcher_df(300, seed=13)
+
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2016),
+            test_draft_years=range(2016, 2020),
+        )
+
+        prospects = pitcher_df[pitcher_df["draft_year"] >= 2016].head(20).copy()
+        preds = predict(results, prospects, "pitcher")
+
+        assert "p_mlber" in preds.columns
+        assert "role_tier" in preds.columns
+
+    def test_predict_with_no_matching_models(self):
+        """Predict gracefully returns NaN when no models match."""
+        hitter_df = _make_hitter_df(20)
+        preds = predict({}, hitter_df, "hitter")
+        assert preds["p_mlber"].isna().all()
+        assert preds["role_tier"].eq("Unknown").all()
+
+    def test_predict_tier_probabilities(self):
+        """Predictions should include stacked outcome tier probabilities."""
+        hitter_df = _make_hitter_df(300, seed=20)
+        pitcher_df = _make_pitcher_df(100, seed=21)
+
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2016),
+            test_draft_years=range(2016, 2020),
+        )
+
+        prospects = hitter_df[hitter_df["draft_year"] >= 2016].head(20).copy()
+        preds = predict(results, prospects, "hitter")
+
+        # Should have stacked tier probability columns
+        for col in ["p_elite", "p_allstar", "p_starter", "p_platoon", "p_bust"]:
+            assert col in preds.columns, f"Missing column: {col}"
+
+        # All tier probabilities should be non-negative
+        for col in ["p_elite", "p_allstar", "p_starter", "p_platoon", "p_bust"]:
+            valid = preds[col].dropna()
+            if len(valid) > 0:
+                assert (valid >= -0.001).all(), f"{col} has negative values"
+
+        # Tier probabilities should approximately sum to 1 for each row
+        tier_cols = ["p_elite", "p_allstar", "p_starter", "p_platoon", "p_bust"]
+        row_sums = preds[tier_cols].sum(axis=1)
+        valid_sums = row_sums.dropna()
+        if len(valid_sums) > 0:
+            assert (valid_sums > 0.99).all() and (valid_sums < 1.01).all(), \
+                f"Tier probabilities don't sum to ~1: {valid_sums.values}"
+
+    def test_predict_has_college_stats_feature(self):
+        """Model should handle has_college_stats feature."""
+        hitter_df = _make_hitter_df(300, seed=30)
+        pitcher_df = _make_pitcher_df(100, seed=31)
+
+        # Set some players to have college stats
+        hitter_df.loc[hitter_df.index[:50], "has_college_stats"] = 1.0
+
+        results = train_models(
+            hitter_df, pitcher_df,
+            train_draft_years=range(2005, 2016),
+            test_draft_years=range(2016, 2020),
+        )
+
+        prospects = hitter_df[hitter_df["draft_year"] >= 2016].head(20).copy()
+        preds = predict(results, prospects, "hitter")
+        assert "p_mlber" in preds.columns
+        assert preds["p_mlber"].between(0, 1).all()

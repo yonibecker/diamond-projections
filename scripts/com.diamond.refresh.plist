@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+    "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd job for Diamond Projections daily refresh.
+
+  Install:
+    cp scripts/com.diamond.refresh.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.diamond.refresh.plist
+
+  Adjust ProgramArguments path and WorkingDirectory if your repo lives
+  somewhere other than ~/Documents/GitHub/diamond-projections.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.diamond.refresh</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/yonibecker/Documents/GitHub/diamond-projections/scripts/refresh.sh</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/yonibecker/Documents/GitHub/diamond-projections</string>
+
+    <!-- Run daily at 07:30 local time (after prior day's MLB games have been
+         stat-corrected by the MLB API). -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>7</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/yonibecker/Documents/GitHub/diamond-projections/data/logs/launchd_stdout.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/yonibecker/Documents/GitHub/diamond-projections/data/logs/launchd_stderr.log</string>
+
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

@@ -1,0 +1,109 @@
+#!/usr/bin/env bash
+# Diamond Projections refresh.
+#
+# Two modes:
+#
+# - Default (in-season): ingest current-year stats, recompute factors,
+#   regenerate cards/rankings. Fast (~5 min). Skips label-outcomes,
+#   train-comp-models, and fit-calibration — those are no-ops in-season
+#   because outcome labels only update when a season closes.
+#
+# - --offseason: also re-labels outcomes, retrains comp models, and
+#   refits the calibrator. Run once after the season ends and before
+#   the next one begins.
+#
+# Logs to data/logs/refresh_<date>.log.
+# Install as a launchd job (macOS) with: scripts/com.diamond.refresh.plist
+
+set -euo pipefail
+
+# Surface failures via macOS notification + ensure the failure shows up
+# in launchd_stderr.log even when the failing command was inside a
+# pipeline. Pure best-effort — if osascript is unavailable, the trap
+# still echoes the error.
+_diamond_trap() {
+  local exit_code=$?
+  echo "!!! refresh.sh FAILED with exit $exit_code at line $1 !!!" >&2
+  if command -v osascript >/dev/null 2>&1; then
+    osascript -e "display notification \"refresh.sh failed (exit ${exit_code}). See $LOG_FILE.\" with title \"Diamond Projections\"" 2>/dev/null || true
+  fi
+}
+trap '_diamond_trap $LINENO' ERR
+
+MODE="daily"
+for arg in "$@"; do
+  case "$arg" in
+    --offseason) MODE="offseason" ;;
+    --daily)     MODE="daily" ;;
+    *) echo "unknown arg: $arg (use --daily or --offseason)" >&2; exit 2 ;;
+  esac
+done
+
+PROJECT_DIR="${DIAMOND_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
+cd "$PROJECT_DIR"
+
+DATE_STAMP="$(date +%Y-%m-%d)"
+LOG_DIR="$PROJECT_DIR/data/logs"
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/refresh_${MODE}_${DATE_STAMP}.log"
+
+export PYTHONPATH="$PROJECT_DIR/src:${PYTHONPATH:-}"
+
+PY="${DIAMOND_PYTHON:-python3}"
+
+{
+  echo "=== Diamond Projections refresh ($MODE) @ $(date -Iseconds) ==="
+
+  # 1. Pull latest season stats (current year only, to be fast).
+  CURRENT_YEAR="$(date +%Y)"
+  echo "--- ingest-stats $CURRENT_YEAR"
+  $PY -m diamond_projections.cli ingest-stats --start "$CURRENT_YEAR" --end "$CURRENT_YEAR"
+
+  # 2. Recompute MiLBe factors. Cheap and worth doing daily so cards
+  #    pick up the latest in-season transitions, even if the in-season
+  #    cells are mostly fallback until ~July.
+  echo "--- compute-league-factors"
+  $PY -m diamond_projections.cli compute-league-factors
+
+  # 3-5. Outcome-dependent steps. Only meaningful when the season has
+  #      closed and new outcomes are available — running them daily
+  #      in-season is wasted work AND can introduce subtle drift if a
+  #      mid-season WAR proxy slips through.
+  if [ "$MODE" = "offseason" ]; then
+    LAST_COMPLETED_YEAR="$((CURRENT_YEAR - 1))"
+    echo "--- label-outcomes (through $LAST_COMPLETED_YEAR)"
+    $PY -m diamond_projections.cli label-outcomes --through-year "$LAST_COMPLETED_YEAR"
+
+    echo "--- clear-cache"
+    $PY -m diamond_projections.cli clear-cache
+
+    echo "--- train-comp-models"
+    $PY -m diamond_projections.cli train-comp-models
+
+    echo "--- fit-calibration"
+    $PY -m diamond_projections.cli fit-calibration || \
+      echo "fit-calibration failed (non-fatal); cards will use prior calibrator"
+  else
+    # Daily path still needs to clear the cache so feature rebuilds
+    # pick up freshly recomputed factors.
+    echo "--- clear-cache"
+    $PY -m diamond_projections.cli clear-cache
+  fi
+
+  # 6. Re-render top-100 cards.
+  echo "--- generate-cards"
+  $PY -m diamond_projections.cli generate-cards --top-n 100
+
+  # 7. Rebuild rankings and org-strength boards.
+  echo "--- rankings + org-strength"
+  $PY -m diamond_projections.cli rankings --top-n 100
+  $PY -m diamond_projections.cli org-strength --top-per-org 10
+
+  # 8. Snapshot a version stamp so every card can be traced back.
+  STAMP_FILE="$PROJECT_DIR/data/refresh_stamp.txt"
+  GIT_SHA="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+  echo "$DATE_STAMP  mode=$MODE  git=$GIT_SHA" > "$STAMP_FILE"
+  echo "Wrote stamp: $(cat "$STAMP_FILE")"
+
+  echo "=== refresh complete ($MODE) @ $(date -Iseconds) ==="
+} 2>&1 | tee "$LOG_FILE"

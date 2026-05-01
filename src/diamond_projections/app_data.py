@@ -1,0 +1,810 @@
+"""Data layer for the Streamlit app.
+
+Builds the full prospects DataFrame the app's table view consumes.
+Mirrors the per-prospect projection logic from
+``cli.rankings`` but returns ALL current prospects (not just top N) so
+that the UI can sort + filter freely.
+
+Heavy work — feature build, comp-model load, per-prospect projection —
+should be wrapped by the caller with ``@st.cache_data`` /
+``@st.cache_resource``.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from pathlib import Path
+
+import pandas as pd
+from sqlalchemy import func, select
+
+from diamond_projections.config import DATA_DIR
+from diamond_projections.db import Session
+from diamond_projections.features import build_hitter_features, build_pitcher_features
+from diamond_projections.model import (
+    CompModel,
+    headline,
+    load_comp_model,
+    predict_prospects,
+)
+from diamond_projections.models import Player, Season
+
+logger = logging.getLogger(__name__)
+
+_TEAM_PARENT_MAP_PATH: Path = Path(DATA_DIR) / "cache" / "team_parent_map.json"
+# `parentOrgName` for college / amateur teams. Treat as no-affiliation —
+# the user expects "Org" to be a pro org.
+_NON_PRO_PARENT = "Office of the Commissioner"
+
+PROSPECT_WINDOW_YEARS = 6
+_LEVEL_RANK = {"MLB": 7, "AAA": 6, "AA": 5, "A+": 4, "A": 3, "Rookie": 2, "College": 1}
+
+# MLB rookie-eligibility limits (per MLB rule 9.05). The official rule is
+# >130 MLB PAs (hitters) OR >50 MLB IPs (pitchers) OR >45 days on an active
+# roster (excluding September call-ups). The DB doesn't track active-roster
+# days, so this is a PA/IP-only proxy — a player whose brief callups never
+# crossed the PA/IP bar but did pile up roster days will read as still-
+# rookie-eligible here. The affected population is small (most callups
+# generate at least some PAs/IPs), but the gap is documented on the
+# Methodology page.
+ROOKIE_PA_LIMIT = 130
+ROOKIE_IP_LIMIT = 50
+
+# Stricter "actual prospect" cutoff — anyone whose MLB time is more than
+# a brief debut stint falls off the list. Useful when the user wants to
+# exclude even rookie-eligible players who've already had a meaningful
+# big-league look.
+STRICT_PROSPECT_PA_LIMIT = 50
+STRICT_PROSPECT_IP_LIMIT = 20
+
+
+def load_mlb_service() -> pd.DataFrame:
+    """Per-player MLB-career service: total PAs (hitters) + IPs (pitchers).
+
+    Used to exclude already-established big-leaguers from the
+    "actual prospects" view. Standard rookie-eligibility threshold:
+    >130 MLB PAs (hitters) or >50 MLB IPs (pitchers) ends prospect status.
+
+    Returns a DataFrame with columns ``player_id``, ``mlb_pa``, ``mlb_ip``.
+    Players with no MLB time are NOT in the result (left-join elsewhere
+    handles them as 0).
+    """
+    from sqlalchemy import func, select as sa_select
+
+    from diamond_projections.models import (
+        BattingStats, PitchingStats, Season,
+    )
+
+    sess = Session()
+    try:
+        h_rows = sess.execute(
+            sa_select(Season.player_id, func.sum(BattingStats.pa).label("mlb_pa"))
+            .join(Season.batting)
+            .where(Season.level == "MLB")
+            .group_by(Season.player_id)
+        ).all()
+        p_rows = sess.execute(
+            sa_select(Season.player_id, func.sum(PitchingStats.ip).label("mlb_ip"))
+            .join(Season.pitching)
+            .where(Season.level == "MLB")
+            .group_by(Season.player_id)
+        ).all()
+    finally:
+        sess.close()
+
+    h_df = pd.DataFrame(h_rows, columns=["player_id", "mlb_pa"])
+    p_df = pd.DataFrame(p_rows, columns=["player_id", "mlb_ip"])
+    out = h_df.merge(p_df, on="player_id", how="outer")
+    out["mlb_pa"] = out["mlb_pa"].fillna(0).astype(int)
+    out["mlb_ip"] = out["mlb_ip"].fillna(0.0).astype(float)
+    return out
+
+
+def mlb_org_names() -> list[str]:
+    """The 30 MLB org names used by the rest of the app. Derived from the
+    cached ``team_parent_map`` so it stays in sync with whatever
+    ``parentOrgName`` values the MLB API returns.
+    """
+    parents = sorted(set(load_team_parent_map().values()))
+    # Belt-and-suspenders: drop any "Office of..."-style amateur entries
+    # that might slip through if the cache structure changes.
+    return [p for p in parents if "Commissioner" not in p]
+
+
+def load_team_parent_map(force_refresh: bool = False) -> dict[str, str]:
+    """team_name → parent MLB org. Cached on disk; refreshes from the MLB
+    Stats API only when missing or ``force_refresh=True``.
+
+    Affiliations change year to year, so this is a snapshot — but it's
+    correct enough for browsing purposes and shouldn't drift catastrophically.
+    """
+    if not force_refresh and _TEAM_PARENT_MAP_PATH.exists():
+        try:
+            return json.loads(_TEAM_PARENT_MAP_PATH.read_text())
+        except json.JSONDecodeError:
+            logger.warning("Corrupt team_parent_map.json — refetching")
+
+    import httpx
+
+    sport_ids = "1,11,12,13,14,16,17,21,22,23"
+    url = "https://statsapi.mlb.com/api/v1/teams"
+    logger.info("Fetching team→parent-org map from MLB Stats API")
+    resp = httpx.get(url, params={"sportIds": sport_ids}, timeout=30.0)
+    resp.raise_for_status()
+    teams = resp.json().get("teams", [])
+    mapping: dict[str, str] = {}
+    for t in teams:
+        name = t.get("name")
+        parent = t.get("parentOrgName")
+        if not name or not parent or parent == _NON_PRO_PARENT:
+            continue
+        mapping[name] = parent
+    _TEAM_PARENT_MAP_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _TEAM_PARENT_MAP_PATH.write_text(json.dumps(mapping, indent=2, sort_keys=True))
+    logger.info("Saved %d team→parent entries to %s",
+                len(mapping), _TEAM_PARENT_MAP_PATH)
+    return mapping
+
+
+def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
+    if feat.empty:
+        return feat
+    idx = feat.groupby("player_id")["dev_stage_rank"].idxmax()
+    return feat.loc[idx]
+
+
+def load_player_meta() -> pd.DataFrame:
+    """Per-player metadata: name, org, country, latest level/position/age/team/year.
+
+    For players with multiple stints in their latest year, picks the
+    highest-level stint (mirrors the rule in ``cli.generate_cards``).
+    """
+    sess = Session()
+    try:
+        latest_year = (
+            select(Season.player_id, func.max(Season.year).label("max_year"))
+            .group_by(Season.player_id)
+            .subquery()
+        )
+        rows = sess.execute(
+            select(
+                Season.player_id,
+                Season.team,
+                Season.org,
+                Season.level,
+                Season.position,
+                Season.age,
+                Season.year,
+            ).join(
+                latest_year,
+                (Season.player_id == latest_year.c.player_id)
+                & (Season.year == latest_year.c.max_year),
+            )
+        ).all()
+        player_attrs = {
+            p.id: {"name": p.name_full, "country": p.country or "Unknown"}
+            for p in sess.query(Player).all()
+        }
+    finally:
+        sess.close()
+
+    # `Season.org` is null in the current DB (the ingest path that populates
+    # `parentOrgName` was added but never backfilled). Fall back to a cached
+    # team-name → parent-org map fetched from the MLB Stats API.
+    parent_map = load_team_parent_map()
+
+    meta: dict[int, dict] = {}
+    for pid, team, org, lvl, pos, age, yr in rows:
+        existing = meta.get(pid)
+        new_rank = _LEVEL_RANK.get(lvl, 0)
+        if existing and _LEVEL_RANK.get(existing["latest_level"], 0) >= new_rank:
+            continue
+        # Resolve org: explicit DB value first, then team→parent map, then
+        # the team name itself (so college / unaffiliated rows still group).
+        resolved_org = org or parent_map.get(team or "") or team or "Unknown"
+        meta[pid] = {
+            "player_id": int(pid),
+            "latest_team": team or "",
+            "org": resolved_org,
+            "latest_level": lvl or "",
+            "latest_position": pos or "",
+            "latest_age": age,
+            "latest_year": yr,
+        }
+
+    out = pd.DataFrame(meta.values())
+    out["name"] = out["player_id"].map(
+        lambda pid: player_attrs.get(pid, {}).get("name", "")
+    )
+    out["country"] = out["player_id"].map(
+        lambda pid: player_attrs.get(pid, {}).get("country", "Unknown")
+    )
+    return out
+
+
+def _calibrated_project(
+    comp_model,
+    gbm,
+    calibrator,
+    row: pd.Series,
+    *,
+    n_comps: int = 30,
+) -> dict:
+    """Single-player projection with the **same** GBM blend + calibrator
+    pipeline that the rendered card uses, so app numbers match the card.
+
+    Mirrors the per-player loop body in ``cli.generate_cards``. The two
+    big things this does that ``CompModel.project()`` alone does NOT:
+
+    1. Linear blend with the GBM baseline (``comp_weight=0.4``) when a
+       GBM model is loaded — lifts hitter/pitcher P(MLBer) AUC by
+       0.01-0.03 over comp-only.
+    2. Isotonic calibration on the blended tier probs — re-anchors
+       P(MLBer) and P(Star) against the empirical 2011-2015 holdout
+       so a "70%" headline actually means ~70% of similar comps made it.
+       This is the critical step that was missing from
+       ``build_prospects_table`` (Drohan ended up at 82% MLBer raw vs
+       3% calibrated; without this fix the app and card disagreed).
+    """
+    from diamond_projections.ensemble import predict_ensemble
+
+    if gbm is not None:
+        proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
+                                comp_weight=0.4)
+        # Reconcile the tier distribution with the blended scalars
+        # (matches cli.generate_cards).
+        tp = dict(proj["tier_probs"])
+        raw_star = (tp.get("Elite", 0) or 0) + (tp.get("All-Star", 0) or 0)
+        if raw_star > 0 and proj["p_star"] >= 0:
+            k = proj["p_star"] / raw_star
+            tp["Elite"] = (tp.get("Elite", 0) or 0) * k
+            tp["All-Star"] = (tp.get("All-Star", 0) or 0) * k
+        new_mid = max(0.0, proj["p_mlber"] - proj["p_star"])
+        raw_mid = (tp.get("Starter", 0) or 0) + (tp.get("Platoon-Bench", 0) or 0)
+        if raw_mid > 0:
+            k2 = new_mid / raw_mid
+            tp["Starter"] = (tp.get("Starter", 0) or 0) * k2
+            tp["Platoon-Bench"] = (tp.get("Platoon-Bench", 0) or 0) * k2
+        tp["Bust"] = max(0.0, 1.0 - proj["p_mlber"])
+        s = sum(tp.values())
+        if s > 0:
+            tp = {k: v / s for k, v in tp.items()}
+        proj["tier_probs"] = tp
+    else:
+        proj = comp_model.project(row, n_comps=n_comps)
+
+    if calibrator is not None:
+        level_rank_now = row.get("highest_level_rank")
+        proj["tier_probs"] = calibrator.transform_tier_probs(
+            proj["tier_probs"],
+            level_rank=level_rank_now,
+            fg_fv=row.get("fg_fv"),
+            dev_stage=row.get("dev_stage"),
+        )
+        proj["p_mlber"] = 1.0 - proj["tier_probs"]["Bust"]
+        proj["p_star"] = (
+            proj["tier_probs"]["Elite"] + proj["tier_probs"]["All-Star"]
+        )
+
+    return proj
+
+
+def _calibrated_predict_prospects(
+    comp_model,
+    gbm,
+    calibrator,
+    prospects_df: pd.DataFrame,
+    *,
+    n_comps: int = 30,
+) -> pd.DataFrame:
+    """Drop-in replacement for ``model.predict_prospects`` that applies
+    the same blend+calibrate steps as the rendered card.
+    """
+    rows = []
+    for _, row in prospects_df.iterrows():
+        proj = _calibrated_project(comp_model, gbm, calibrator, row,
+                                   n_comps=n_comps)
+        probs = proj["tier_probs"]
+        out = {
+            "player_id": int(row["player_id"]),
+            "dev_stage": row["dev_stage"],
+            "year": row.get("year"),
+            "p_elite":   probs.get("Elite", 0.0) or 0.0,
+            "p_allstar": probs.get("All-Star", 0.0) or 0.0,
+            "p_starter": probs.get("Starter", 0.0) or 0.0,
+            "p_platoon": probs.get("Platoon-Bench", 0.0) or 0.0,
+            "p_bust":    probs.get("Bust", 0.0) or 0.0,
+            "p_mlber":   proj["p_mlber"],
+            "p_star":    proj["p_star"],
+            "projected_career_war": proj["projected_career_war"],
+            "projected_peak_war":   proj["projected_peak_war"],
+            "role_tier":    proj["role_tier"],
+            "n_comps_used": proj["n_comps_used"],
+        }
+        for k in ("milbe_woba", "milbe_fip", "k_pct", "bb_pct",
+                  "age_vs_level", "highest_level",
+                  "primary_league", "total_pa", "total_ip",
+                  "effective_draft_year", "years_since_draft"):
+            if k in row.index:
+                out[k] = row[k]
+        rows.append(out)
+    return pd.DataFrame(rows)
+
+
+def _attach_headline(df: pd.DataFrame) -> pd.DataFrame:
+    def _hl(r):
+        tp = {
+            "Elite": r["p_elite"],
+            "All-Star": r["p_allstar"],
+            "Starter": r["p_starter"],
+            "Platoon-Bench": r["p_platoon"],
+            "Bust": r["p_bust"],
+        }
+        h, t = headline(tp)
+        return pd.Series({"headline": h, "headline_tier": t})
+
+    df[["headline", "headline_tier"]] = df.apply(_hl, axis=1)
+    return df
+
+
+def build_prospects_table(
+    *,
+    n_comps: int = 30,
+    prospect_window: int = PROSPECT_WINDOW_YEARS,
+) -> pd.DataFrame:
+    """Project every current prospect; return one ranked row per player.
+
+    A "current prospect" is the player's latest dev_stage row whose
+    ``effective_draft_year`` is within ``prospect_window`` years of the
+    most recent year present in the feature parquet.
+    """
+    hitters = build_hitter_features(use_cache=True)
+    pitchers = build_pitcher_features(use_cache=True)
+    if hitters.empty and pitchers.empty:
+        return pd.DataFrame()
+
+    cur_year = int(
+        max(
+            hitters["year"].max() if not hitters.empty else 0,
+            pitchers["year"].max() if not pitchers.empty else 0,
+        )
+    )
+    cutoff = cur_year - prospect_window
+
+    h_lat = _latest_per_player(hitters)
+    h_lat = h_lat[h_lat["effective_draft_year"] >= cutoff]
+    p_lat = _latest_per_player(pitchers)
+    p_lat = p_lat[p_lat["effective_draft_year"] >= cutoff]
+
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm
+
+    h_model = load_comp_model("hitter")
+    p_model = load_comp_model("pitcher")
+    if h_model is None or p_model is None:
+        raise RuntimeError("Comp models missing — run `diamond train-comp-models` first.")
+
+    h_gbm = load_gbm("hitter")
+    p_gbm = load_gbm("pitcher")
+    h_calibrator = load_calibrator("hitter")
+    p_calibrator = load_calibrator("pitcher")
+
+    parts: list[pd.DataFrame] = []
+    if not h_lat.empty:
+        # Use the calibrated pipeline so the table's headline / probabilities
+        # match what the rendered card displays. (Pre-fix: raw uncalibrated
+        # comp output had Drohan at 82% MLBer; the card said 3%.)
+        h_pred = _calibrated_predict_prospects(
+            h_model, h_gbm, h_calibrator, h_lat, n_comps=n_comps,
+        )
+        h_pred["player_type"] = "hitter"
+        h_pred = h_pred.merge(
+            h_lat[["player_id", "position_group"]], on="player_id", how="left"
+        )
+        parts.append(h_pred)
+    if not p_lat.empty:
+        p_pred = _calibrated_predict_prospects(
+            p_model, p_gbm, p_calibrator, p_lat, n_comps=n_comps,
+        )
+        p_pred["player_type"] = "pitcher"
+        sp_rp = p_lat[["player_id", "is_starter"]].copy()
+        sp_rp["position_group"] = sp_rp["is_starter"].apply(
+            lambda v: "SP" if pd.notna(v) and float(v) >= 0.5 else "RP"
+        )
+        p_pred = p_pred.merge(
+            sp_rp[["player_id", "position_group"]], on="player_id", how="left"
+        )
+        parts.append(p_pred)
+
+    df = pd.concat(parts, ignore_index=True)
+    # Upside composite. The WAR terms are now gated by calibrated P(MLBer)
+    # so high comp-pool career WAR + low calibrated P(MLBer) (e.g. Drohan
+    # at 16.6 WAR / 3% MLBer) don't artificially rank above genuine
+    # prospects. Pre-calibration, P(Star) was inflated so the original
+    # formula `career * 0.5 + peak * 2 + star * 10` worked fine; with
+    # calibrated probabilities, P(Star) maxes out around 15-25% so the
+    # star-bonus coefficient was bumped to keep its share.
+    df["upside"] = (
+        (df["projected_career_war"] * 0.5
+         + df["projected_peak_war"] * 2.0) * df["p_mlber"]
+        + df["p_star"] * 25.0
+    )
+    df = _attach_headline(df)
+
+    fallback_pieces: list[pd.DataFrame] = []
+    for src in (h_lat, p_lat):
+        if "milbe_factor_is_fallback" in src.columns:
+            fallback_pieces.append(src[["player_id", "milbe_factor_is_fallback"]])
+    if fallback_pieces:
+        fb = pd.concat(fallback_pieces, ignore_index=True).drop_duplicates("player_id")
+        df = df.merge(fb, on="player_id", how="left")
+
+    df = df.merge(load_player_meta(), on="player_id", how="left")
+
+    # MLB service so the app can exclude already-established big-leaguers
+    svc = load_mlb_service()
+    df = df.merge(svc, on="player_id", how="left")
+    df["mlb_pa"] = df["mlb_pa"].fillna(0).astype(int)
+    df["mlb_ip"] = df["mlb_ip"].fillna(0.0).astype(float)
+
+    # Rookie-eligibility flags. Each row is one player_type, so the
+    # appropriate limit applies cleanly. Two-way prospects appear once
+    # per side and are evaluated independently on each.
+    is_hitter = df["player_type"] == "hitter"
+    is_pitcher = df["player_type"] == "pitcher"
+    df["is_rookie_eligible"] = (
+        (is_hitter & (df["mlb_pa"] <= ROOKIE_PA_LIMIT))
+        | (is_pitcher & (df["mlb_ip"] <= ROOKIE_IP_LIMIT))
+    )
+    df["is_strict_prospect"] = (
+        (is_hitter & (df["mlb_pa"] <= STRICT_PROSPECT_PA_LIMIT))
+        | (is_pitcher & (df["mlb_ip"] <= STRICT_PROSPECT_IP_LIMIT))
+    )
+
+    df = df.sort_values("upside", ascending=False).reset_index(drop=True)
+    df.insert(0, "rank", df.index + 1)
+    return df
+
+
+# ---------------------------------------------------------------------------
+# Detail-panel helpers
+# ---------------------------------------------------------------------------
+def load_player_trajectory(player_id: int, player_type: str) -> pd.DataFrame:
+    """Per-(player, dev_stage) feature rows ordered by dev_stage, for the
+    detail panel's year-by-year line chart.
+    """
+    feats = (
+        build_hitter_features(use_cache=True)
+        if player_type == "hitter"
+        else build_pitcher_features(use_cache=True)
+    )
+    rows = feats[feats["player_id"] == int(player_id)].copy()
+    if rows.empty:
+        return rows
+    return rows.sort_values("dev_stage_rank").reset_index(drop=True)
+
+
+def project_one(player_id: int, player_type: str, n_comps: int = 30) -> dict | None:
+    """Return projection output for a single player (latest dev stage),
+    or None if the player has no feature row.
+
+    Applies the **calibrated** pipeline (GBM blend + isotonic calibrator)
+    so the interactive tools next to the rendered card show the same
+    numbers as the card itself.
+    """
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm
+
+    feats = load_player_trajectory(int(player_id), player_type)
+    if feats.empty:
+        return None
+    row = feats.iloc[-1]
+    model: CompModel | None = load_comp_model(player_type)
+    if model is None:
+        raise RuntimeError("Comp models missing — run `diamond train-comp-models` first.")
+
+    gbm = load_gbm(player_type)
+    calibrator = load_calibrator(player_type)
+    proj = _calibrated_project(model, gbm, calibrator, row, n_comps=n_comps)
+    proj["feature_row"] = row
+    proj["trajectory"] = feats
+    return proj
+
+
+def name_lookup() -> dict[int, str]:
+    """player_id → name_full for every player (covers comp pool too)."""
+    sess = Session()
+    try:
+        return {p.id: p.name_full for p in sess.query(Player).all()}
+    finally:
+        sess.close()
+
+
+# ---------------------------------------------------------------------------
+# Card payload — same shapes that ``cli.generate_cards`` feeds into
+# ``cards.render_prospect_card``. Lets the Streamlit detail panel render the
+# real PNG card on demand instead of only the simplified inline view.
+# ---------------------------------------------------------------------------
+def _player_meta(session, player_id: int) -> dict:
+    """Latest-season meta for one player + MLB debut info. Mirrors the
+    `latest_meta` / `mlb_debut` build in `cli.generate_cards` but for a
+    single player.
+    """
+    from sqlalchemy import func, select as sa_select
+
+    from diamond_projections.models import (
+        BattingStats, PitchingStats, Player, ScoutingGrades, Season,
+    )
+
+    pl = session.get(Player, int(player_id))
+    if pl is None:
+        return {}
+
+    latest_year_row = session.execute(
+        sa_select(func.max(Season.year))
+        .where(Season.player_id == int(player_id))
+    ).first()
+    latest_year = latest_year_row[0] if latest_year_row else None
+
+    latest_meta: dict = {}
+    if latest_year is not None:
+        seasons = session.execute(
+            sa_select(Season.team, Season.org, Season.level, Season.position,
+                      Season.age, Season.year)
+            .where(Season.player_id == int(player_id))
+            .where(Season.year == latest_year)
+        ).all()
+        # Highest-level stint within the latest year wins
+        for team, org, lvl, pos, age, yr in seasons:
+            new_rank = _LEVEL_RANK.get(lvl, 0)
+            if not latest_meta or _LEVEL_RANK.get(latest_meta.get("level"), 0) < new_rank:
+                latest_meta = {
+                    "team": team or "", "org": org or team or "",
+                    "level": lvl or "", "position": pos or "",
+                    "age": age or "", "year": yr,
+                }
+        # Apply parent-org map for missing org (mirrors load_player_meta)
+        if not latest_meta.get("org") or latest_meta["org"] == latest_meta.get("team"):
+            parent = load_team_parent_map().get(latest_meta.get("team", ""))
+            if parent:
+                latest_meta["org"] = parent
+
+    # MLB debut
+    debut_info: dict = {}
+    is_pitcher = bool(pl.is_pitcher)
+    if is_pitcher:
+        row = session.execute(
+            sa_select(func.min(Season.year), func.sum(PitchingStats.ip))
+            .join(Season.pitching)
+            .where(Season.level == "MLB")
+            .where(Season.player_id == int(player_id))
+        ).first()
+        if row and row[0] is not None:
+            debut_info = {
+                "debut_year": int(row[0]),
+                "usage": f"{int(row[1])} IP" if row[1] else None,
+            }
+    else:
+        row = session.execute(
+            sa_select(func.min(Season.year), func.sum(BattingStats.pa))
+            .join(Season.batting)
+            .where(Season.level == "MLB")
+            .where(Season.player_id == int(player_id))
+        ).first()
+        if row and row[0] is not None:
+            debut_info = {
+                "debut_year": int(row[0]),
+                "usage": f"{int(row[1])} PA" if row[1] else None,
+            }
+
+    sg = session.query(ScoutingGrades).filter(
+        ScoutingGrades.player_id == int(player_id)
+    ).first()
+
+    return {
+        "player": pl,
+        "meta": latest_meta,
+        "debut": debut_info,
+        "scouting": sg,
+    }
+
+
+def build_card_payload(
+    player_id: int,
+    player_type: str,
+    *,
+    n_comps: int = 30,
+) -> dict | None:
+    """Build the dict payload that ``cards.render_prospect_card`` expects.
+
+    Returns ``None`` if the player has no feature row. Mirrors the
+    per-player loop body in ``cli.generate_cards`` but standalone — the
+    GBM ensemble blend and calibrator are applied so the displayed
+    numbers match the CLI-generated card.
+    """
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm
+    from diamond_projections.features import build_production_data
+    from diamond_projections.model import build_odds_history, headline as headline_fn
+
+    feats = (
+        build_hitter_features(use_cache=True)
+        if player_type == "hitter"
+        else build_pitcher_features(use_cache=True)
+    )
+    rows = feats[feats["player_id"] == int(player_id)]
+    if rows.empty:
+        return None
+    row = rows.sort_values("dev_stage_rank", ascending=False).iloc[0]
+
+    model = load_comp_model(player_type)
+    if model is None:
+        raise RuntimeError("Comp model missing — run train-comp-models first.")
+
+    gbm = load_gbm(player_type)
+    calibrator = load_calibrator(player_type)
+
+    # Shared blend+calibrate path (same one the app's prospects table uses)
+    proj = _calibrated_project(model, gbm, calibrator, row, n_comps=n_comps)
+
+    hl, hl_tier = headline_fn(proj["tier_probs"])
+
+    # Odds history (calibrate per stage)
+    history = build_odds_history(model, feats, int(player_id), n_comps=n_comps)
+    if calibrator is not None and history:
+        _TIER_KEY = {
+            "Elite": "p_elite", "All-Star": "p_allstar",
+            "Starter": "p_starter", "Platoon-Bench": "p_platoon",
+            "Bust": "p_bust",
+        }
+        stage_level = {
+            r["dev_stage"]: r.get("highest_level_rank")
+            for _, r in feats[feats["player_id"] == int(player_id)].iterrows()
+        }
+        # FV is a player-level attribute, constant across stages.
+        fg_fv = row.get("fg_fv")
+        cal_history = []
+        for entry in history:
+            entry_probs = {t: entry.get(_TIER_KEY[t], 0) or 0 for t in _TIER_KEY}
+            cal_probs = calibrator.transform_tier_probs(
+                entry_probs,
+                level_rank=stage_level.get(entry.get("dev_stage")),
+                fg_fv=fg_fv,
+                dev_stage=entry.get("dev_stage"),
+            )
+            new_entry = dict(entry)
+            for t, k in _TIER_KEY.items():
+                new_entry[k] = cal_probs[t]
+            cal_history.append(new_entry)
+        history = cal_history
+
+    # Production rows
+    production = build_production_data({int(player_id)}, player_type=player_type)
+    production_rows = production.get(int(player_id), [])
+
+    # Comps formatted for card (top 3)
+    names = name_lookup()
+    comp_rows: list[dict] = []
+    if proj.get("comps") is not None and not proj["comps"].empty:
+        for _, c in proj["comps"].head(3).iterrows():
+            comp_rows.append({
+                "name": names.get(int(c["player_id"]), f"id:{int(c['player_id'])}"),
+                "similarity": float(c.get("similarity", 0.0)),
+                "tier": c.get("tier", "Bust"),
+                "career_war": float(c.get("career_war", 0.0) or 0.0),
+            })
+
+    # Confidence band
+    comp_conf = None
+    if proj.get("comps") is not None and not proj["comps"].empty:
+        mean_sim = float(proj["comps"]["similarity"].mean())
+        if mean_sim >= 0.72:
+            comp_conf = "High"
+        elif mean_sim >= 0.55:
+            comp_conf = "Medium"
+        else:
+            comp_conf = "Low"
+
+    # Player bio + meta (single DB session)
+    sess = Session()
+    try:
+        bundle = _player_meta(sess, int(player_id))
+    finally:
+        sess.close()
+    if not bundle:
+        return None
+    pl = bundle["player"]
+    meta = bundle["meta"]
+    sg = bundle["scouting"]
+    debut = bundle["debut"]
+
+    player_data = {
+        "name": pl.name_full,
+        "mlb_id": pl.mlb_id,
+        "position": meta.get("position") or pl.primary_position or "?",
+        "age": meta.get("age") or "?",
+        "org": meta.get("org", ""),
+        "team": meta.get("team", ""),
+        "level": meta.get("level", ""),
+        "draft_year": pl.draft_year or "",
+        "is_international": pl.draft_year is None,
+        "signing_bonus": pl.signing_bonus,
+        "country": pl.country,
+        "height_inches": pl.height_inches,
+        "weight_lbs": pl.weight_lbs,
+        "player_type": player_type,
+        "mlb_debut_year": debut.get("debut_year"),
+        "mlb_usage": debut.get("usage"),
+        "school_type": sg.school_type if sg else None,
+        "fg_fv": sg.fv if sg else None,
+        "hit_future": sg.hit_future if sg else None,
+        "raw_future": sg.raw_future if sg else None,
+        "spd_future": sg.spd_future if sg else None,
+        "fld_future": sg.fld_future if sg else None,
+        "game_future": sg.game_future if sg else None,
+        "fb_grade": sg.fb_grade if sg else None,
+        "cmd_grade": sg.cmd_grade if sg else None,
+    }
+
+    projection_data = {
+        "tier_probs": proj["tier_probs"],
+        "p_mlber": proj["p_mlber"],
+        "p_star": proj["p_star"],
+        "projected_career_war": proj["projected_career_war"],
+        "projected_peak_war": proj["projected_peak_war"],
+        "conditional_career_war": proj.get("conditional_career_war"),
+        "conditional_peak_war": proj.get("conditional_peak_war"),
+        "tier_conditional_war": proj.get("tier_conditional_war"),
+        "career_war_bands": proj.get("career_war_bands"),
+        "peak_war_bands": proj.get("peak_war_bands"),
+        "career_war_samples": proj.get("career_war_samples"),
+        "peak_war_samples": proj.get("peak_war_samples"),
+        "role_tier": proj["role_tier"],
+        "n_comps_used": proj["n_comps_used"],
+        "headline": hl,
+        "headline_tier": hl_tier,
+        "comp_confidence": comp_conf,
+        "drift": None,
+        "run_delta": None,
+        "milbe_woba": row.get("milbe_woba") if player_type == "hitter" else None,
+        "milbe_fip": row.get("milbe_fip") if player_type == "pitcher" else None,
+        "k_pct": row.get("k_pct"),
+        "bb_pct": row.get("bb_pct"),
+        "age_vs_level": row.get("age_vs_level"),
+        "highest_level": row.get("highest_level"),
+    }
+
+    return {
+        "player_data": player_data,
+        "projection": projection_data,
+        "history": history,
+        "production": production_rows,
+        "comps": comp_rows,
+    }
+
+
+def render_card_to_path(player_id: int, player_type: str,
+                        out_dir: Path | None = None) -> Path | None:
+    """Build the payload + render the portrait card. Returns the PNG path."""
+    from diamond_projections.cards import render_prospect_card
+    from diamond_projections.config import MODEL_VERSION
+
+    payload = build_card_payload(player_id, player_type)
+    if payload is None:
+        return None
+
+    out_dir = out_dir or (Path(DATA_DIR) / "cards")
+    safe = payload["player_data"]["name"].replace(" ", "_").replace("/", "_").lower()
+    output_path = out_dir / f"{safe}.png"
+
+    return render_prospect_card(
+        player_data=payload["player_data"],
+        projection=payload["projection"],
+        odds_history=payload["history"],
+        production=payload["production"],
+        comps=payload["comps"],
+        output_path=output_path,
+        model_version=MODEL_VERSION,
+        card_format="portrait",
+    )
