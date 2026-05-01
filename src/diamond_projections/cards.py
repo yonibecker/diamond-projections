@@ -473,6 +473,28 @@ def _draw_bio(ax, y_top, data, fig=None):
                 ha="right", va="center",
                 fontsize=7, color=ACCENT_GREEN, fontweight="bold")
 
+    # Quality / classification badges (MiLBe confidence, two-way). Drawn
+    # as a small left-aligned chip strip just under row 3 so they're
+    # visible without crowding the bio text. Only render if at least one
+    # applies — otherwise the bio band stays clean.
+    badge_specs = []
+    if data.get("milbe_factor_is_fallback"):
+        badge_specs.append(("Low-confidence MiLBe", ACCENT_GOLD))
+    if data.get("is_two_way"):
+        badge_specs.append(("Two-way", ACCENT_GREEN))
+    if badge_specs:
+        chip_y = row3_y - 0.020
+        chip_h = 0.014
+        chip_x = text_left
+        for label, color in badge_specs:
+            chip_w = 0.012 + 0.0072 * len(label)
+            _rect(ax, chip_x, chip_y - chip_h * 0.5, chip_w, chip_h,
+                  face=CHIP_BG, edge=color, pad=0.0)
+            ax.text(chip_x + chip_w / 2, chip_y, label,
+                    ha="center", va="center",
+                    fontsize=6.5, color=color, fontweight="bold")
+            chip_x += chip_w + 0.008
+
     # SECTION_GAP: standardized between every section.
     return band_y - SECTION_GAP
 
@@ -1035,7 +1057,8 @@ def _draw_production(ax, y_top, production, player_type,
     stat_name = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
 
     _section_title(ax, y_top - 0.010, "PRODUCTION")
-    sub = "year-by-year, primary league"
+    raw_label = "raw wOBA" if player_type == "hitter" else "raw FIP"
+    sub = f"year-by-year · ghost bar = {raw_label}, filled bar = MLB-equivalent"
     ax.text(0.5, y_top - 0.022, sub,
             ha="center", va="center",
             fontsize=7, color=TEXT_MUTED, style="italic")

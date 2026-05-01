@@ -745,6 +745,8 @@ def build_card_payload(
         "game_future": sg.game_future if sg else None,
         "fb_grade": sg.fb_grade if sg else None,
         "cmd_grade": sg.cmd_grade if sg else None,
+        "milbe_factor_is_fallback": bool(row.get("milbe_factor_is_fallback", False)),
+        "is_two_way": bool(row.get("is_two_way", False)),
     }
 
     projection_data = {

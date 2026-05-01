@@ -14,6 +14,8 @@ from diamond_projections.milbe import (
     _weighted_median,
     chain_to_mlb,
     compute_adjacent_factors,
+    derive_level_year_factors_from_cell_stats,
+    get_factor_with_level_fallback,
 )
 
 
@@ -346,3 +348,87 @@ class TestAdaptiveBlendingWeights:
         pure_avg_step = (0.310 / 0.335) / (0.310 / 0.320)  # AA step from avgs
         # result_many AA should be further from pure avg than result_few AA
         assert abs(result_many["AA"] - result_few["AA"]) > 0.001
+
+
+# ---------------------------------------------------------------------------
+# Level-year fallback (covers NULL-league stints in features.py)
+# ---------------------------------------------------------------------------
+
+
+class TestDeriveLevelYearFactorsFromCellStats:
+    def test_aggregates_by_level_year(self):
+        cell_stats = {
+            ("Pioneer League", 2024): {"level": "Rookie", "factor": 0.55, "n_players": 80},
+            ("Arizona Complex League", 2024): {"level": "Rookie", "factor": 0.65, "n_players": 20},
+            ("Eastern League", 2024): {"level": "AA", "factor": 0.81, "n_players": 100},
+        }
+        out = derive_level_year_factors_from_cell_stats(cell_stats)
+        # Rookie 2024 = weighted mean of (0.55, w=80) and (0.65, w=20)
+        assert out[("Rookie", 2024)] == pytest.approx((0.55 * 80 + 0.65 * 20) / 100)
+        assert out[("AA", 2024)] == pytest.approx(0.81)
+
+    def test_skips_cells_without_level(self):
+        cell_stats = {
+            ("Foo", 2024): {"level": None, "factor": 1.5, "n_players": 50},
+            ("Bar", 2024): {"level": "Rookie", "factor": 0.5, "n_players": 50},
+        }
+        out = derive_level_year_factors_from_cell_stats(cell_stats)
+        assert out == {("Rookie", 2024): pytest.approx(0.5)}
+
+    def test_zero_n_players_treated_as_one(self):
+        # Cells with no transitions / players still get level coverage with
+        # a unit weight (else zero-division on the np.average).
+        cell_stats = {
+            ("A", 2024): {"level": "Rookie", "factor": 0.5, "n_players": 0},
+            ("B", 2024): {"level": "Rookie", "factor": 0.7, "n_players": 0},
+        }
+        out = derive_level_year_factors_from_cell_stats(cell_stats)
+        assert out[("Rookie", 2024)] == pytest.approx(0.6)
+
+
+class TestGetFactorWithLevelFallback:
+    def setup_method(self):
+        self.factors = {("Pioneer League", 2024): 0.55}
+        self.level_factors = {("Rookie", 2024): 0.60, ("Rookie", 2023): 0.58}
+
+    def test_exact_league_match(self):
+        f = get_factor_with_level_fallback(
+            self.factors, self.level_factors, "Pioneer League", "Rookie", 2024
+        )
+        assert f == 0.55
+
+    def test_null_league_falls_back_to_level(self):
+        f = get_factor_with_level_fallback(
+            self.factors, self.level_factors, None, "Rookie", 2024
+        )
+        assert f == 0.60
+
+    def test_unknown_league_falls_back_to_level(self):
+        # If the (league, year) lookup misses entirely (no same-league prior
+        # year either), the level fallback kicks in.
+        f = get_factor_with_level_fallback(
+            self.factors, self.level_factors, "Mystery League", "Rookie", 2024
+        )
+        assert f == 0.60
+
+    def test_null_league_level_carry_forward(self):
+        # No (Rookie, 2025), so carry forward (Rookie, 2024).
+        f = get_factor_with_level_fallback(
+            self.factors, self.level_factors, None, "Rookie", 2025
+        )
+        assert f == 0.60
+
+    def test_null_league_unknown_level_returns_one(self):
+        f = get_factor_with_level_fallback(
+            self.factors, self.level_factors, None, "AlienLeague", 2024
+        )
+        assert f == 1.0
+
+    def test_same_league_carry_forward_takes_priority_over_level(self):
+        # If the league exists in a prior year, prefer that over the level
+        # fallback — it's a tighter match.
+        factors = {("Pioneer League", 2023): 0.50}
+        f = get_factor_with_level_fallback(
+            factors, self.level_factors, "Pioneer League", "Rookie", 2024
+        )
+        assert f == 0.50

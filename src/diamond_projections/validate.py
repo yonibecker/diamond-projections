@@ -133,15 +133,27 @@ def _build_frozen_features(
         as_of_year, player_type,
     )
     engine_out = run_league_season_engine(as_of_year=as_of_year)
+    cell_stats = engine_out.get("cell_stats", {})
+    from diamond_projections.milbe import derive_level_year_factors_from_cell_stats
+
     if player_type == "hitter":
         return build_hitter_features(
             batting_factors=engine_out.get("batting_factors", {}),
+            batting_level_factors=derive_level_year_factors_from_cell_stats(
+                cell_stats.get("batting", {})
+            ),
             use_cache=False,
             force_rebuild=True,
             persist_cache=False,  # frozen features must not pollute cache
         )
     return build_pitcher_features(
         pitching_factors=engine_out.get("pitching_factors", {}),
+        pitching_level_factors=derive_level_year_factors_from_cell_stats(
+            cell_stats.get("pitching", {})
+        ),
+        pitching_kbb_level_factors=derive_level_year_factors_from_cell_stats(
+            cell_stats.get("pitching_kbb", {})
+        ),
         use_cache=False,
         force_rebuild=True,
         persist_cache=False,  # frozen features must not pollute cache

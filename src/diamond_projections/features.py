@@ -31,7 +31,9 @@ from diamond_projections.milbe import (
     LEVEL_RANK,
     load_league_season_factors,
     load_league_season_fallback_flags,
+    load_level_year_factors,
     get_factor_with_fallback,
+    get_factor_with_level_fallback,
 )
 from diamond_projections.park_factors import park_factor
 from diamond_projections.models import (
@@ -255,10 +257,13 @@ def _compute_player_year_milbe(
 ) -> pd.DataFrame:
     """For each row, apply per-(league, year) factor then aggregate to
     one row per (player, year) by volume-weighted mean of the metric.
+
+    ``factor_lookup`` is called with ``(league, level, year)``; closures
+    that don't need the level can ignore it.
     """
     df = df.copy()
     df["factor"] = df.apply(
-        lambda r: factor_lookup(r["league"], int(r["year"])),
+        lambda r: factor_lookup(r["league"], r["level"], int(r["year"])),
         axis=1,
     )
     milbe_col = f"milbe_{metric_col}"
@@ -278,6 +283,7 @@ def _weighted_mean(values, weights):
 # ---------------------------------------------------------------------------
 def build_hitter_features(
     batting_factors: dict[tuple[str, int], float] | None = None,
+    batting_level_factors: dict[tuple[str, int], float] | None = None,
     use_cache: bool = False,
     force_rebuild: bool = False,
     persist_cache: bool = True,
@@ -290,6 +296,11 @@ def build_hitter_features(
     as-of-year freeze) — otherwise the cache gets polluted with the
     non-canonical features and any subsequent ``use_cache=True`` consumer
     will silently read them.
+
+    ``batting_level_factors`` is the (level, year) → factor fallback for
+    NULL-league rows. Walk-forward validation should pass a freeze-aware
+    dict via ``derive_level_year_factors_from_cell_stats`` so the level
+    fallback respects the same as-of cutoff as ``batting_factors``.
     """
     if use_cache and not force_rebuild:
         cached = _load_cache("hitter_features")
@@ -299,6 +310,8 @@ def build_hitter_features(
     if batting_factors is None:
         batting_factors = load_league_season_factors().get("batting", {})
     batting_fallback_flags = load_league_season_fallback_flags().get("batting", {})
+    if batting_level_factors is None:
+        batting_level_factors = load_level_year_factors().get("batting", {})
 
     session = Session()
     try:
@@ -324,7 +337,7 @@ def build_hitter_features(
             .join(Season.player)
             .outerjoin(ScoutingGrades, ScoutingGrades.player_id == Season.player_id)
             .where(BattingStats.pa >= MIN_PA_SEASON)
-            .where(Season.league.is_not(None))
+            .where(Season.level.is_not(None))
         ).all()
     finally:
         session.close()
@@ -364,9 +377,12 @@ def build_hitter_features(
                 df["ab"].replace(0, np.nan)
     df["hr_rate"] = df["home_runs"] / df["pa"]
 
-    # Apply per-(league, year) MiLBe factor
-    def _factor_lookup(league, year):
-        return get_factor_with_fallback(batting_factors, league, year)
+    # Apply per-(league, year) MiLBe factor (level-aggregated fallback
+    # when league is NULL — typical of FanGraphs aggregate-only stints).
+    def _factor_lookup(league, level, year):
+        return get_factor_with_level_fallback(
+            batting_factors, batting_level_factors, league, level, year,
+        )
     df = _compute_player_year_milbe(df, "woba", "pa", _factor_lookup)
 
     # Age-vs-level — hitter-specific curves
@@ -466,11 +482,15 @@ def build_hitter_features(
             "primary_league": top["league"],
             "age_vs_level": age_vs_level,
             # True iff the primary-league MiLBe factor came from a
-            # fallback (insufficient cross-level transitions). Cards
-            # built on these rows should be tagged low-confidence.
-            "milbe_factor_is_fallback": bool(batting_fallback_flags.get(
-                (str(top["league"]), int(top["year"])), False
-            )),
+            # fallback (insufficient cross-level transitions, or a
+            # NULL-league stint that only has level-aggregated context).
+            # Cards built on these rows should be tagged low-confidence.
+            "milbe_factor_is_fallback": (
+                pd.isna(top["league"]) or top["league"] is None
+                or bool(batting_fallback_flags.get(
+                    (str(top["league"]), int(top["year"])), False
+                ))
+            ),
 
             # Bio
             "height_inches": top.get("height_inches"),
@@ -567,13 +587,17 @@ def _attach_trajectory_features(
 # ---------------------------------------------------------------------------
 def build_pitcher_features(
     pitching_factors: dict[tuple[str, int], float] | None = None,
+    pitching_level_factors: dict[tuple[str, int], float] | None = None,
+    pitching_kbb_level_factors: dict[tuple[str, int], float] | None = None,
     use_cache: bool = False,
     force_rebuild: bool = False,
     persist_cache: bool = True,
 ) -> pd.DataFrame:
     """Build feature matrix for pitcher prospects (WTS-style).
 
-    See ``build_hitter_features`` for ``persist_cache`` semantics.
+    See ``build_hitter_features`` for ``persist_cache`` semantics. The
+    two ``*_level_factors`` overrides exist for walk-forward validation;
+    leave None for normal use.
     """
     if use_cache and not force_rebuild:
         cached = _load_cache("pitcher_features")
@@ -583,6 +607,10 @@ def build_pitcher_features(
     if pitching_factors is None:
         pitching_factors = load_league_season_factors().get("pitching", {})
     pitching_fallback_flags = load_league_season_fallback_flags().get("pitching", {})
+    if pitching_level_factors is None:
+        pitching_level_factors = load_level_year_factors().get("pitching", {})
+    if pitching_kbb_level_factors is None:
+        pitching_kbb_level_factors = load_level_year_factors().get("pitching_kbb", {})
 
     session = Session()
     try:
@@ -605,7 +633,7 @@ def build_pitcher_features(
             .join(Season.player)
             .outerjoin(ScoutingGrades, ScoutingGrades.player_id == Season.player_id)
             .where(PitchingStats.ip >= MIN_IP_SEASON)
-            .where(Season.league.is_not(None))
+            .where(Season.level.is_not(None))
         ).all()
     finally:
         session.close()
@@ -647,15 +675,19 @@ def build_pitcher_features(
         df["games_pitched"].replace(0, np.nan).astype(float)
     ) > 0.5
 
-    def _factor_lookup(league, year):
-        return get_factor_with_fallback(pitching_factors, league, year)
+    def _factor_lookup(league, level, year):
+        return get_factor_with_level_fallback(
+            pitching_factors, pitching_level_factors, league, level, year,
+        )
     df = _compute_player_year_milbe(df, "fip", "ip", _factor_lookup)
 
     # Second pitcher factor set: K/BB, applied independently of FIP.
     pitching_kbb_factors = load_league_season_factors().get("pitching_kbb", {})
 
-    def _kbb_factor_lookup(league, year):
-        return get_factor_with_fallback(pitching_kbb_factors, league, year)
+    def _kbb_factor_lookup(league, level, year):
+        return get_factor_with_level_fallback(
+            pitching_kbb_factors, pitching_kbb_level_factors, league, level, year,
+        )
     df = _compute_player_year_milbe(df, "kbb", "ip", _kbb_factor_lookup)
 
     df["age_vs_level"] = df["age"] - df["level"].map(age_by_level)
@@ -744,9 +776,12 @@ def build_pitcher_features(
             "highest_level_rank": int(top["level_rank"]),
             "primary_league": top["league"],
             "age_vs_level": age_vs_level,
-            "milbe_factor_is_fallback": bool(pitching_fallback_flags.get(
-                (str(top["league"]), int(top["year"])), False
-            )),
+            "milbe_factor_is_fallback": (
+                pd.isna(top["league"]) or top["league"] is None
+                or bool(pitching_fallback_flags.get(
+                    (str(top["league"]), int(top["year"])), False
+                ))
+            ),
 
             "height_inches": top.get("height_inches"),
             "weight_lbs": top.get("weight_lbs"),
@@ -818,10 +853,13 @@ def build_production_data(
         return {}
 
     factors_by_kind = load_league_season_factors()
+    level_factors_by_kind = load_level_year_factors()
     if player_type == "hitter":
         factors = factors_by_kind.get("batting", {})
+        level_factors = level_factors_by_kind.get("batting", {})
     else:
         factors = factors_by_kind.get("pitching", {})
+        level_factors = level_factors_by_kind.get("pitching", {})
 
     session = Session()
     try:
@@ -836,7 +874,7 @@ def build_production_data(
                 )
                 .join(Season.batting)
                 .where(Season.player_id.in_(player_ids))
-                .where(Season.league.is_not(None))
+                .where(Season.level.is_not(None))
             ).all()
             if not rows:
                 return {}
@@ -865,7 +903,7 @@ def build_production_data(
                 )
                 .join(Season.pitching)
                 .where(Season.player_id.in_(player_ids))
-                .where(Season.league.is_not(None))
+                .where(Season.level.is_not(None))
             ).all()
             if not rows:
                 return {}
@@ -888,7 +926,9 @@ def build_production_data(
         session.close()
 
     df["factor"] = df.apply(
-        lambda r: get_factor_with_fallback(factors, r["league"], int(r["year"])),
+        lambda r: get_factor_with_level_fallback(
+            factors, level_factors, r["league"], r["level"], int(r["year"]),
+        ),
         axis=1,
     )
     df["milbe_stat"] = df["raw_stat"] * df["factor"]

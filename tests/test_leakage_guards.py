@@ -188,7 +188,7 @@ class TestMilbeAsOfYearFreeze:
                     "pitching_factors": {}}
 
         def fake_build_h(batting_factors=None, use_cache=False,
-                         force_rebuild=False, persist_cache=True):
+                         force_rebuild=False, persist_cache=True, **_):
             if batting_factors is not None:
                 calls["build_h"] += 1
                 calls["passed_factors"] = batting_factors
@@ -238,7 +238,7 @@ class TestMilbeAsOfYearFreeze:
             return {"batting_factors": {}, "pitching_factors": {}}
 
         def fake_build_h(batting_factors=None, use_cache=False,
-                         force_rebuild=False, persist_cache=True):
+                         force_rebuild=False, persist_cache=True, **_):
             if use_cache:
                 calls["build_h_cached"] += 1
             else:

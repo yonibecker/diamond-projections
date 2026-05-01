@@ -1518,6 +1518,102 @@ def load_league_season_fallback_flags(
     return out
 
 
+def load_level_year_factors(
+    session=None,
+    version: str = "v2",
+) -> dict:
+    """Aggregate (league, year) factors to (level, year), weighted by
+    n_players. Used as a fallback for stints with NULL league — common
+    on FanGraphs ingest rows that carry only level/aggregate context
+    (e.g. college 2025 lines summed across non-D1 play, scattered
+    Rookie/AAA rows missing league metadata).
+
+    Returns ``{stat_type: {(level, year): factor}}``.
+    """
+    from diamond_projections.models import LeagueSeasonFactor
+
+    own = session is None
+    if own:
+        session = Session()
+    try:
+        rows = session.query(LeagueSeasonFactor).filter_by(version=version).all()
+    finally:
+        if own:
+            session.close()
+    by_cell: dict[str, dict[tuple[str, int], list[tuple[float, float]]]] = {}
+    for r in rows:
+        if not r.level:
+            continue
+        by_cell.setdefault(r.stat_type, {}).setdefault(
+            (r.level, r.year), []
+        ).append((float(r.factor), float(max(r.n_players or 0, 1))))
+    out: dict = {}
+    for stat_type, cells in by_cell.items():
+        agg: dict[tuple[str, int], float] = {}
+        for key, pairs in cells.items():
+            factors, weights = zip(*pairs)
+            agg[key] = float(np.average(factors, weights=weights))
+        out[stat_type] = agg
+    return out
+
+
+def derive_level_year_factors_from_cell_stats(
+    cell_stats_for_kind: dict[tuple[str, int], dict],
+) -> dict[tuple[str, int], float]:
+    """Aggregate per-(league, year) cell stats — as returned in
+    ``run_league_season_engine``'s ``cell_stats[kind]`` — to per-(level,
+    year) factors weighted by ``n_players``. Used by walk-forward
+    validation so frozen as-of-year factors and their level fallback
+    stay in lockstep (no DB read, no leak)."""
+    by_cell: dict[tuple[str, int], list[tuple[float, float]]] = {}
+    for (league, year), info in cell_stats_for_kind.items():
+        level = info.get("level")
+        if not level:
+            continue
+        factor = float(info.get("factor", 1.0))
+        weight = float(max(info.get("n_players", 0) or 0, 1))
+        by_cell.setdefault((level, int(year)), []).append((factor, weight))
+    out: dict[tuple[str, int], float] = {}
+    for key, pairs in by_cell.items():
+        factors, weights = zip(*pairs)
+        out[key] = float(np.average(factors, weights=weights))
+    return out
+
+
+def get_factor_with_level_fallback(
+    factors: dict[tuple[str, int], float],
+    level_factors: dict[tuple[str, int], float],
+    league: str | None,
+    level: str | None,
+    year: int,
+) -> float:
+    """League-first lookup with a level fallback when ``league`` is missing
+    or unknown. Falls back along this chain:
+      1. (league, year) in factors            — exact match.
+      2. Same-league nearest prior year       — carry-forward.
+      3. (level, year) in level_factors       — level-aggregated.
+      4. Same-level nearest prior year        — level carry-forward.
+      5. 1.0                                  — last resort.
+    """
+    if league:
+        if (league, year) in factors:
+            return factors[(league, year)]
+        candidate_years = sorted(
+            y for (lg, y) in factors if lg == league and y <= year
+        )
+        if candidate_years:
+            return factors[(league, candidate_years[-1])]
+    if level:
+        if (level, year) in level_factors:
+            return level_factors[(level, year)]
+        candidate_years = sorted(
+            y for (lv, y) in level_factors if lv == level and y <= year
+        )
+        if candidate_years:
+            return level_factors[(level, candidate_years[-1])]
+    return 1.0
+
+
 def get_factor_with_fallback(
     factors: dict[tuple[str, int], float],
     league: str,
