@@ -1432,9 +1432,33 @@ def _draw_production_compact(ax, y_top, production, player_type,
     ax.text((x_left + x_right) / 2, y_top - 0.012, "PRODUCTION",
             ha="center", va="center",
             fontsize=8, color=TEXT_SECONDARY, fontweight="bold")
-    ax.text((x_left + x_right) / 2, y_top - 0.025, stat_name,
-            ha="center", va="center",
-            fontsize=7, color=TEXT_MUTED, style="italic")
+
+    # Centered swatch legend in place of the bare stat-name subtitle —
+    # ghost (raw) on the left, filled (MLB-equivalent) on the right.
+    # Same vertical footprint as the old subtitle line; signals what
+    # both bar layers represent without adding a row.
+    sw_w, sw_h = 0.009, 0.008
+    gap_sw_txt = 0.004
+    gap_entry = 0.014
+    entries = [
+        (TEXT_SECONDARY, 0.45, "Raw", TEXT_SECONDARY, False),
+        (ACCENT_GREEN, 0.92, stat_name, ACCENT_GREEN, True),
+    ]
+    def _w(txt): return 0.0044 * len(txt)
+    total_w = sum(sw_w + gap_sw_txt + _w(t) for _, _, t, _, _ in entries) \
+              + gap_entry
+    cx = (x_left + x_right) / 2 - total_w / 2
+    lg_y = y_top - 0.025
+    for face, alpha, label, col, bold in entries:
+        ax.add_patch(Rectangle(
+            (cx, lg_y - sw_h / 2), sw_w, sw_h,
+            facecolor=face, edgecolor="none", alpha=alpha,
+        ))
+        ax.text(cx + sw_w + gap_sw_txt, lg_y, label,
+                ha="left", va="center", fontsize=6.5, color=col,
+                fontweight="bold" if bold else "normal")
+        cx += sw_w + gap_sw_txt + _w(label) + gap_entry
+
     ax.plot([x_left + 0.015, x_right - 0.015], [y_top - 0.033, y_top - 0.033],
             color=DIVIDER, linewidth=0.7, alpha=0.5)
 
