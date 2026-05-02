@@ -227,11 +227,20 @@ scheme fit invisible to stats).
    Yamamoto, Murakami, Okamoto, Senga) appear with only their
    MLB-affiliate stints. Until ingestion lands (scheduled), the comp
    list is more informative than the headline for these prospects.
-2. **High-end international amateurs** start their pro careers in
+2. **Calibrator structurally wrong for sub-AAA prospects** (surfaced
+   2026-05-01). A holdout selection bug (`calibrate.py:340` — keys
+   each historical player on `idxmax(dev_stage_rank)`) compounds
+   with degenerate per-bucket isotonic curves to produce plateau
+   outputs: 3,352 strict prospects share *exactly* `p_bust=0.9425`
+   and 1,574 share `p_bust=0.9848`. The "94% Bust" assigned to most
+   A-ball / Rookie / Complex prospects is not signal — it's the
+   calibrator having no per-bucket data. Tier 6 below documents the
+   fix path.
+3. **High-end international amateurs** start their pro careers in
    bust-dominated populations (DSL/FCL). Partly mitigated by a
-   hand-coded FV → outcome-rate prior (Tier 5 #2 below). Still
-   imperfect — see Roadmap for the data backfill that unblocks a
-   learned replacement.
+   hand-coded FV → outcome-rate prior (Tier 5 #2 below). The
+   calibrator bug above is the deeper cause; the FV prior treats the
+   symptom for the ~5% of prospects who carry an FV grade.
 
 ---
 
@@ -417,6 +426,335 @@ small.
 
 ---
 
+## Tier 6 — Calibrator overhaul + ingestion repair (planned 2026-05-01)
+
+A 2026-05-01 audit of bust probabilities and consensus-top-100
+divergence surfaced two compounding issues that change the priority
+order of the prior Roadmap:
+
+1. **Calibrator structurally wrong for sub-AAA prospects.** A holdout
+   selection bug + degenerate isotonic curves combine to produce
+   plateau outputs (3,352 strict prospects share exactly
+   `p_bust=0.9425`). Bust is a pure residual of P(MLBer)
+   (`calibrate.py:309`, `app_data.py:269`, `model.py:813`), so the
+   bug inflates Bust uniformly for every population it affects.
+2. **Daily refresh pipeline has never run.** `scripts/refresh.sh:60`
+   passes `--start`/`--end` flags that the `ingest-stats` CLI
+   command (`cli.py:128-142`) doesn't declare; Click rejects with
+   exit 2. The launchd plist (`scripts/com.diamond.refresh.plist`)
+   has never been loaded on this machine. DB last modified
+   2026-04-30 from a manual run. The Tier 4 "operational hardening"
+   was never operational.
+
+The two issues compound: even with current-season data flowing, the
+calibrator would still collapse most prospects onto the Bust plateau.
+Fix the calibrator first; the refresh pipeline matters once factor
+cells flip from fallback to real (~July).
+
+**Walk-forward AUC implications.** Items in Tier 6A change the
+calibrator only — `validate_model` operates on raw comp output, so
+the published 0.871 / 0.887 / 0.938 / 0.919 AUCs are structurally
+preserved. What changes is the calibrated probabilities surfaced in
+the app and on cards, not the model's discrimination. After Tier 6A
+lands, expect 50–100 mid-board names to move materially as mass
+redistributes off the plateau values.
+
+### Tier 6A — Calibrator overhaul (ship-today, no data dependency)
+
+**#1 — Holdout selection-bias fix 🔴** (largest single change)
+
+**Found.** `fit_calibrator` (`calibrate.py:340`) keys each historical
+player on `idxmax(dev_stage_rank)` — the latest dev stage they ever
+reached. Players who made MLB show up at MLB in the fit; players who
+busted show up at A-ball / AA. The conditional buckets ≤2 and 4 are
+populated *only* by historical players who *stalled* at those
+levels — never by historical A-ball / AA prospects who later made
+MLB. Current Draft+1 A-ball prospects are therefore calibrated
+against a survivor-biased "stalled at A-ball" subset whose MLBer
+rate is ~0% by construction.
+
+**Path forward.** Replace `idxmax` with stage-stratified sampling:
+for each historical player, take *every* dev_stage row up to a
+cutoff (or sample one row per stage), label by eventual outcome
+(`is_mlber`, `is_star`), and fit per-bucket isotonic on that pool.
+A current A-ball prospect should be calibrated against historical
+A-ballers stratified by where they *eventually* ended up, not
+against the selection-biased subset who never advanced.
+
+**#2 — Conditional-bucket repartition + min-size lower 🔴**
+
+**Found.** Min size for a conditional bucket to fit its own isotonic
+is 30 (`calibrate.py:194`). Hitter holdout currently has n=4 in
+bucket ≤2 and n=9 in bucket 4 — both fall back to the blanket
+isotonic. Calibrator effectively has 2 buckets, not 4.
+
+**Path forward.** Drop min-size to 15, and repartition the existing
+4 buckets so n is balanced (e.g., merge ≤2 with 3, split 5 into 5a
+and 5b). Combined with #1, all 4 buckets fit per-bucket curves.
+
+**#3 — Calibration curve smoothing 🟡**
+
+**Found.** Pure isotonic on n≈575 produces 4–7 step plateaus.
+Blanket hitter isotonic has only 4 distinct outputs over the
+[0.10, 0.55] raw input range: 5.75%, 12.5%, 24%, 26.2%. Most
+sub-AAA prospects' raw P(MLBer) lands in those flat segments —
+that's the mechanism behind the 3,352-prospect plateau cluster.
+
+**Path forward.** Replace pure isotonic with Platt scaling
+(logistic on raw → outcome) or Beta calibration. Both produce
+smooth monotone curves. Eliminates the discrete cliffs.
+
+**#4 — Bust-specific calibration head 🟡** (diagnostic, optional)
+
+**Found.** Bust is hardcoded as `1 - p_mlber` in three places
+(`calibrate.py:309`, `app_data.py:269`, `model.py:813`). No
+Bust-specific calibrator, no Star-clip analog beyond the implicit
+residual.
+
+**Path forward.** Fit an isotonic on `(1 - raw_p_mlber) →
+(1 - is_mlber)` per bucket and reconcile with the MLBer head by
+averaging or softmax over the tier set. Doesn't change ranking but
+isolates Bust miscalibration so it surfaces before reaching users.
+Useful even if averaged-back into the residual at display time.
+
+**#5 — Maturity buffer on calibrator holdout pool 🟡**
+
+**Found.** `outcomes.py:107-111` applies a 10-year cohort cap to
+the Star *threshold* (only mature debuts count toward the top-15%
+bar). Calibrator fitting (`fit_calibrator`, `train_until=2010`,
+`holdout_years=5`) does not. Some 2011-2015 holdout players have
+not aged out — their `is_mlber` / `is_star` labels are stale.
+
+**Path forward.** Restrict holdout to drafts ≤ 2014, or extend
+train window. Both trade calibration accuracy for slightly fewer
+rows.
+
+### Tier 6B — Refresh pipeline repair (ship-today, no data dependency)
+
+**#6 — Fix `refresh.sh` line 60 🔴**
+
+**Found.** Daily refresh has been broken since check-in. Line 60:
+```
+$PY -m diamond_projections.cli ingest-stats --start "$CURRENT_YEAR" --end "$CURRENT_YEAR"
+```
+But `cli.py:128-142` declares no `--start` / `--end` options.
+Click rejects with exit 2; trap fires; no stats ingested.
+`data/logs/` doesn't exist; `data/refresh_stamp.txt` doesn't
+exist. The bug is silent because the launchd plist has never been
+loaded (`launchctl list | grep diamond` is empty).
+
+**Path forward.** Add `--start` / `--end` options to `ingest_stats`
+CLI and wire them into `ingest_stats_async` so the per-player API
+calls filter to a single-year `season=` parameter. Cuts daily
+ingest from minutes to seconds and supports incremental updates.
+
+**#7 — Fix `ingest_stats_async` skip-existing 🔴**
+
+**Found.** `ingest.py:547-566` filters out every `player_id` that
+has *any* row in `seasons`. Even if #6 ships, daily runs only pick
+up newly-discovered players — never update existing players'
+current-year stats.
+
+**Path forward.** Add a `target_year` parameter; when set, don't
+filter by `players_with_stats`, but skip players whose latest
+`seasons.year >= target_year` already (= already updated today).
+
+**#8 — Install + load the launchd plist 🔴**
+
+**Found.** `scripts/com.diamond.refresh.plist` exists but
+`launchctl list | grep diamond` is empty.
+
+**Path forward.** Runbook step:
+`cp scripts/com.diamond.refresh.plist ~/Library/LaunchAgents/ &&
+launchctl load ~/Library/LaunchAgents/com.diamond.refresh.plist`.
+Flip `RunAtLoad=true` for the first install for an immediate
+sanity run.
+
+**#9 — Refresh-stamp drift monitor 🟡**
+
+**Found.** Today the only failure surface is `osascript` macOS
+notifications on hook failure, which are invisible if launchd
+never runs. Catches the failure mode that's biting now.
+
+**Path forward.** `git-age data/refresh_stamp.txt > 7 days →
+Streamlit footer warning + email`.
+
+**#10 — `has_current_year_qualifying_sample` flag 🟡**
+
+**Found.** A 2026 A-ball prospect with 30 PA is silently below
+the MiLBe sample floor (`milbe.py:70`) and gets translated stats
+from 2025. Their card displays as a 2026 projection but
+internally is a 2025 projection re-skinned. Different signal from
+`milbe_factor_is_fallback`.
+
+**Path forward.** Add boolean column to `build_prospects_table`
+output; render as a card badge ("Pre-July 2026 sample" or
+similar).
+
+**#11 — 2025→2026 factor blending for low-N cells 🟡**
+
+**Found.** `_apply_fallbacks` (`milbe.py:1203-1268`) does a binary
+swap — use prior-year factor if the cell is fallback. As 2026
+cells flip from fallback to real (~July), cards will move visibly
+on those days.
+
+**Path forward.** For cells with `15 ≤ n_trans < ~50`, blend in
+the 2025 league factor with Kalman-style shrinkage proportional
+to sample size. Smooths the cliff. AUC-neutral (validation uses
+≤2015 factors).
+
+**#12 — `gameLogs` path on MLBStatsClient 🟡**
+
+**Found.** `api_client.py:217-255` only calls
+`people/{id}/stats?stats=yearByYear` — daily-grain rolled up at
+~24h. No `gameLogs` path.
+
+**Path forward.** Add a gameLogs endpoint; call from `refresh.sh`
+in-season. Lets daily refresh complete in <60s instead of
+minutes. Also enables a future "rolling 30-day form" feature.
+
+**#13 — Run `statcast_loader` for 2026 daily 🟡**
+
+**Found.** `statcast_batting` / `statcast_pitching` max year is
+2025. Statcast is real-time and CSV-pull is cheap.
+
+**Path forward.** Wire `statcast_loader` into `refresh.sh
+--daily`. Targeted impact on the small population of 2026 MLB
+rookie-eligibles once they debut.
+
+### Tier 6C — Card / label surfacing (ship-today)
+
+**#14 — Headline rule tightening 🟡**
+
+**Found.** `headline()` (`model.py:1108-1112`) advertises
+"Possible Elite" if `P(Elite) ≥ 0.05`. Real example: Nolan Perry
+(rank 92, 23% MLBer, 22% Star, 77% Bust) headlines "Possible
+Elite" while the card simultaneously shows a 77% red Bust bar —
+visually contradicts the headline.
+
+**Path forward.** Require `(cum_prob_at_tier ≥ threshold) AND
+(P(Bust) < 0.65)` before advertising the upside tier. When
+`P(Bust) ≥ 0.65`, append " · risky" suffix or shift headline
+color from green to gold.
+
+**#15 — New card badges 🟡**
+
+**Found.** `cards.py:480-496` renders only "Low-confidence MiLBe"
++ "Two-way" badges. The populations the calibrator is structurally
+wrong about have no surfacing.
+
+**Path forward.** Add three badges:
+- **"No FV grade"** — `fg_fv` is NaN. Tags prospects who can't
+  benefit from the FV prior even when they should.
+- **"Foreign-pro veteran"** — `country in {Japan, Korea, Taiwan}
+  AND draft_year IS NULL`. Tags Sasaki/Yamamoto/etc. whose
+  feature row only reflects MLB-affiliate stints.
+- **"MLB-only sample"** — `total_pa < 100 AND highest_level ==
+  'MLB'`. Generalizes the foreign-pro warning.
+
+**#16 — Comp tier-balance one-liner 🟡**
+
+**Found.** Card shows top-N comps without tier-balance summary.
+Bust headline can't be sanity-checked against the comp set.
+
+**Path forward.** Render a one-liner above the comp list:
+"of 30 comps: 22 Bust · 5 Platoon · 2 Starter · 1 All-Star".
+Makes the headline tangible.
+
+**#17 — Calibration-plateau warning 🟡** (deprecate after #1+#3)
+
+**Found.** When raw P(MLBer) falls in a plateau (e.g.,
+`cal_mlber == 0.0575` for hitters), the calibrator is in a
+low-data range and the user has no signal it's there.
+
+**Path forward.** Detect `abs(cal_mlber -
+PLATEAU_VALUES[bucket]) < 1e-3` and surface a "Calibration:
+low-data range" hint on the card. Can be removed once #1 and #3
+land — the plateau goes away.
+
+**#18 — Reverse `TIER_DISPLAY_ORDER` for Bust-headline cards 🟡**
+
+**Found.** `cards.py:117` defines `TIER_DISPLAY_ORDER` as Elite
+→ Bust top-down. For an "Unlikely MLBer / 94% Bust" prospect, the
+visually heaviest bar is at the bottom — downplays the actual
+signal.
+
+**Path forward.** Reverse the display order when `headline_tier
+== "Bust"`. Bust shows on top; reader sees the dominant signal
+first.
+
+### Tier 6D — Top-100 alignment (data-blocked, depends on Wave 2 PRs)
+
+These can't ship today; they wait for the scheduled ingestion PRs
+landing 2026-05-15:
+
+**#19 — FanGraphs FV backfill for current rookie-eligible class 🟡**
+
+**Found.** Only 4 of 3,710 Draft+0 hitters carry an FV grade. The
+FV prior shipped in Tier 5 #2 covers ~5% of prospects total. The
+mechanism is correct but inert because coverage is sparse.
+
+**Path forward.** Scrape FanGraphs prospect boards for the ~80
+consensus-top-100 names + populate `scouting_grades.fv`. Depends
+on the bonus-backfill PR finishing first (both touch
+`players` / `scouting_grades` schema).
+
+**#20 — Wire NPB / KBO / CPBL / LMB into `milbe.py` 🟡**
+
+**Found.** Sasaki's `milbe_fip=5.61` reflects only his MLB-affiliate
+stint (no NPB record). Same for Yamamoto, Murakami, Okamoto, Senga.
+
+**Path forward.** Add the foreign-pro leagues to the league-factor
+network. Their stats will translate into the comp model via the
+existing pipeline. Direct unblock of the 11 active foreign-pro
+veterans the model currently rates near the population base rate.
+
+**#21 — Replace hand-coded FV prior with learned per-bucket
+calibrator 🟡**
+
+**Found.** The Tier 5 #2 FV prior is hand-coded from FanGraphs
+research. With historical FV grades populated post-Wave-2, a
+learned isotonic per `(level_rank, fv_tier)` becomes possible.
+
+**Path forward.** Fit on 2011-2015 holdout. If AUC improves,
+retire the heuristic in `calibrate.py`.
+
+**#22 — Add `signing_bonus_log` to comp distance 🟡**
+
+**Found.** Historical pool currently carries `signing_bonus = 0`
+(field added later, back-populated as zero). Once the bonus
+backfill PR lands, real bonus signal becomes available.
+
+**Path forward.** Add `signing_bonus_log` to comp distance with
+stage-heavy weights at Draft+0/+1 — where bonus carries the most
+information.
+
+### Recommended sequence
+
+Ordered by impact-per-effort:
+
+1. **#1 (calibrator selection-bias)** — largest single fix.
+2. **#6 + #7 + #8 (refresh pipeline)** — small but unblocks all
+   downstream improvements that depend on current data.
+3. **#3 (calibration smoothing)** — eliminates plateau cliffs.
+4. **#2 (bucket repartition)** — completes the calibrator
+   overhaul.
+5. **#14 (headline tightening) + #15 (new badges)** — surface the
+   structural caveats while data work proceeds.
+6. **Wait for Wave 2 PRs (2026-05-15).**
+7. **#19–#22** — post-data model work.
+8. **Remainder of #9–#13, #16–#18** in 1-2-hour chunks as time
+   allows.
+
+After #1 + #2 + #3 land, re-run `validate_model` and update the
+"State of the Model" AUC table — published numbers should be
+unchanged (raw comp output) but the calibrated probabilities will
+have shifted materially. Spot-check the consensus top-30 (Walcott,
+Bazzana, Painter, Misiorowski, Celesten, Montes) — they should be
+the names that move most.
+
+---
+
 ## Phase 6: Streamlit App (shipped 2026-04-30)
 
 `app.py` is the entry point; `st.navigation` defines four pages:
@@ -497,6 +835,14 @@ Three small refinements noted but not actioned:
 ---
 
 ## Roadmap
+
+**Note (2026-05-01).** Tier 6 above adds a calibrator overhaul +
+refresh-pipeline repair surfaced by the bust-probability /
+top-100 audit. Tier 6A and 6B should ship *before* the Wave 1
+PRs land — both are independent of the data-ingestion work and
+unblock everything downstream. The Wave 2 (post-data) work below
+remains valid; treat the existing waves as "after Tier 6 lands"
+sequencing.
 
 ### Wave 1 — review the scheduled PRs (week of 2026-05-15)
 
