@@ -2,1232 +2,614 @@
 
 ## Project Overview
 
-Diamond Projections is a baseball prospect projection system inspired by Nick Iacoban's
-[Watch the Stats](https://buymeacoffee.com/watchthestats) for hockey. Where WTS uses NHLe
-(NHL Equivalency) to translate scoring across hockey leagues and predict NHL outcomes,
-this project builds an analogous framework for baseball: translating minor league
-performance across levels (and international leagues) into projected MLB outcomes,
-then packaging projections into visual "prospect cards" and rankings.
+Diamond Projections is a baseball prospect projection system inspired by Nick
+Iacoban's [Watch the Stats](https://buymeacoffee.com/watchthestats) for hockey.
+Where WTS uses NHLe to translate scoring across hockey leagues and predict NHL
+outcomes, this project does the analog for baseball: translate minor-league
+performance across levels (and selected international leagues) onto an
+MLB-equivalent scale, then package projections as visual prospect cards and
+sortable rankings.
 
-**Scope:** This is a **local-only** project. All data ingestion, modeling, and card
-rendering runs on a local machine; cards and rankings are produced as static image/file
-outputs (PNG/SVG/PDF/CSV). There is no web application, backend API, or hosted
-distribution layer.
+**Scope.** Originally local-only (PNG/CSV outputs to disk); a Streamlit app
+was added in Phase 6 for live filtered browsing. Public deployment is
+optional and not yet shipped.
 
-The core philosophy mirrors WTS: transparent, data-driven projections with enough
-underlying detail that the reader can draw their own conclusions.
+**Philosophy** mirrors WTS: transparent, data-driven projections with enough
+underlying detail (comp lists, percentile bands) that the reader can draw
+their own conclusions. The headline P(MLBer) is a summary; the comp list is
+the model's actual output.
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────┐
-│                  Data Pipeline                   │
-│  (scraping / API ingestion → cleaning → storage) │
-└──────────────────────┬──────────────────────────┘
-                       │
-                       ▼
-┌─────────────────────────────────────────────────┐
-│            League Equivalency Engine             │
-│  (MiLBe: translate stats across levels/leagues)  │
-└──────────────────────┬──────────────────────────┘
-                       │
-                       ▼
-┌─────────────────────────────────────────────────┐
-│           Prospect Projection Model              │
-│  (ML models → P(MLBer), P(Star), role projections│
-└──────────────────────┬──────────────────────────┘
-                       │
-                       ▼
-┌─────────────────────────────────────────────────┐
-│              Output & Presentation               │
-│  (local prospect card images, rankings files,    │
-│   draft board — all generated to disk)           │
-└─────────────────────────────────────────────────┘
+Data Pipeline → MiLBe Engine → Projection Model → Output (cards, rankings, app)
 ```
+
+- **Data Pipeline** — scraping / API ingestion → cleaning → SQLite DB.
+- **MiLBe Engine** — translate stats across levels using a network of
+  player transitions (CJ Turtoro / WTS-style).
+- **Projection Model** — k-NN comp model + GBM blend + isotonic calibration,
+  outputs P(MLBer), P(Star), tier probs, projected career and peak WAR.
+- **Output** — local PNG cards, CSV rankings, and a Streamlit app
+  (`pages/welcome.py`, `pages/rankings.py`, `pages/organizations.py`,
+  `pages/methodology.py`).
 
 ---
 
 ## Phase 1: Data Pipeline
 
-### 1.1 Data Sources
+### Data Sources
 
-**Primary (stats):**
-- Baseball Reference / FanGraphs (historical MLB & MiLB stats)
-- MLB Stats API (`statsapi.mlb.com`) for live/current season data
-- Baseball Savant (Statcast data for MLB-level players)
+- **Stats:** Baseball Reference / FanGraphs (historical), MLB Stats API
+  (`statsapi.mlb.com`) for live data, Baseball Savant (Statcast at MLB).
+- **Prospect metadata:** FanGraphs prospect boards (FV grades, ETAs).
+- **International (planned):** NPB, KBO, CPBL, LMB. Schema exists but
+  tables empty as of 2026-05-01 — ingestion scheduled (see Roadmap).
+- **Biometric / profile:** height, weight, age, hands, draft year/round/pick,
+  signing bonus, position.
 
-**Secondary (prospect metadata):**
-- FanGraphs prospect boards (scouting grades, ETAs)
-- MLB Pipeline / Baseball America rankings (for validation benchmarks)
-- International league stats: NPB, KBO, CPBL, Liga Mexicana, Cuban National Series
-
-**Biometric / profile:**
-- Height, weight, age, throwing hand, batting hand
-- Draft year, draft round/pick, signing bonus (proxy for org valuation)
-- Position played
-
-### 1.2 Data Schema (core tables)
+### Schema (core)
 
 ```
-players
-  - player_id (PK)
-  - name, dob, height_in, weight_lbs
-  - bats, throws
-  - draft_year, draft_round, draft_pick, signing_bonus
-  - country_of_origin
-
-seasons
-  - season_id (PK)
-  - player_id (FK)
-  - year, age
-  - league, level          # e.g. "South Atlantic League", "A"
-  - team
-  - position
-
-batting_stats
-  - season_id (FK)
-  - PA, AB, H, 2B, 3B, HR, BB, K, HBP, SB, CS
-  - AVG, OBP, SLG, wOBA, wRC+
-  - (Statcast, if available): EV, LA, HardHit%, xwOBA, Sprint Speed
-
-pitching_stats
-  - season_id (FK)
-  - IP, H, ER, BB, K, HR
-  - ERA, FIP, xFIP, K%, BB%, HR/9
-  - (Statcast, if available): Stuff+, avg_fastball_velo, spin_rates
-
-mlb_outcomes
-  - player_id (FK)
-  - career_PA or career_IP
-  - career_bWAR, career_fWAR
-  - peak_season_WAR
-  - is_mlber (bool)       # threshold: 2+ career fWAR & 500+ PA / 200+ IP
-  - is_star (bool)        # threshold: top ~15% of career fWAR/PA rate
+players            id, mlb_id, name_full, dob, height_inches, weight_lbs,
+                   bats, throws, draft_year/round/pick, signing_bonus,
+                   country, primary_position, position_group
+seasons            player_id, year, age, league, level, team, org,
+                   position, games, stint_order, data_source
+batting_stats      season_id, pa/ab/hits/2b/3b/hr/bb/k/hbp/sb/cs, avg/obp/slg/ops
+pitching_stats     season_id, ip, hits/runs/er/bb/k/hr_allowed,
+                   games_pitched/started, saves, era, whip
+mlb_outcomes       player_id, career_pa/ip/war, peak_season_war,
+                   is_mlber, is_star, first_mlb_year, last_mlb_year
+scouting_grades    player_id, fg_fv (20-80), tool grades, school_type, variance
+international_*    parallel schema for NPB/KBO/CPBL/LMB (currently empty)
+park_factors       team_name, year, batting/pitching factors
+statcast_*         batting + pitching Statcast metrics by (player_id, year)
 ```
 
-### 1.3 Storage & Pipeline Tech
+### Storage & Pipeline
 
-- **Database:** SQLite (local file-based; no server required). PostgreSQL remains an
-  option if the data volume ever demands it, but SQLite is the default for this
-  local-only workflow.
-- **Pipeline:** Python scripts (pandas, requests/httpx for API calls)
-- **Scheduling:** local `cron` / `launchd` jobs for refreshing data on a schedule
-- **Version control:** all code in Git; data snapshots versioned by date
+- **DB:** SQLite at `data/diamond.db`.
+- **Pipeline:** Python (pandas, httpx). `src/diamond_projections/ingest.py`
+  is the main scrape/ingest entry; `cli.py` exposes commands.
+- **Refresh:** `scripts/refresh.sh --daily` (in-season) and `--offseason`
+  (full retrain). Scheduled via local launchd / cron.
+- **Migrations:** Alembic, baseline `0d2b81f7d58b_baseline.py`.
 
 ---
 
 ## Phase 2: League Equivalency Engine (MiLBe)
 
-### 2.1 Concept
+### Concept
 
-Analogous to NHLe in hockey. The goal: determine conversion factors so that a
-player's offensive (or pitching) production in any league can be expressed on an
-MLB-equivalent scale.
+For every (league, year), estimate a multiplier that puts that league's
+offensive (wOBA) or pitching (FIP, K%–BB%) production on the MLB scale.
+Multipliers are fit jointly using a **network of player transitions**: a
+player playing in two leagues in adjacent years constrains the ratio of
+their factors. Chaining lets us reach leagues that don't directly feed
+MLB (e.g. DSL → MLB).
 
-**Key insight from WTS/hockey:** The "network" approach (used by CJ Turtoro and
-adopted by Watch the Stats) is superior to classic direct-translation because it
-handles leagues that don't directly feed the MLB. We adapt this for baseball.
+### Methodology highlights
 
-### 2.2 Methodology
+- **Park-neutralized** before MiLBe (`park_factors` table per team-year).
+- **Survivorship-balanced.** Promotions outnumber demotions ~32:1 at
+  Rookie→A; we weight the demotion direction so the symmetric fit
+  isn't promotion-only. Capped at `DIRECTION_BALANCE_CAP = 5.0`.
+- **Age-weighted.** Equation weights multiplied by Gaussian decay on
+  age deviation from typical age at level (`AGE_WEIGHT_SIGMA = 4.0`).
+- **Frozen for validation.** Production uses the full factor history;
+  walk-forward uses an as-of-year freeze so no future leakage.
+- **Two pitcher factor sets.** FIP-based and K/BB-based (FIP is HR-noisy
+  at minor-league sample sizes; K/BB is denser and less HR-dominated).
+  Both flow into pitcher comp distance.
+- **Min sample floors:** 50 PA hitters, 25 IP pitchers.
+- **Fallback flag.** Cells without enough cross-level transitions yet
+  (typically all 2026 rows until ~July) carry
+  `milbe_factor_is_fallback=True` so cards/projections can tag them as
+  low-confidence.
 
-**For hitters — primary metric: wOBA (or wRC+)**
-
-1. Identify all players who played in League A in Year N and League B in Year N+1
-   (or Year N, split-season).
-2. Compare their per-PA production, controlling for:
-   - Age (age curves differ by level)
-   - Sample size (weight by PA)
-   - Park factors (where available)
-   - Era adjustments (run environments change year to year)
-3. For levels that don't directly connect to MLB (e.g., DSL → MLB is rare),
-   use the **network approach**: chain conversion factors through intermediate levels.
-   
-   Example path: DSL → FCL → A → A+ → AA → AAA → MLB
-
-4. Output: a conversion factor per league/level per year. A wOBA of .350 in AA
-   might translate to a .310 MiLBe wOBA at the MLB level.
-
-**For pitchers — primary metric: FIP (or K%-BB%)**
-
-Same network methodology, but using FIP or component rates (K%, BB%, HR/FB%)
-instead of wOBA. Pitching translation is noisier, so we should:
-- Use larger samples (multi-year rolling windows)
-- Lean more on rate stats (K-BB%) that translate more reliably than ERA
-
-### 2.3 Level Hierarchy (ordered by difficulty)
+### Level hierarchy
 
 ```
-MLB
- └── AAA (Triple-A)
-      └── AA (Double-A)
-           └── A+ (High-A)
-                └── A (Single-A)
-                     └── FCL / ACL (Rookie Complex)
-                          └── DSL (Dominican Summer League)
-
-International pro leagues (parallel paths):
-  NPB → ~AAA-to-MLB equivalent
-  KBO → ~AA-to-AAA equivalent
-  CPBL, LMB → ~A+ to AA equivalent
-  Cuban National Series → variable, roughly AA
-
-College / amateur (draft-year context only):
-  NCAA D1 → roughly A-to-A+ equivalent
-  JUCO / D2-D3 / HS → lower equivalencies, used only for draft-year context
+MLB > AAA > AA > A+ > A > Rookie (FCL/ACL) > DSL
+NPB ≈ AAA-to-MLB    KBO ≈ AA-to-AAA    CPBL/LMB ≈ A+/AA
+NCAA D1 ≈ A-to-A+ (draft-year context only)
 ```
 
-### 2.4 Outputs
+### Outputs
 
-- `milbe_factors` table: league, level, year, conversion_factor (to MLB scale)
-- Per-player `milbe_woba` and `milbe_fip`: their stats translated to MLB scale
+- `league_season_factors` table — per (league, year, stat_type, version).
+- `player_milbe_stats` — per-player translated wOBA/FIP/KBB.
 
 ---
 
 ## Phase 3: Prospect Projection Model
 
-### 3.1 Inspiration from Watch the Stats
+### Targets
 
-WTS uses logistic regression on NHLe-translated scoring rates (plus height, weight,
-age) to predict P(NHLer) and P(Star), with separate models per position and
-development stage. We mirror this structure.
+- **P(MLBer)** — calibrated probability of 2+ career fWAR AND 500+ PA
+  (or 200+ IP for pitchers).
+- **P(Star)** — top ~15% career fWAR/PA rate among qualified MLBers,
+  with a **maturity cohort cap** (only players debuting ≥10 years
+  before `through_year` count toward the threshold) so young hot starts
+  don't inflate the bar. Falls back to the full pool if the mature
+  cohort < `_MIN_MATURE_COHORT` (20).
+- **Continuous:** projected career fWAR, peak-season fWAR, role tier
+  (Elite / All-Star / Starter / Platoon-Bench / Bust).
 
-### 3.2 Target Variables
+### Feature set (comp distance — see `model.py`)
 
-**Binary outcomes (logistic regression / gradient boosting):**
-- `P(MLBer)`: probability the prospect accumulates 2+ career fWAR and 500+ PA
-  (or 200+ IP for pitchers)
-- `P(Star)`: probability the prospect reaches the top ~15% of career fWAR/PA rate
-  among qualified MLBers (roughly 3+ fWAR/600 PA at the career level)
+- **MiLBe production:** `milbe_woba` (hitters) or `milbe_fip` + `milbe_kbb`
+  (pitchers); plus YoY trajectory deltas.
+- **Plate discipline:** K%, BB%, ISO, BABIP, HR rate (or HR/9 for pitchers).
+- **Context:** age vs level, highest level rank, position group flags,
+  is_starter (pitchers), is_international, height/weight.
+- **Scouting:** `fg_fv` (20-80) is in distance with stage-decaying weight
+  (1.8 at Draft+0 hitters → 0.5 at Draft+5+).
+- **Statcast bonus** at MLB/AAA — bilaterally-gated (both prospect AND
+  comp need values) so pre-2016 historical pool doesn't trigger impute
+  artifacts. Hitter weight 0.30; pitcher weight 0.00.
 
-**Continuous projections (regression / ensemble):**
-- Projected career fWAR (or fWAR per 600 PA)
-- Projected peak-season fWAR
-- Projected MLB role tier: Elite / All-Star / Starter / Platoon-Bench / Org Depth
+### Architecture
 
-### 3.3 Feature Set
+- **Two CompModels** (hitter, pitcher), k-NN over historical pool.
+- **GBM blend** at `comp_weight=0.4` — `predict_ensemble` in `ensemble.py`.
+- **Calibration** — `TierCalibrator` (`calibrate.py`), conditional
+  isotonic regression bucketed by `highest_level_rank` (4 buckets:
+  ≤2 / 3-4 / 5 / 6).
+- **Two-way exclusion.** Ohtani-types (`is_two_way`: ≥200 PA AND ≥50 IP)
+  are excluded from the historical pool; `_TWO_WAY_MIN_PA` /
+  `_TWO_WAY_MIN_IP` mirror between `features.py` and `outcomes.py`.
+- **Replacement level varies by era** — `replacement_runs` scales with
+  league wOBA / FIP relative to baselines (small effect, removes drift).
 
-```
-Core features (MiLBe-translated):
-  - milbe_woba (hitters) or milbe_fip / milbe_k_minus_bb (pitchers)
-  - milbe scoring rate trajectory (year-over-year delta)
-  - games/PA/IP at each level (usage volume)
+### Validation
 
-Context features:
-  - age relative to level (age_minus_avg_age_at_level)
-  - height, weight
-  - position (C, IF, OF, SP, RP)
-  - draft round / pick (proxy for pre-professional evaluation)
-  - switch hitter flag
-  - years since draft (development clock)
-
-Advanced features (where available):
-  - Statcast metrics (EV, HardHit%, Sprint Speed, Stuff+)
-  - BB% and K% trajectories (plate discipline arc)
-  - Defensive position value / versatility
-```
-
-### 3.4 Model Architecture
-
-- **Separate models** for:
-  - Hitters vs. Pitchers
-  - Development stage: Draft Year, Draft+1, Draft+2, Draft+3+
-  - (Optionally) position groups: C, MI, CI, OF, SP, RP
-- **Algorithm:** Start with logistic regression (interpretable, mirrors WTS).
-  Iterate toward gradient boosted trees (XGBoost/LightGBM) if accuracy improves
-  meaningfully. Keep logistic regression as a baseline for transparency.
-- **Validation:** Walk-forward validation. Train on drafts 2005–2015, validate on
-  2016–2019 (outcomes mostly known by now). Test on 2020+ as ground truth develops.
-- **Calibration:** Platt scaling or isotonic regression to ensure P(MLBer) = 40%
-  actually means ~40% of those players make it.
-
-### 3.5 Historical Comparisons
-
-Like WTS's prospect comparison cards, find the most similar historical prospects
-based on:
-- Nearest neighbors in feature space at the same development stage
-- Weighted by MiLBe performance, age-relative-to-level, and position
-- Display top 3–5 comps with their actual MLB outcomes
+Walk-forward, train ≤ 2015 with a 10-year maturity buffer, holdout
+2016-2019. `validate.validate_model` operates on **raw comp output, not
+the calibrator**, so the calibrator-side FV prior (Tier 5 #2) is
+structurally invariant for the published AUCs.
 
 ---
 
 ## Phase 4: Prospect Cards & Visual Output
 
-### 4.1 Prospect Card Design
+PNG cards rendered via matplotlib/Pillow contain: player headline (name,
+position, age, org, level, draft year), MiLBe headline rates, P(MLBer)
+and P(Star) gauges, projected role + career fWAR, top 3-5 historical
+comps with similarity %, dev-stage trajectory sparkline, model version +
+update date.
 
-Each card should contain:
+Cards write to `output/cards/<season>/<model_version>/`. Same payload
+shape powers the Streamlit app's card-viewer panel via
+`app_data.build_card_payload()` + `app_data.render_card_to_path()`,
+cached per-(player_id, player_type).
 
-```
-┌────────────────────────────────────────────┐
-│  [PLAYER PHOTO / SILHOUETTE]               │
-│  Player Name          Position   Age       │
-│  Organization         Level      Draft Yr  │
-│────────────────────────────────────────────│
-│  MiLBe wOBA: .328     MiLBe wRC+: 112     │
-│  (or MiLBe FIP / K-BB% for pitchers)      │
-│────────────────────────────────────────────│
-│  P(MLBer):  72%    ██████████░░░░          │
-│  P(Star):   28%    █████░░░░░░░░░          │
-│────────────────────────────────────────────│
-│  Projected Role: Everyday Starter          │
-│  Projected Career fWAR: 12.4               │
-│────────────────────────────────────────────│
-│  Historical Comps:                         │
-│    1. [Player A] — 85% similarity          │
-│    2. [Player B] — 78% similarity          │
-│    3. [Player C] — 74% similarity          │
-│────────────────────────────────────────────│
-│  Development Trajectory (sparkline/chart)  │
-│  MiLBe wOBA by year: ──·──·──·──          │
-│────────────────────────────────────────────│
-│  Model Version: v1.0   Updated: 2026-03-25│
-└────────────────────────────────────────────┘
-```
-
-### 4.2 Tech Stack for Cards
-
-- **Rendering:** Python (matplotlib / Pillow) to render card images locally as
-  PNG/SVG files on disk. Optionally render to PDF for print-friendly output.
-- **Charting:** matplotlib for development trajectory sparklines and probability
-  gauges, drawn directly into the card image.
-- **Output:** Cards are written to an `output/cards/` directory, organized by
-  season and model version. No hosting, no CDN, no upload step.
-
-### 4.3 Additional Local Outputs
-
-- **Rankings files:** CSV / Markdown / PNG tables of prospect lists (by org,
-  position, P(Star)). Generated alongside cards in each run.
-- **Draft board:** Pre-draft rankings combining model output + consensus scout
-  opinion, exported as a single sortable CSV and a printable PDF.
-- **Prospect pool rankings:** Aggregate org-level prospect capital, written to CSV.
-- **Watchlist:** A local YAML / CSV file where the user lists prospects to
-  re-render cards for on each run.
-
----
-
-## Phase 5: Development Roadmap
-
-### Milestone 1: Data Foundation (Weeks 1–4)
-- [ ] Set up SQLite schema
-- [ ] Build scraper/API ingestion for MiLB stats (2005–present)
-- [ ] Build scraper for MLB career outcomes
-- [ ] Ingest biometric data (height, weight, draft info)
-- [ ] Basic data quality checks and deduplication
-
-### Milestone 2: MiLBe Engine (Weeks 5–8)
-- [ ] Implement classic direct-translation MiLBe for levels with enough data
-- [ ] Implement network MiLBe for thinner paths (DSL, international leagues)
-- [ ] Validate MiLBe factors against known translations (published research)
-- [ ] Build `milbe_factors` table and per-player MiLBe stats
-
-### Milestone 3: Projection Model v1 (Weeks 9–14)
-- [ ] Define MLBer and Star thresholds using historical WAR data
-- [ ] Build logistic regression baseline (hitters + pitchers, by dev stage)
-- [ ] Walk-forward validation on 2016–2019 draft classes
-- [ ] Implement historical comp engine (k-nearest-neighbors)
-- [ ] Build role projection tier system
-- [ ] Calibrate probabilities
-
-### Milestone 4: Prospect Cards & Local Output (Weeks 15–18)
-- [ ] Design card template (matplotlib/Pillow for image export)
-- [ ] Generate cards for top-100 current prospects to `output/cards/`
-- [ ] Generate rankings CSVs and draft board PDF
-- [ ] Write methodology notes (kept as a local Markdown doc in the repo)
-
-### Milestone 5: Iterate (Ongoing)
-- [ ] Tune card design and model based on own review
-- [ ] Add Statcast features for MLB-affiliated prospects
-- [ ] Seasonal model recalibration (each offseason)
-- [ ] Expand to international leagues (NPB, KBO)
-- [ ] Consider adding pitcher Stuff+ and pitch-level data
-
----
-
-## Key Differences from Watch the Stats (Hockey → Baseball)
-
-| Dimension               | WTS (Hockey)                     | This Project (Baseball)           |
-|--------------------------|----------------------------------|-----------------------------------|
-| Equivalency metric       | NHLe (points-based)             | MiLBe (wOBA / FIP-based)         |
-| Levels to translate      | ~20+ hockey leagues worldwide   | ~7 MiLB levels + international    |
-| Primary predictor        | Scoring rate (P/GP)             | wOBA / FIP component rates        |
-| Position split           | Forwards vs Defensemen          | Hitters vs Pitchers (+ pos groups)|
-| Outcome definition       | 200 GP + positive WAR = NHLer   | 500 PA + 2 fWAR = MLBer          |
-| Star definition          | Top 18.5% career WAR/GP         | Top ~15% career fWAR/PA rate      |
-| Additional data richness | Limited (mainly scoring)        | Statcast (EV, LA, Stuff+, etc.)  |
-| Development path         | Linear (junior → pro)           | Structured levels (A → AAA → MLB) |
+Other outputs: ranking CSVs, draft board PDF, prospect-pool org CSV,
+local watchlist YAML.
 
 ---
 
 ## Technical Conventions
 
-- **Language:** Python 3.11+ for all data, model, and rendering code. No frontend
-  stack — this project has no TypeScript, React, or web components.
-- **Style:** Black formatter, Ruff linter (Python)
-- **Testing:** pytest for model/pipeline/rendering
-- **Environment:** `.env` files for secrets (e.g., third-party API keys); never
-  commit API keys
-- **Data updates:** Locally scheduled refreshes (cron/launchd) — daily during
-  season, weekly in offseason
-- **Model versioning:** Tag model artifacts with semantic versions (v1.0, v1.1,
-  etc.) and log all hyperparameters + validation metrics alongside the output
-  cards so every card is traceable to the run that produced it
+- Python 3.11+. Black formatter, Ruff linter.
+- Tests: pytest, 191 cases as of 2026-05-01.
+- `.env` for secrets; never commit API keys.
+- Run anything via `PYTHONPATH=src .venv/bin/python ...` or the
+  installed `diamond` CLI.
+- Streamlit: `PYTHONPATH=src .venv/bin/streamlit run app.py`.
+- Model artifacts versioned semver-style; cards stamp the version that
+  produced them so every output is traceable.
 
 ---
 
-## Open Questions / Future Research
+## State of the Model (as of 2026-05-01)
 
-1. How much does draft position (as a feature) improve model accuracy vs. introduce
-   circular bias? (Scouts already assessed these players; do we want scout consensus
-   baked in, or a purely stats-first model?)
-2. Should we incorporate pitch-level data (Trackman/Hawk-Eye from MiLB) as it becomes
-   more available?
-3. Can we build a meaningful defensive component into MiLBe, or is minor league
-   defensive data too noisy?
-4. What's the right aging curve shape for MiLBe translation? Does it differ by
-   position or level?
-5. How do we handle the DSL/FCL complex leagues where game contexts and competition
-   quality vary wildly?
+**Honest walk-forward AUC (raw comp output, train ≤ 2015, holdout 2016-2019):**
+
+| metric                | hitter    | pitcher   |
+|-----------------------|-----------|-----------|
+| P(MLBer) AUC          | **0.871** | **0.887** |
+| P(Star) AUC           | 0.938     | 0.919     |
+| Career WAR RMSE       | 5.99      | 3.47      |
+
+These are the published numbers. Anything claiming higher is leakage,
+not signal. AUC ≈ 0.87 is at the realistic ceiling for prospect
+projection given the fundamental noise (injuries, mechanical changes,
+scheme fit invisible to stats).
+
+**Active known limitations** (also surfaced on the Methodology page):
+
+1. **NPB / KBO / CPBL / LMB players have no foreign-pro stats.** The
+   `international_seasons` schema is empty. NPB veterans (Sasaki,
+   Yamamoto, Murakami, Okamoto, Senga) appear with only their
+   MLB-affiliate stints. Until ingestion lands (scheduled), the comp
+   list is more informative than the headline for these prospects.
+2. **High-end international amateurs** start their pro careers in
+   bust-dominated populations (DSL/FCL). Partly mitigated by a
+   hand-coded FV → outcome-rate prior (Tier 5 #2 below). Still
+   imperfect — see Roadmap for the data backfill that unblocks a
+   learned replacement.
 
 ---
 
-## Audit Findings & Path Forward (2026-04-22)
+## Audit History (Tiers 1-4, complete)
 
-A methodology audit surfaced several correctness issues in the current model.
-Fixes are bucketed by impact; the goal is to do Tier 1 as a coherent block,
-revalidate, and only then proceed to Tier 2.
+A 2026-04-22 methodology audit surfaced correctness, accuracy, and
+infrastructure issues. Tiers 1-4 are all complete; the residual work
+sits in Tier 5 below.
 
-### Tier 1 — Correctness (results are biased today; fixing these changes rankings)
+### Tier 1 — Correctness (shipped 2026-04-22)
 
-- [x] **Gate `label-outcomes` on completed seasons.** `label_outcomes()` now
-      takes a `through_year` kwarg defaulting to `utcnow().year - 1`;
-      `refresh.sh` passes it explicitly. Prevents the in-progress season
-      from corrupting MLBer/Star thresholds.
-      _Files:_ `src/diamond_projections/outcomes.py`, `cli.py`, `scripts/refresh.sh`.
-- [x] **Walk-forward maturity cutoff.** `validate._fit_temporal_pool` folds a
-      10-year maturity buffer into `max_draft_year` so the validation pool
-      excludes drafts whose careers are still mid-arc.
-      _Files:_ `src/diamond_projections/validate.py`.
-- [x] **Separate outcome columns from feature columns.** `OUTCOME_COLUMNS`
-      is now the single source of truth; `features_only` / `outcomes_only`
-      helpers exist; `CompModel.fit` asserts no overlap with the feature
-      allowlist.
-      _Files:_ `src/diamond_projections/features.py`, `model.py`.
-- [x] **Freeze MiLBe factors per year using only prior data.**
-      `load_batting_seasons_by_league` / `load_pitching_seasons_by_league`
-      and `run_league_season_engine` now accept an `as_of_year` parameter.
-      `validate_model` defaults to `freeze_factors=True`, which re-runs
-      the engine restricted to `year <= train_until` and rebuilds features
-      with those factors before training the comp model. The CLI exposes
-      `--freeze-factors / --no-freeze-factors` on `validate` and
-      `--as-of-year` on `compute-league-factors` for A/B comparisons.
-      Production (daily refresh) behavior unchanged; only walk-forward
-      validation paths opt in.
-      _Files:_ `milbe.py`, `validate.py`, `cli.py`.
-- [x] **Cap career-WAR cohort for threshold computation.** The Star bar
-      is now estimated only from players whose MLB debut is at least
-      `STAR_THRESHOLD_MATURITY_YEARS` (default 10) before `through_year`.
-      Falls back to the full pool if the mature cohort is smaller than
-      `_MIN_MATURE_COHORT` (20). `first_mlb_year` / `last_mlb_year` are
-      now carried on the career DataFrames; the CLI surfaces which cohort
-      produced each threshold.
-      _Files:_ `src/diamond_projections/outcomes.py`, `cli.py`.
-- [x] **Survivorship correction on MiLBe transitions.** Diagnostic showed
-      material per-edge bias at low-level edges — promotions outnumber
-      demotions ~32:1 at Rookie→A, and the two directions imply ratios
-      differing by 4.6% (batting Rookie→A) to 13.2% (pitching Rookie→A),
-      so the symmetric fit was effectively promotion-only.
-      `_build_transition_equations` now tags each equation with its
-      `edge` and `direction`, and `_balance_direction_weights` multiplies
-      the minority direction's weights so it contributes comparable total
-      weight per edge (capped at `DIRECTION_BALANCE_CAP = 5.0` to keep
-      a handful of demotions from dominating). A full-DB A/B comparison
-      showed level-averaged factor shifts of +1.6% (batting Rookie) down
-      to negligible at upper levels, and -2.8% (pitching Rookie) to
-      negligible at MLB. `diagnose_transition_selection` ships alongside
-      as a diagnostic helper. CLI exposes
-      `--balance-directions/--no-balance-directions` on
-      `compute-league-factors` for A/B. _Default is on._
-      _Files:_ `milbe.py`, `cli.py`.
+The core fix was **factor freeze for walk-forward validation** plus
+five smaller correctness items:
+- Gate `label-outcomes` on completed seasons (`through_year` kwarg).
+- 10-year maturity buffer on the validation pool.
+- Separate outcome columns from feature columns
+  (`OUTCOME_COLUMNS` single source of truth, `CompModel.fit` asserts
+  no overlap).
+- MiLBe factor freeze (`as_of_year` parameter on
+  `compute-league-factors`; default in `validate_model`).
+- Cohort cap on the Star threshold (mature debuts only).
+- Survivorship-balanced direction weights in the MiLBe transition fit.
 
-**Tier 1 is complete and validated.** End-to-end rerun on 2026-04-22
-(`compute-league-factors` → `label-outcomes` → `train-comp-models` →
-`validate`) produced the following walk-forward numbers (train ≤ 2015,
-holdout 2016-2019):
+The freeze had asymmetric effects: hitter AUC dropped from a leaky
+0.933 to an honest **0.882**; pitcher AUC actually *improved* to
+**0.896** because pitcher factor changes post-2015 had been working
+against holdout prediction. This established the honest-walk-forward
+floor for everything that followed.
 
-| metric | pre-fix | post-fix (no-freeze) | post-fix (freeze) |
-|--------|---------|----------------------|-------------------|
-| Hitter P(MLBer) AUC  | 0.933 | 0.929 | **0.882** |
-| Hitter P(Star) AUC   | 0.952 | 0.952 | **0.935** |
-| Hitter WAR RMSE      | 4.72  | 4.80  | **5.92**  |
-| Pitcher P(MLBer) AUC | 0.890 | 0.880 | **0.896** |
-| Pitcher P(Star) AUC  | 0.904 | 0.886 | **0.909** |
-| Pitcher WAR RMSE     | 4.53  | 4.57  | **4.16**  |
+### Tier 2 — Accuracy upgrades (shipped 2026-04-30)
 
-The freeze's marginal effect is sharply asymmetric: hitter metrics
-drop substantially (AUC -0.05, WAR RMSE +1.2) because the old factor
-fit was quietly absorbing 2016-2019 information; pitcher metrics
-*improve* (AUC +0.02, WAR RMSE -0.4) because pitcher factor changes
-post-2015 were working against holdout prediction.
+Seven items adding signal without changing the framework:
+- Statcast in comp distance (hitter weight 0.30, pitcher 0.00 — every
+  non-zero pitcher value cost AUC).
+- Age-covariate weighting inside MiLBe transitions.
+- YoY trajectory delta features (`*_delta` columns).
+- Era-adjusted replacement runs.
+- `AVG_AGE_AT_LEVEL` recomputed from data instead of hardcoded.
+- Higher pitcher MiLBe sample floor (20 IP → 25 IP).
+- K%–BB% as a second pitcher MiLBe factor (`milbe_kbb` alongside
+  `milbe_fip`, both in `PITCHER_COMP_FEATURES`).
 
-The **0.882 hitter MLBer AUC** and **0.896 pitcher MLBer AUC** are now
-the honest walk-forward numbers for the comp model. Anything above
-these is leakage, not signal. Factor movements at low levels: batting
-Rookie +3.3%, A +1.9%; pitching Rookie -2.5%, A -2.9% (mean %
-delta across cells). Star labels: 299 → 320 (the cohort cap *lowered*
-the 85th-pct threshold because the pre-fix full-pool included hot
-young-career rates).
+Net Tier 2: hitter MLBer AUC 0.882 → 0.896, hitter WAR RMSE -6.6%,
+pitcher WAR RMSE -1.7%. Pitcher AUCs were essentially flat — the Tier
+2 features helped point estimates more than ranking discrimination.
 
-Post-validation DB state is canonical (factors v2, outcomes, comp
-models, `walk_forward.md` all updated). Top-100 rankings and the four
-existing prospect cards (Roman Anthony, Emmet Sheehan, Dalton Rushing,
-Cam Schlittler) were also regenerated.
+### Tier 3 — Coverage & robustness (shipped 2026-04-30)
 
-**Ranking impact — top 30 moved meaningfully:** 5-in / 5-out among
-the top 30 (17% turnover). Direction matches the validation signal:
-pitchers gained, hitters fell. Biggest shifts:
+- Two-way player exclusion from the historical pool (`is_two_way`
+  flag on feature rows).
+- Park-factor coverage audit + diagnostic (`park_factor_coverage_summary`).
+- Pitcher level-rank weight 3.5 → 2.0 (deduplicates level signal
+  already in `milbe_fip`; -0.62 WAR RMSE for -0.010 AUC trade).
+  Hitter weight kept at 3.5 (apples-to-apples comp matching dominates).
+- Auto-refresh calibrator on `--offseason` runs.
+- `milbe_factor_is_fallback` flag on feature rows + log warning.
+- `TierCalibrator._clip_count` instrumentation for `P(Star) > P(MLBer)`
+  events.
 
-- *Jumped up:* Garrett Crochet #3 → #1, Spencer Strider #28 → #15,
-  Emmet Sheehan #13 → #10; Zebby Matthews, Zach Neto, Nate George,
-  Caleb Durbin, Mick Abel all moved **into** the top 30 (mix of
-  pitchers and pitchers' positional counterparts).
-- *Dropped:* Jacob Krieg #26 → #82 (largest drop, -56), Dylan Beavers
-  #18 → #36, Jackson Merrill #22 → #33, Luke Keaschall #23 → #35,
-  Jacob Wilson #30 → #37. All hitters.
-- *Top 5 stable:* same five names, reshuffled — Crochet, Burleson,
-  Soderstrom, Kurtz, Caminero (replacing Torkelson who fell out).
+Tier 3 net: hitter AUC softened slightly (two-way pool exclusion
+drops a few informative rows), pitcher WAR RMSE improved 15%.
 
-Spot-check Jacob Krieg's -56 jump — largest single move in the top
-30. His pre-fix projection likely leaned on a post-2015 comp whose
-outcome labels shifted; worth a look when you next tune features.
+### Tier 4 — Infrastructure (shipped 2026-04-30)
 
-**Krieg spot-check (2026-04-30, post-Tier-3/4 he's at #58):** He's
-a 21yo R/R 1B at Oregon State, never played pro ball; the model row
-is built from a single 58-PA OSU 2025 stint (the 50-PA `MIN_PA_STAGE_HITTER`
-floor barely clears). His comp set is a classic bimodal corner-power
-profile — Goldschmidt/Olson/JD Martinez on the hits, Decker/Dickson/
-Bradley on the misses. The pre-fix #26 was inflated by Star labels on
-recent-debut comps that the cohort cap correctly down-weighted; the
-drop is real, not a bug. **One small data-quality issue surfaced:**
-his 2025 has a 69-PA stint with `league=NULL` that gets filtered out
-by `Season.league.is_not(None)` in `build_hitter_features`, so half
-his Draft+0 sample is silently lost. This isn't Krieg-specific — any
-college prospect with a NULL-league stint will hit it. Worth a fixup
-the next time the ingest layer is touched.
-
-### Tier 2 — Accuracy upgrades (same framework, better predictions)
-
-**Tier 2 is complete (2026-04-30).** All seven items shipped. Walk-forward
-metrics on the post-Tier-2 model:
-
-| metric | post-Tier-1 | post-Statcast | full Tier 2 |
-|--------|-------------|---------------|-------------|
-| Hitter P(MLBer) AUC  | 0.882 | 0.884 | **0.896** |
-| Hitter P(Star) AUC   | 0.935 | 0.938 | 0.935 |
-| Hitter WAR RMSE      | 5.92  | 5.61  | **5.53**  |
-| Pitcher P(MLBer) AUC | 0.896 | 0.896 | 0.897 |
-| Pitcher P(Star) AUC  | 0.909 | 0.909 | 0.907 |
-| Pitcher WAR RMSE     | 4.16  | 4.16  | **4.09**  |
-
-Net Tier 2 lift: hitter AUC MLBer +0.014 (0.882 → 0.896), hitter WAR
-RMSE -6.6%, pitcher WAR RMSE -1.7%. Pitcher AUCs are essentially
-unchanged — the K/BB factor and trajectory features helped point
-estimates more than ranking discrimination. Top-30 ranking turnover
-from full Tier 2: 4-in / 4-out. Pitchers Spencer Strider, Mick Abel,
-Nate George, Justyn-Henry Malloy out; Bryan Woo, David Festa, J.T.
-Ginn, Jackson Merrill in.
-
-Items, in original priority order:
-
-- [x] **Bring Statcast into comp distance.** The existing
-      `_STATCAST_BONUS_WEIGHTS` mechanism is the right structure — it's
-      bilaterally gated (both prospect AND comp need real values) so the
-      pre-2016 impute problem never triggers. Grid-swept the weights on
-      the post-Tier-1 walk-forward; hitter optimum shifted from 0.12 to
-      **0.30** (AUC Star 0.935 → 0.938, Brier MLBer 0.195 → 0.183, WAR
-      RMSE 5.92 → 5.61). Pitcher weight stays at 0.00 — every non-zero
-      value costs AUC MLBer. Ranking diff showed only ~5% hitter turnover
-      in top-30 (Jordan Westburg, Caleb Durbin out; Jackson Chourio,
-      Justyn-Henry Malloy in). Also fixed a cache-pollution bug where
-      `_build_frozen_features` was persisting as-of-year features into
-      the shared cache — `build_*_features` now takes a `persist_cache`
-      flag that validate disables.
-      _Files:_ `model.py`, `features.py`, `validate.py`.
-- [x] **Age-covariate inside MiLBe transitions.** `_build_transition_equations`
-      now multiplies each equation's weight by a Gaussian decay on how
-      far either endpoint's age deviates from the typical age at its
-      level (`AGE_WEIGHT_SIGMA = 4.0`). Down-weights post-injury rehab
-      moves, late-bloomer demotion-cascades, and other off-prospect-arc
-      transitions that confound the level-translation signal. Age is
-      now carried through `agg` (volume-weighted) into the equation
-      builder. _Files:_ `milbe.py`.
-- [x] **Trajectory features (YoY MiLBe deltas).**
-      `_attach_trajectory_features` adds `*_delta` columns (e.g.
-      `milbe_woba_delta`, `milbe_fip_delta`, `milbe_kbb_delta`,
-      `k_pct_delta`, `bb_pct_delta`) computed by within-player
-      dev_stage shift. Added to comp feature lists with weights 0.5–0.8.
-      Earliest-stage rows get NaN, median-imputed at fit time.
-      _Files:_ `features.py`, `model.py`.
-- [x] **Replacement level varies by era.** `outcomes.py` now scales
-      `replacement_runs` by `lg_woba / 0.315` (batting) and
-      `lg_fip / 4.10` (pitching). Effect is small (~2-5%) but removes
-      drift across eras. Constants `_LG_WOBA_BASELINE`,
-      `_LG_FIP_BASELINE`, `_REPLACEMENT_RUNS_BASE`. _File:_ `outcomes.py`.
-- [x] **Recompute `AVG_AGE_AT_LEVEL` from data at build time.**
-      `_derive_age_by_level(session, player_type)` returns per-level
-      volume-weighted mean age, called at the start of each feature
-      build. Hardcoded constants kept as fallback when DB is empty.
-      Verified deltas vs hardcoded: <0.1 yr at every level except
-      pitcher College (-0.5 yr). Effect on predictions: nil; provenance
-      now correct. _File:_ `features.py`.
-- [x] **Raise MiLBe minimum-sample floors.** Pitcher floor raised
-      from 20 IP → 25 IP (FIP unstable below ~5 starts due to HR
-      denominator). Batter floor unchanged at 50 PA — already an
-      adequate sample for wOBA. _File:_ `milbe.py`.
-- [x] **Use K%–BB% alongside FIP for pitcher translation.** Engine
-      now produces a SECOND pitcher factor set under stat_type
-      `pitching_kbb`, fit on K/BB ratio (always positive, less HR-noisy).
-      Features apply both — FIP factor → `milbe_fip`, K/BB factor →
-      `milbe_kbb`. Both are in `PITCHER_COMP_FEATURES` (weights 2.0
-      and 1.5 respectively). _Files:_ `milbe.py`, `features.py`,
-      `model.py`.
-
-### Tier 3 — Coverage & robustness (edge cases, niche populations)
-
-**Tier 3 complete (2026-04-30).**
-
-- [x] **Two-way player support in features.** Two-way prospects (≥200
-      career PA AND ≥50 career IP — Ohtani-types) now carry an
-      `is_two_way` flag on feature rows, and `build_historical_pool`
-      excludes them. Their combined-WAR outcome was a small but real
-      contamination of either-side comps; pool size cost is minimal
-      (1-2 players historically). Mirrors `_TWO_WAY_MIN_PA` /
-      `_TWO_WAY_MIN_IP` between `features.py` and `outcomes.py`.
-      _Files:_ `features.py`, `model.py`.
-- [x] **Park-factor coverage audit.** Verified zero name overlap
-      between MLB and MiLB park-factor tables (so a MiLB row can never
-      pick up an MLB factor). 237 unmapped (team, level) pairs across
-      the dataset fall through to 1.0, which is the correct neutral
-      default. Added `_unmapped_teams_seen` tracking +
-      `park_factor_coverage_summary()` for diagnostic logging.
-      _File:_ `park_factors.py`.
-- [x] **Resolve level double-count in comp distance.** Tested reducing
-      `highest_level_rank` weight from 3.5 → 2.0 to deduplicate the
-      "competition difficulty" signal already in `milbe_woba`.
-      Hitters: cost 0.026 AUC MLBer (the level rank's
-      apples-to-apples-comp-matching role dominates the
-      double-counting concern), reverted to 3.5. Pitchers: cost 0.010
-      AUC MLBer for +0.012 AUC Star and -0.62 WAR RMSE — kept at 2.0.
-      _File:_ `model.py`.
-- [x] **Auto-refresh calibrator when new outcomes land.**
-      `refresh.sh --offseason` now calls `fit-calibration` after
-      `train-comp-models`. Daily refresh skips it (no new outcomes
-      in-season). Failure is logged but non-fatal — cards fall back
-      to the previously-fitted calibrator. _File:_ `scripts/refresh.sh`.
-- [x] **Log/warn on fallback MiLBe factors.**
-      `load_league_season_fallback_flags()` returns per-cell flags;
-      feature rows now carry `milbe_factor_is_fallback` for the
-      prospect's primary league. Feature-build log surfaces a count.
-      Card-side tag (visual low-confidence indicator) is the natural
-      next step but not yet wired. _Files:_ `milbe.py`, `features.py`.
-- [x] **Surface `P(Star) > P(MLBer)` clips.**
-      `TierCalibrator._clip_count` increments on every clip event;
-      `clip_count()` / `reset_clip_count()` class methods expose it.
-      Each clip is also logged at DEBUG with raw probabilities and
-      level rank. _File:_ `calibrate.py`.
-
-### Tier 4 — Infrastructure (zero model impact, but will bite during the 2026 season)
-
-**Tier 4 complete (2026-04-30).**
-
-- [x] Bumped `DEFAULT_SEASON_END = 2026` in `config.py`.
-- [x] Hardened FanGraphs scraper — 3-attempt retry with exponential
-      backoff, schema validation (raises if response shape changes),
-      year defaults to current calendar year. _File:_ `ingest.py`.
-- [x] launchd alerting — `refresh.sh` ERR trap surfaces failures via
-      `osascript` notification (best-effort) AND ensures the failure
-      shows up in the per-mode log (`refresh_daily_<date>.log` /
-      `refresh_offseason_<date>.log`). _File:_ `scripts/refresh.sh`.
-- [x] Alembic baseline migration. `alembic/` initialized with
-      `Base.metadata` wired into `env.py`. Baseline migration
-      `0d2b81f7d58b_baseline.py` is a no-op (existing schema is the
-      starting point — `Base.metadata.create_all` covers fresh DBs).
-      DB stamped at this revision. Future schema changes generate
-      proper migrations from this baseline.
-      _Files:_ `alembic.ini`, `alembic/env.py`,
-      `alembic/versions/0d2b81f7d58b_baseline.py`.
-- [x] Removed hardcoded `year < 2005` cutoffs in `ingest.py` —
-      now read from `config.DEFAULT_SEASON_START`.
-- [x] Split `refresh.sh` into `--daily` (default) and `--offseason`.
-      Daily skips `label-outcomes`, `train-comp-models`,
-      `fit-calibration` — those are no-ops in-season. Offseason runs
-      the full retrain. Per-mode log file names. _File:_
-      `scripts/refresh.sh`.
-- [x] Fixed `run_over_run_delta` in `history.py`. "Previous run" is
-      now defined as the most recent snapshot strictly before the
-      LATEST snapshot's date for that player (was: before today).
-      Pre-existing test now passes — full suite is green.
-      _File:_ `history.py`.
-
-### Post-Tier-3/4 walk-forward state (2026-04-30)
-
-| metric | full Tier 2 | post-T3/T4 | Δ |
-|--------|-------------|------------|---|
-| Hitter P(MLBer) AUC  | 0.896 | 0.871 | -0.025 |
-| Hitter P(Star) AUC   | 0.935 | 0.938 | +0.003 |
-| Hitter WAR RMSE      | 5.53  | 5.99  | +0.46  |
-| Pitcher P(MLBer) AUC | 0.897 | 0.887 | -0.010 |
-| Pitcher P(Star) AUC  | 0.907 | 0.919 | +0.012 |
-| Pitcher WAR RMSE     | 4.09  | 3.47  | **-0.62**  |
-
-Net effect of Tier 3/4: hitter discrimination softened slightly (the
-two-way pool exclusion drops a small number of informative pool rows),
-pitcher discrimination held flat, and pitcher WAR RMSE improved
-meaningfully (-15%). The pitcher level-rank weight reduction is the
-main contributor — the deduplication of level signal between
-`milbe_fip` and `highest_level_rank` is real. Pitcher card projections
-are now ~20% more conservative on average (Crochet 28.7 → 21.6 WAR).
+Operational hardening with zero model impact:
+- `DEFAULT_SEASON_END = 2026`.
+- FanGraphs scraper retry/backoff + schema validation.
+- launchd alerting via `osascript` on refresh failure.
+- Alembic baseline migration.
+- `refresh.sh` split into `--daily` (skips retrain) and `--offseason`
+  (full retrain).
+- `run_over_run_delta` defined as the most recent snapshot strictly
+  before the LATEST snapshot's date for that player.
 
 ### 2026 in-season caveats
 
-- `seasons` already contains 2026 data (2,193 rows as of 2026-04-22).
-- All 2026 `league_season_factors` rows are `is_fallback=1` — not enough
-  same-year cross-level transitions yet. Expect real factors to stabilize
-  around July. Until then, mid-season cards carry low-signal MiLBe
-  numbers; the `milbe_factor_is_fallback` flag on feature rows can be
-  used to tag low-confidence projections.
-- Model **retraining** is a no-op in-season: comp pool only includes
-  players with completed careers. `refresh.sh` (default daily mode)
-  now skips it.
-
-### Tier 5 — Model upgrades (next-step priority)
-
-**Surfacing problem (2026-04-30):** lots of consensus top-100 prospects
-sit at calibrated P(MLBer) ≈ 6%, which is the international-amateur
-base rate. The calibrator is "right" at the population level — most
-DSL kids never make MLB — but "wrong" for the specific high-bonus,
-top-ranked guys both real-life amateur scouts and consensus rankings
-care about. Examples (all at ~6% MLBer):
-
-- **Roki Sasaki** (Dodgers, NPB ace with 36 MLB IP already)
-- **Yoshinobu Yamamoto** (Dodgers, would also be 6% if not for the
-  >130 PA / 50 IP exclude — currently caught as "established")
-- **Josue De Paula** (Dodgers, consensus top-50 OF)
-- **Lazaro Montes** (Mariners, top international hitter)
-- **Felnin Celesten** (Mariners, top IFL signing)
-- **Tai Peete** (Mariners, top-100ish)
-
-The downstream effect on the Organizations farm-system table is that
-the Dodgers and Mariners — both heavy on international amateurs and
-NPB/KBO veterans — read as bottom-third farms when consensus puts them
-near the top. The model can't see their strength.
-
-**Three things to fix.** Roughly in priority order:
-
-1. **Separate model head for NPB / KBO / foreign-pro inputs.** Don't
-   run an NPB veteran through the same dev_stage k-NN as a teenager
-   in A-ball. NPB ≈ AAA-to-MLB equivalent (CLAUDE.md's own MiLBe
-   hierarchy says so). Build a small Bayesian prior or a separate
-   comp pool over Yu Darvish / Senga / Kobayashi / Yamamoto-class
-   transitions, then blend that with the comp model output for
-   players whose primary feature row is in NPB/KBO/CPBL/LMB.
-2. ✅ **High-end-international-amateur prior** (shipped 2026-05-01,
-   FV-only — bonus deferred). Audit revealed a hard data-coverage
-   blocker: the historical comp pool (≤2014 drafts, the only cohort
-   with mature MLB outcomes) has **zero** signing-bonus or FV signal.
-   Marquee names like Trout, Judge, Correa, Bellinger, Mookie Betts
-   all carry `signing_bonus = 0` (the field was added later and
-   back-populated as zero, not NULL). Per-bucket calibration on
-   bonus or FV is therefore impossible — there's no historical
-   cohort to fit the per-bucket isotonic curve against. Same problem
-   for any approach that adds bonus/FV to comp distance (high-bonus
-   current prospects would land far from the entire historical pool).
-
-   Shipped a hand-coded **FV → outcome-rate prior**, blended into
-   `TierCalibrator.transform_tier_probs` after isotonic calibration,
-   with stage-decaying weight: 0.45 at Draft+0 → 0.30 → 0.18 → 0.10
-   → 0.04 → 0.0 at Draft+5+. Numbers come from FanGraphs published
-   FV-outcome research (e.g. FV 50 → P(MLBer)=0.58, P(Star)=0.18;
-   FV 70 → 0.95/0.80). Linear interpolation off-grid. Only fires when
-   `fg_fv` is populated (~10% of current prospects). Disable via
-   `DIAMOND_FV_PRIOR=0` for A/B comparison. **Walk-forward AUC is
-   structurally invariant** — `validate.validate_model` operates on
-   raw comp output, not the calibrator, so the existing 0.871 hitter
-   / 0.887 pitcher MLBer AUCs hold. Unit-tested in
-   `tests/test_calibrate_fv_prior.py` (27 cases locking in the prior
-   table, interpolation, env switch, blend math, Star ≤ MLBer clip).
-
-   **Surfacing-example impact** (default sidebar filter, current DB):
-
-   | Player           | dev_stage | FV  | Off P(MLBer) | On P(MLBer) | Off rank | On rank |
-   |------------------|-----------|-----|--------------|-------------|----------|---------|
-   | Felnin Celesten  | Draft+1   | 50  | 5.7%         | **21.4%**   | 1667     | **337** |
-   | Sebastian Walcott| Draft+2   | 50  | 26.2%        | 31.9%       | 349      | 247     |
-   | Tai Peete        | Draft+2   | 47  | 5.7%         | 13.4%       | 1249     | 580     |
-   | Josue De Paula   | Draft+3   | 55  | 5.7%         | 12.4%       | 1299     | 508     |
-   | Lazaro Montes    | Draft+3   | 45  | 5.7%         | 9.0%        | 1116     | 787     |
-   | Cristhian Vaquero| Draft+3   | 45  | 5.7%         | 9.0%        | 1548     | 876     |
-
-   Celesten was the most-broken case (FV 50 at Draft+1) and now sits
-   at 21.4% MLBer — a 4× lift. Late-stage / high-pro-stat prospects
-   are barely affected (Roman Anthony FV 55 / Draft+3: 92.9% → 90.8%;
-   Coby Mayo Draft+5+: unchanged because weight = 0). NPB veterans
-   without FV (Sasaki, Yamamoto) are **unchanged** — that's item #1.
-
-   **Limitations + future work:**
-   - Pure heuristic — when bonus/FV are eventually backfilled on
-     2005-2014 drafts, rebuild this as a learned prior (per-bucket
-     isotonic in calibrate.py) and retire the hand-coded table.
-   - No bonus axis. Bonus is too sparse and zero-polluted in the
-     historical pool to use, but a backfill from Baseball America's
-     bonus tracker would unlock it.
-   - FV grade itself is not in our control — we use whatever FG has
-     ingested. Recent boards have decent coverage; older years or
-     specialty cases (NPB imports) have gaps.
-
-   _Files:_ `src/diamond_projections/calibrate.py`,
-   `src/diamond_projections/app_data.py`,
-   `src/diamond_projections/cli.py` (4 call sites),
-   `tests/test_calibrate_fv_prior.py` (new).
-3. ✅ **Rookie-eligible-but-still-prospect filter** (shipped 2026-05-01).
-   `app_data.py` now exports `ROOKIE_PA_LIMIT=130` / `ROOKIE_IP_LIMIT=50`
-   and `STRICT_PROSPECT_PA_LIMIT=50` / `STRICT_PROSPECT_IP_LIMIT=20`,
-   and `build_prospects_table` attaches `is_rookie_eligible` /
-   `is_strict_prospect` boolean columns. Rankings + Organizations
-   sidebars now use a 4-mode radio (All / Rookie-eligible / Actual
-   prospects / Custom thresholds) in place of the old checkbox + two
-   sliders; default is **Rookie-eligible**. Welcome page surfaces
-   both counts (8,571 rookie-eligible vs 8,475 strict-prospect on
-   the current DB; 8,778 total). **45-day active-roster caveat:** the
-   official MLB rule also caps rookie status at 45 days on the active
-   26-man roster (excluding September call-ups), but the DB doesn't
-   track service days, so this is a PA/IP-only proxy. The affected
-   population is small — most callups generate at least some PAs/IPs.
-   _Files:_ `src/diamond_projections/app_data.py`, `pages/rankings.py`,
-   `pages/organizations.py`, `pages/welcome.py`.
-
-Diagnostic for items 1-2: switch the radio to "All players" + set
-Country filter to Japan. Every NPB import lands at single-digit
-P(MLBer); Yamamoto's 263 IP at MLB tells you immediately the model
-can't see what's already in front of it.
-
-**Why I'm not doing this immediately:** the fix is non-trivial
-(needs new training data, new model components, new walk-forward
-validation), and the current model is honest about its limitations
-on the Methodology page. The user can read the comp lists directly
-and judge for themselves. But this is the highest-leverage next
-piece of model work — bigger than any further app polish or visual
-work.
+- `seasons` already has 2026 rows; all 2026 `league_season_factors`
+  are `is_fallback=True` until same-year cross-level transitions
+  accumulate (~July). Mid-season cards on these factors carry the
+  fallback flag.
+- Daily refresh skips `label-outcomes` / `train-comp-models` /
+  `fit-calibration` — those are no-ops in-season.
 
 ---
 
-## Phase 6: Streamlit App (planned)
+## Tier 5 — Active model work
 
-**Scope shift from the original spec.** The original CLAUDE.md framed
-this as a "local-only project" producing static PNGs. Adding a Streamlit
-app changes the distribution model: instead of regenerating PNGs and
-sharing files, you (and any teammate or curious visitor) browse a live,
-filterable view of the model. The model + DB stay local until ready for
-public deployment.
+The audit's final tier surfaced a population-base-rate problem: many
+consensus top-100 prospects sit at calibrated P(MLBer) ≈ 6%, the
+international-amateur base rate. The calibrator is right at the
+population level (most DSL kids never make MLB) but wrong for the
+specific high-bonus, top-FV, or NPB-veteran prospects that consensus
+cares about. Three items, all shaped by **data-coverage cliffs that
+appeared during the audit**:
 
-### What the app needs to do
+### #1 — NPB / KBO / foreign-pro head 🟡 (deferred to ingestion)
 
-**Prospect lookup**
-- Search by name (partial / fuzzy match).
-- Land on a prospect detail page showing: headline, projected career +
-  peak WAR, P(MLBer) / P(Star), tier-probability stacked bar, top-N
-  comps with similarity %, dev-stage trajectory, raw + MiLBe-translated
-  rate stats per year, scouting grades if present.
-- The PNG card we already render is one option for the "headline
-  panel"; native Streamlit components are another. Native components
-  are filterable / clickable; PNG is faster but static. Start with
-  native components and keep PNG as a download button.
+**Found:** the `international_seasons` /
+`international_batting_stats` / `international_pitching_stats` /
+`international_leagues` schema is entirely empty. NPB veterans
+(Sasaki, Yamamoto, Murakami, Okamoto, Senga) show up in our system
+with **only their MLB-affiliate stints** — no pre-MLB career visible
+to the model.
 
-**Organization lookup**
-- Pick an org (Yankees, Dodgers, …); see every prospect in their system
-  with a sortable table.
-- Aggregate org metrics — total projected WAR, P(MLBer) sum,
-  count-by-tier, level distribution.
-- Compare two orgs side-by-side.
+**Affected population in current rookie-eligible view:** 11 Asian
+foreign-pro veterans matching the tight filter (country ∈ {Japan,
+Korea, Taiwan} AND `draft_year IS NULL` AND `dev_stage` ∈ {Draft+0,
+Draft+1} AND highest_level ∈ {AAA, MLB} AND age ≥ 22). Marquee
+examples: Sasaki (6.1% MLBer), Murakami (26.5%), Okamoto (4.4%).
 
-**Rankings / browse-by-table (the primary entry point)**
+**Historical transition cohort** if we tried to fit a learned prior:
+95 Asian players with mature MLB outcomes (Japan 65 / Korea 12 /
+Taiwan 18). Splitting by age tier (which is what actually drives
+posting outcomes) leaves ~30/bin — too thin for confident hand-coded
+numbers, and stacking another non-data-driven blend on top of the
+FV prior (#2) was deemed compounding model debt for marginal benefit.
 
-The default landing surface is a sortable, filterable prospects table —
-not a card grid. Cards are valuable for one-prospect deep-reads, but
-they're poor for comparison ("how does Krieg's K% rate vs other Draft+0
-1Bs?"). The table view is the first thing visitors see.
+**Path forward** (in order):
+1. Ingest NPB / KBO / CPBL / LMB stats (background agent scheduled).
+2. Wire foreign-pro into the MiLBe factor pipeline (`milbe.py`) so
+   their stats land in `player_milbe_stats` like minor-league seasons.
+3. Revisit the model-head question — the comp model may be able to
+   project these prospects naturally via the existing dev_stage k-NN
+   once the data is there.
 
-- **Columns** (toggleable via a column-picker; sensible defaults
-  selected): rank, name, age, position, level, org, dev stage, MLBer
-  base rate, P(MLBer), P(Star), P(Elite), headline tier, projected
-  career WAR, projected peak WAR, MiLBe wOBA / MiLBe FIP, raw wOBA /
-  raw FIP, K%, BB%, milbe_factor_is_fallback flag, top-comp name +
-  similarity %.
-- **Sort**: any column, single OR multi-column (e.g. "P(Star) desc,
-  then age asc"). `st.dataframe`'s built-in click-to-sort handles
-  single-column; for multi-sort surface the underlying DataFrame's
-  `sort_values` with a small UI.
-- **Filters** (chips above the table; AND across chips, OR within):
-  player type (hitter / pitcher / both), level (multi-select), position
-  group (C / MI / CI / OF / SP / RP), dev stage (Draft+0 → Draft+5+),
-  age range (slider), draft year range, org (multi-select),
-  country, fallback-factor flag (default: hide low-confidence rows).
-- **Saved views**: a small set of preset filter combos — "Top 100",
-  "Top 25 hitters under 22 at AA+", "Pitchers in Yankees system",
-  "Recently surfaced" — that are one-click reachable from the
-  sidebar. Implementation: a dict of (filter set, column set, sort
-  order) tuples in code; selecting a preset just reapplies them.
-- **Row interaction**: click any row → opens that prospect's detail
-  page (the card-style view). The table stays at left as a sidebar so
-  you can keep browsing without losing place.
-- **Compare 2 / 3 / 4 prospects**: select multiple rows, click
-  "Compare" → side-by-side cards with diff highlighting (matching
-  features greyed out, divergent features highlighted). Useful for
-  "should I take prospect A or B with the next pick?" decisions.
-- **Export**: download the current filtered + sorted view as CSV
-  (one button) — for paste-into-spreadsheet workflows.
+### #2 — High-end international amateur prior ✅ (shipped 2026-05-01, FV-only)
 
-**Comp explorer**
-- "Find prospects similar to X" — feed any pool/holdout player into
-  `CompModel.find_comps`, return ranked similarities. Useful for
-  exploring "who's the next Roman Anthony?" type queries.
+**Found:** historical pool has zero FV/bonus signal. Trout, Judge,
+Correa, Bellinger, Mookie Betts all carry `signing_bonus = 0` (the
+field was added later and back-populated as zero, not NULL). FV
+grades aren't ingested for ≤2014 drafts. Per-bucket calibration on
+either feature is therefore impossible — there's no historical
+cohort to fit against.
 
-**Methodology / disclaimers**
-- A static page explaining MiLBe, the comp model, the WAR proxy, and
-  the honest walk-forward AUCs. Critical for trust — without it, users
-  read "P(MLBer) = 73%" as more precise than it is.
+**Shipped:** a hand-coded **FV → outcome-rate prior**, blended into
+`TierCalibrator.transform_tier_probs` after isotonic calibration.
+Stage-decaying weight: 0.45 at Draft+0 → 0.30 → 0.18 → 0.10 → 0.04 →
+0.0 at Draft+5+. Numbers from FanGraphs published FV-outcome research
+(FV 50 → P(MLBer)=0.58, P(Star)=0.18; FV 70 → 0.95/0.80). Linear
+interpolation off-grid. Only fires when `fg_fv` is populated (~10% of
+current prospects). Disable via `DIAMOND_FV_PRIOR=0`.
 
-### Architectural sketch
+**Walk-forward AUC structurally invariant** — `validate_model`
+operates on raw comp output, not the calibrator. Unit-tested in
+`tests/test_calibrate_fv_prior.py` (27 cases lock in the prior table,
+interpolation, env switch, blend math, Star ≤ MLBer clip).
 
-- **Single Streamlit app**, multiple pages (`pages/` directory) for
-  Lookup, Org, Rankings, Comp Explorer, Methodology.
-- **Data layer**: read directly from `data/diamond.db` via SQLAlchemy
-  + the existing `models.py` ORM. No new DB.
-- **Model layer**: load comp models + calibrator + GBM once at app
-  start; cache via `@st.cache_resource`. Feature DataFrames cached via
-  `@st.cache_data` keyed on the parquet cache version (already
-  content-addressed).
-- **Filtering**: build a filtered Pandas DataFrame from cached features,
-  then render either a sortable table (`st.dataframe`) or per-row cards.
-- **Re-projection on demand**: most pages show pre-computed
-  projections (the same rows that feed `rankings`). The Comp Explorer
-  page is the one that actually invokes `model.project()` live —
-  cheap (~10 ms per prospect on a warm model).
-- **Deploy target**: local-only at first (`streamlit run app.py`). If
-  it goes public, Streamlit Community Cloud + GitHub-hosted DB snapshot
-  is the minimum-friction path; otherwise self-host.
+**Surfacing-example impact:**
 
-### Milestones
+| Player           | dev_stage | FV  | Off P(MLBer) | On P(MLBer) | Off rank | On rank |
+|------------------|-----------|-----|--------------|-------------|----------|---------|
+| Felnin Celesten  | Draft+1   | 50  | 5.7%         | **21.4%**   | 1667     | **337** |
+| Sebastian Walcott| Draft+2   | 50  | 26.2%        | 31.9%       | 349      | 247     |
+| Tai Peete        | Draft+2   | 47  | 5.7%         | 13.4%       | 1249     | 580     |
+| Josue De Paula   | Draft+3   | 55  | 5.7%         | 12.4%       | 1299     | 508     |
+| Lazaro Montes    | Draft+3   | 45  | 5.7%         | 9.0%        | 1116     | 787     |
 
-1. ✅ **Read-only MVP — sortable prospect table** (shipped 2026-04-30).
-   `app.py` (Streamlit entry point) + `src/diamond_projections/app_data.py`
-   (data layer, extracted from `cli.rankings_cmd`). All 8.7k current
-   prospects render in a single `st.dataframe`, click-to-sort on any
-   column, sidebar column picker, CSV export of the current view.
-   `streamlit` is in `[project.optional-dependencies] app`. Cold-start
-   ~14s (one-time per process; cached via `@st.cache_data`). Run with
-   `PYTHONPATH=src .venv/bin/streamlit run app.py`.
-2. ✅ **Filters** (shipped 2026-04-30 — saved-view presets deferred).
-   Filter chips above the table in an `st.expander`: player type
-   radio (Both / Hitters / Pitchers), level / position-group / dev-stage
-   multi-selects (empty or all-selected = no filter), age range slider,
-   draft year range slider, org and country multi-selects, fallback-flag
-   checkbox (default on — hides low-confidence MiLBe rows). Default view
-   shows 6,720 of 8,778 rows; clearing the fallback toggle gives 8,778.
-   `app_data.build_prospects_table` was extended to attach
-   `position_group` (C/MI/CI/OF for hitters, SP/RP from `is_starter` for
-   pitchers) and `country` (from `Player.country`, "Unknown" for nulls).
-   Saved-view presets are not yet implemented; if you want them next,
-   it's mostly session-state plumbing on top of the existing filter
-   widget keys.
-3. ✅ **Prospect detail panel** (shipped 2026-04-30 — inline, not a
-   separate page). Click any row in the table → detail panel renders
-   ABOVE the table with: name + headline (color-tinted by tier), career
-   and peak WAR projection, horizontal stacked tier-probability bar,
-   top 10 comps (name, tier, career WAR, top level, similarity), MiLBe
-   trajectory line chart by dev stage, and year-by-year raw rate
-   stats. "Close detail" button or just click another row to switch.
-   Selection survives filter changes — if the pinned player gets filtered
-   out, we fall back to the unfiltered table to find their row.
-   Helpers: `app_data.project_one(player_id, player_type)` returns the
-   full `model.project()` output plus the trajectory DataFrame; cached
-   per-(player_id, player_type) in the app via `@st.cache_data`. The
-   multi-page split (`pages/01_Detail.py` etc.) was deferred — inline
-   keeps browse + detail on one screen, which is the doc's stated UX
-   goal.
-4. ✅ **Multi-prospect compare** (shipped 2026-04-30). Table now uses
-   `selection_mode="multi-row"`. 1 selected → existing detail panel.
-   2–4 selected → side-by-side compare panel with per-prospect headline
-   cards and a metric grid (Career WAR, Peak WAR, P(MLBer/Star/Elite),
-   Upside, MiLBe wOBA / FIP, K%, BB%) where the leader of each row
-   renders in pink. Top-5 comps per prospect display below in parallel
-   columns. 5+ → warning to narrow down. Detail/compare panels render
-   via an `st.container()` placeholder above the table so they don't
-   shift when the user filters. Also added a `?player=ID&player=ID...`
-   query-param fallback so compare URLs are shareable and headless
-   tests can drive any selection state without a real click.
-5. ✅ **Organization page** (shipped 2026-04-30 — `pages/01_Organizations.py`).
-   Pick an org → roster table + 5 headline metrics (count, total
-   projected WAR, avg P(MLBer), n≥50% MLBer, n≥50% Star), tier and
-   level distribution bar charts, full sortable roster. Optional second
-   "Compare with…" org renders the same block side-by-side. Default
-   org is whichever pro org has the most prospects (sorted by count;
-   "Unknown" is pushed to the end of the dropdown).
+Late-stage / high-pro-stat prospects barely move (Roman Anthony
+FV 55 / Draft+3: 92.9% → 90.8%). NPB veterans without FV (Sasaki,
+Yamamoto): unchanged — that's #1.
 
-   The big enabler here was filling the parent-org gap: every
-   `Season.org` in the DB is null (the ingest path that populates
-   `parentOrgName` was added but never backfilled). Added
-   `app_data.load_team_parent_map()` which fetches the 232-team
-   team-name → parent-MLB-org map from
-   `https://statsapi.mlb.com/api/v1/teams` once and caches it to
-   `data/cache/team_parent_map.json`. `load_player_meta` now resolves
-   org as `Season.org` → parent_map[team] → team → "Unknown". This
-   moved Phillies/Rays/Marlins/Giants up to ~270-280 prospects each
-   and grouped them by actual MLB org.
-6. ✅ **Comp Explorer** (shipped 2026-04-30 — `pages/02_Comp_Explorer.py`).
-   Free-text name search. Disambiguates multi-match by listing
-   candidates with position + draft year. For matched player, picks
-   the latest dev-stage row by default but lets the user choose any
-   stage they reached. Slider for n_comps (10-50, default 20). Shows
-   the queried player's projection metrics (P(MLBer)/P(Star)/career
-   WAR/peak WAR) above a sortable comp table. CSV download. Spot-
-   check: Roman Anthony's top comps include Yelich (Elite, 53 WAR)
-   and Justin Upton (Elite, 53 WAR) — sensible OF prospect set.
-7. ✅ **Methodology page** (shipped 2026-04-30 — `pages/03_Methodology.py`).
-   Static markdown explaining MiLBe (factors, network method, park
-   neutralization, survivorship balance, age weighting, freeze-for-
-   validation), the comp model (k-NN at dev stage, Statcast bonus,
-   tier weighting), tier thresholds (cohort cap on Star, era-adjusted
-   replacement runs), and walk-forward AUCs (loaded from
-   `data/validation/walk_forward.md`). Also a "What this isn't"
-   section to set expectations honestly. The fallback-factor banner
-   is not yet wired to the cards — it's a Phase 7 polish item.
+**Limitations:** pure heuristic, not learned; no bonus axis (data
+unavailable); coverage limited to whoever FG has graded. The bonus
+backfill agent (scheduled) unblocks rebuilding this as a learned
+per-bucket isotonic calibrator.
 
-### Layout reshuffle (2026-04-30 v2)
+### #3 — Rookie-eligible vs strict-prospect filter ✅ (shipped 2026-05-01)
 
-The custom theme (`.streamlit/config.toml` + `app_theme.py`) was
-removed at user request — back to default Streamlit dark mode. The
-Rankings home page is now a **two-row** layout:
+`app_data.py` exports `ROOKIE_PA_LIMIT=130` / `ROOKIE_IP_LIMIT=50`
+(MLB rookie-rule limits) and `STRICT_PROSPECT_PA_LIMIT=50` /
+`STRICT_PROSPECT_IP_LIMIT=20` (stricter "actual prospect" cut).
+`build_prospects_table` attaches `is_rookie_eligible` and
+`is_strict_prospect` boolean columns. Rankings + Organizations
+sidebars use a 4-mode radio (All / Rookie-eligible / Actual
+prospects / Custom thresholds); default is **Rookie-eligible**.
+Welcome page surfaces both counts (8,571 rookie-eligible vs
+8,475 strict-prospect on 8,778 total).
 
-- **Top — card viewer.** Player picker (selectbox over all current
-  prospects, sorted by rank, type "search-as-you-type"). Card image
-  renders on the left; on the right are interactive widgets that
-  mirror the card's sections — P(MLBer/Star/Career WAR/Peak WAR)
-  metrics, tier-prob horizontal bar, MiLBe trajectory line chart,
-  top-10 sortable comps table, year-by-year raw + MiLBe stats
-  table. The card itself stays clickable as a downloadable PNG.
-- **Bottom (left half) — the existing app section.** Multi-row
-  prospect table + compare panel (above the table when 2-4 are
-  pinned). Filter chips moved to the sidebar (see below). Single-row
-  selection in the table syncs the top picker via session state.
-
-### Sidebar overhaul (2026-04-30 v3)
-
-The Comp Explorer page was deleted — its functionality is fully
-covered by the top card viewer. All filter widgets moved out of the
-inline expander and into the sidebar, organized into sections:
-
-- **Search** — name substring (case-insensitive)
-- **Prospect scope** — *exclude established MLB players* (default ON;
-  drops anyone with > rookie-eligibility threshold of MLB service:
-  130 PA hitters / 50 IP pitchers, both individually adjustable);
-  hide low-confidence MiLBe (default ON)
-- **Player filters** (3 expanders) — type / level / position / dev
-  stage / age / draft year / org / country
-- **Quality** — min P(MLBer) and min P(Star) sliders (0-100%)
-- **Display** — visible table columns
-- **About** — model version + walk-forward AUCs + link to Methodology
-
-A "Reset filters" button at the very top wipes every sidebar widget's
-session_state key and reruns. The exclude-established filter is the
-big new one: it strips ~207 already-established big-leaguers from
-the default view (think Burleson, Crochet, Caminero etc. who
-otherwise dominated the top of the list because the model rates
-them highly on actual MLB performance, not "remaining prospect
-upside"). Default view is now ~6,500 actual prospects.
-
-### Calibration parity (2026-04-30 v4)
-
-User flagged that the same player would render differently between
-the rendered card ("Unlikely MLBer") and the app's table ("Likely
-Elite") — Drohan was the surfacing case (3.4% MLBer on the card,
-82.6% in the app). Root cause: `build_prospects_table` / `project_one`
-called `model.project()` directly on raw comp output, while
-`build_card_payload` ran the full pipeline (GBM blend + isotonic
-calibrator). Fix:
-
-- New `_calibrated_project()` helper in `app_data.py` is the single
-  shared path that does GBM blend → tier-distribution reconciliation
-  → isotonic calibration. `_calibrated_predict_prospects()` is the
-  drop-in replacement for `model.predict_prospects` that uses it.
-- `build_prospects_table`, `project_one`, and `build_card_payload`
-  all now route through `_calibrated_project()`. They cannot drift.
-- Upside formula reweighted: was
-  `career_war*0.5 + peak_war*2 + p_star*10` (calibrated to old
-  inflated p_star values), now
-  `(career_war*0.5 + peak_war*2) * p_mlber + p_star*25` so a 3%
-  MLBer with 16-WAR comp-pool average doesn't outrank a 90% MLBer
-  with 19 WAR. Drohan moved from rank #4 (broken state) to rank
-  #261 (honest).
-
-Top 5 actual-prospects post-fix: Sal Stewart, Bryce Eldridge, Chase
-Burns, Logan Henderson, Jonah Tong. The big losers in this fix are
-prospects whose comp pools had a few high-WAR comps but whose
-calibrated P(MLBer) is low — typically polished college pitchers in
-A-ball who'd been getting Drohan-like overranking.
-
-### Visual polish (2026-04-30 v5)
-
-- **Tier palette / order matches the card.** `_TIER_COLORS` and
-  `_TIER_DISPLAY_ORDER` in `app.py` are now kept verbatim in sync
-  with `cards.py`: gold (Elite), orange (All-Star), mint (Starter),
-  slate (Platoon-Bench), red (Bust), in that order top to bottom.
-  The home-page tier-probability bar chart is now an Altair chart
-  with per-bar colors so a "Possible Elite" headline visually leads
-  with the same gold the card uses.
-- **Organizations page sidebar.** Mirrors the home-page sidebar:
-  player type, exclude-established (with PA/IP thresholds), hide-
-  fallback, min P(MLBer), min P(Star), level / position-group
-  multi-selects, reset button, model-info footer. Filters apply to
-  BOTH the league-wide farm-system table at the top and the per-
-  team drilldown below.
-
-### Nav restructure (2026-04-30 v6)
-
-- `app.py` is now a thin entry point that uses `st.navigation` for
-  explicit page labels and ordering. No more relying on filenames /
-  the `pages/` auto-discovery for sidebar nav. Pages: **Welcome**
-  (default), **Rankings**, **Organizations**, **Methodology**.
-- **Welcome** is the new landing page (`pages/welcome.py`). Quick
-  stats row (total prospects, "actual prospects" count, hitter/
-  pitcher split, model version + AUCs), a 3-column "what's on each
-  page" overview, and a "How to read the projections" section
-  spelling out what P(MLBer) / P(Star) / projected WAR / headlines
-  actually mean. The user lands here on every fresh visit.
-- **Rankings** ⤴ moved from `app.py` to `pages/rankings.py`.
-- Sidebar title on Rankings changed from "Diamond Projections" →
-  **"Filters"** so it labels what's actually below it instead of
-  duplicating the brand. (Org page sidebar already says
-  "Organizations".)
-- Picker labels in the top card-viewer dropdown no longer carry the
-  `#{rank}` prefix — just `name · type · org`. Reason: rank is now
-  dynamic per-filter (see below), so a `#1` prefix in the label
-  would change every time the user toggled a filter, scrambling
-  Streamlit's selectbox state.
-- **Dynamic rank.** The `rank` column on the prospects table now
-  reflects filtered-set order (top of the filtered pool = #1).
-  Global rank is preserved as `overall_rank` for callers that still
-  need it. Filtering to pitchers makes Chase Burns rank #1; default
-  view has Sal Stewart at #1.
-
-The new filter is powered by `app_data.load_mlb_service()` which
-joins Season + BattingStats / PitchingStats at level=MLB and sums
-career PA / IP per player. Result is cached and merged into
-`build_prospects_table` as `mlb_pa` / `mlb_ip` columns.
-
-### Organizations page reshuffle (2026-04-30 v2)
-
-- Restricted to the 30 MLB orgs (no minor-league team names, no
-  "Unknown"). Org list is derived from `app_data.mlb_org_names()`
-  which dedupes the parent-org names in the cached team→parent map.
-- New top section: **Farm-system rankings** — one row per MLB org with
-  rank, # prospects, total projected WAR, avg P(MLBer) / P(Star), # of
-  prospects ≥50% MLBer / Star, top 3 prospects by upside. Sortable by
-  any column; "Download farm-system CSV" exports the current sort.
-  Default sort is total projected WAR — Miami / White Sox / Orioles
-  / Rays / Cubs lead the league snapshot.
-- Below that, the existing single-team drilldown stays (org selectbox
-  + optional second org for side-by-side comparison).
-8. **(Optional) Public deploy** (~1 week including domain, auth, DB
-   freezing). Streamlit Community Cloud + a small GitHub Action that
-   snapshots `data/diamond.db` to a release artifact on each
-   `--offseason` refresh.
-
-### Pre-app cleanup work
-
-Three prerequisites flagged before the app shipped — status as of 2026-04-30:
-
-- ✅ **Stable prospect-detail data path.** `app_data.project_one()` and
-  `build_card_payload()` use `model.project()` in-process per page
-  load. Streamlit caches per-(player_id, player_type), so repeat loads
-  of the same prospect are instant. A serialized
-  `projections.parquet` is still optional but no longer load-bearing.
-- ✅ **Org → prospect mapping.** `app_data.load_team_parent_map()`
-  pulls a 232-team team-name → parent-MLB-org map from the MLB Stats
-  API and caches it to `data/cache/team_parent_map.json`.
-  `load_player_meta()` resolves org as `Season.org` → parent_map[team]
-  → team → "Unknown". Backfilling `Season.org` in the DB itself is
-  still a worthwhile cleanup but no longer blocks the org page.
-- ✅ **Card render reusable from the app.** `app_data.build_card_payload()`
-  + `app_data.render_card_to_path()` produce the same dict payloads
-  the CLI's `generate_cards` builds (player_data, projection,
-  history, production, comps), then call `cards.render_prospect_card`
-  directly. Render time is ~1-2s per player; cached via
-  `@st.cache_data`. The Rankings detail panel and Comp Explorer page
-  both embed the rendered PNG, with a "Download card PNG" button.
-
-### What this section is NOT
-
-- Not a commitment — the original "local-only" framing is intentional
-  for now, and the model is still maturing. This is a sketch for when
-  the user is ready to widen the audience.
-- Not a substitute for the model work. Tier 5 model improvements
-  (better comp distance, two-way handling, in-season Statcast at AAA)
-  are still where accuracy gains come from. The app is a delivery
-  channel, not a model improvement.
+**Caveat:** the official MLB rule also caps rookies at 45 days on
+the active 26-man roster (excl. September call-ups); we don't track
+service days, so this is a PA/IP-only proxy. Affected population is
+small.
 
 ---
 
-## Phase 7: Visual identity (planned)
+## Phase 6: Streamlit App (shipped 2026-04-30)
+
+`app.py` is the entry point; `st.navigation` defines four pages:
+**Welcome** (default landing — quick stats, page overview, "how to
+read"), **Rankings**, **Organizations**, **Methodology**. Data layer
+is `src/diamond_projections/app_data.py`; reads from `data/diamond.db`
+via the existing SQLAlchemy ORM.
+
+**Rankings** is a two-row layout: top is a card viewer (player
+selectbox → rendered PNG card on left, interactive widgets that
+mirror the card on right). Bottom is a sortable, multi-row-selectable
+prospects table. Selecting one row updates the card viewer; selecting
+2-4 opens a side-by-side compare panel above the table. Sidebar holds
+all filters (search, prospect scope, level/position/dev-stage, age,
+draft year, org/country, quality thresholds, visible columns).
+Selection persists across filter changes via `?player=ID&player=ID...`
+query-param fallback.
+
+**Organizations** has a league-wide farm-system table at the top
+(restricted to the 30 MLB orgs via
+`app_data.load_team_parent_map()`'s 232-team team→parent map cached
+from MLB Stats API), then a single-team drilldown with optional
+side-by-side org comparison.
+
+**Methodology** is static markdown — explains MiLBe, the comp model,
+tier thresholds, walk-forward AUCs (loaded from
+`data/validation/walk_forward.md`), and the known data gaps from
+Tier 5.
+
+**Calibration parity invariant.** `_calibrated_project()` in
+`app_data.py` is the single shared path used by the table builder,
+single-player projection, and card-payload builder. It runs
+GBM blend → tier-distribution reconciliation → isotonic calibration
++ FV prior. Cards and table cannot drift in the calibrated
+probabilities they show.
+
+**Pending** (Phase 6 milestone 8): public Streamlit Community Cloud
+deploy + GitHub Action snapshot of `data/diamond.db` on each
+`--offseason` refresh. ~1 week of work; only do it if you actually
+want the audience.
+
+---
+
+## Phase 7: Visual Identity (planned)
 
 ### Logo
 
-The current cards bottom-bar a "Diamond Projections" wordmark in pink
-on dark — readable, but generic. A real logo would lift the cards from
-"hobby project output" to "publishable brand."
+Cards currently footer-bar a "Diamond Projections" wordmark — readable
+but generic. A real logo lifts the cards from "hobby project output"
+to "publishable brand."
 
-**Constraints**
-- Must look right on the existing card aesthetic (`#0d1f3d` navy field,
-  pink accent `#FF4D6A`, mint accent `#4ADE80`, gold `#FBBF24`).
-- Legible at the card footer's ~48 px height AND at full-width header
-  on a Streamlit page.
-- Single-color version that prints fine on PDFs.
-- Embeds without depending on a font that isn't bundled.
+**Constraints:** card aesthetic is `#0d1f3d` navy + pink `#FF4D6A` +
+mint `#4ADE80` + gold `#FBBF24`. Must read at the card footer's
+~48 px height AND on a Streamlit page header. Single-color version
+for PDFs. No external font dependency.
 
-**Concept directions to explore** (rough — no commitment to any one)
-- Stylized baseball **diamond** (the infield shape) with a small
-  trajectory/arrow rising out of it — pun on "Diamond" + "Projection."
-- A diamond gem outline that resolves into an infield from certain
-  angles — slightly more abstract.
-- Just a clean geometric monogram (DP) with a baseball seam motif.
+**Concepts:** stylized infield diamond with a trajectory arrow rising
+out (Diamond + Projection pun); diamond gem outline that resolves
+into an infield; clean DP monogram with a baseball seam motif.
 
-**Deliverables**
-- SVG primary, PNG @ 1×/2×/3× for the card embed, favicon @ 16/32/64.
-- Drop into `data/images/logo/` (the directory already exists for
-  team marks). Card renderer (`cards.py`) swaps the bottom-bar wordmark
-  for the logo.
-- Streamlit app uses the logo in the page header + favicon.
+**Deliverables:** SVG primary + PNG @ 1×/2×/3× for cards, favicon @
+16/32/64. Drop into `data/images/logo/`. `cards.py` swaps the
+wordmark for the logo. Streamlit app uses it in page header + favicon.
 
-**Cost / effort**
-- DIY in Figma: ~half a day for a passable mark, 1-2 days for
-  something polished.
-- Commissioned (Fiverr/99designs/specific designer): $50-500 depending
-  on quality target. For a personal project, DIY is fine.
+**Effort:** half a day DIY for passable, 1-2 days for polished, or
+$50-500 commissioned. DIY is fine for a personal project.
 
-### Card visual polish (lower priority)
+### Card visual polish
 
-While the logo is in flight, a couple of card-design refinements that
-have been mentally noted but not actioned:
-- A small "low-confidence MiLBe" badge on cards built from fallback
-  factors (the data plumbing is in place via
-  `milbe_factor_is_fallback`; just needs a render hook).
-- Two-way badge for prospects with substantial PA + IP samples
-  (Ohtani-likes) so the card isn't read as a one-way projection.
-- Small chart legend / scale indicator on the production bars — the
-  raw vs MiLBe-translated split is intuitive but only after you've
-  seen a few cards.
+Three small refinements noted but not actioned:
+- **Low-confidence MiLBe badge** on cards built from fallback factors
+  (data plumbing exists via `milbe_factor_is_fallback`; just needs a
+  render hook in `cards.py`).
+- **Two-way badge** for prospects with substantial PA + IP samples.
+- **Production-bar legend** — the raw vs MiLBe-translated split is
+  intuitive but only after you've seen a few cards.
 
-### What this section is NOT
+---
 
-A model-work item. Branding doesn't change AUC. Strictly cosmetic /
-delivery-layer.
+## Roadmap
+
+### Wave 1 — review the scheduled PRs (week of 2026-05-15)
+
+Two background agents land their PRs that week. Both need eyes:
+- **Bonus backfill** (fires 2026-05-15 17:00 UTC) — verifies historical
+  drafts now carry real `Player.signing_bonus` values. Sanity-check
+  marquee names (Trout / Judge / Bellinger) before merging.
+- **NPB / KBO / CPBL / LMB ingestion** (fires 2026-05-15 19:00 UTC) —
+  verifies `international_seasons` is populated. Sanity-check
+  Darvish / Yamamoto / Senga / Choo / Hyun-Jin Ryu.
+
+If either agent hits a dead end (paywall, schema change), that's a
+"raise hand" moment — replan that piece before the next wave.
+
+**First validation move once both PRs merge cleanly:** rerun
+`validate` with the new data and **no other changes**. That's the
+cleanest baseline against which to measure subsequent improvements,
+and it tells you how much of the headroom was data vs. modeling.
+
+### Wave 2 — post-data model work (the real Tier 5)
+
+Once data lands, several pieces become learnable that we deliberately
+didn't tackle as heuristics:
+
+1. **Replace the hand-coded FV prior** with a learned per-bucket
+   calibrator. With historical FV grades populated, fit isotonic
+   curves per `(level_rank, fv_tier)` cell on the 2011-2015 holdout.
+   If AUC improves, retire the heuristic in `calibrate.py`. If not,
+   the heuristic was approximately right; tighten the numbers.
+2. **Wire NPB / KBO / CPBL / LMB into `milbe.py`.** Add the foreign-pro
+   leagues to the league set and let the network method fit
+   equivalency factors directly from observed transitions (Darvish
+   NPB→MLB, Hyun-Jin Ryu KBO→MLB, etc.). NPB veterans then get
+   translated stats and the comp model can see them through the
+   existing pipeline. The "separate model head" idea may turn out to
+   be unnecessary.
+3. **Add `signing_bonus_log` to comp distance** with stage-heavy
+   weights at Draft+0/+1. Possible because the historical pool will
+   carry real bonus signal.
+4. **Re-run walk-forward, update CLAUDE.md** with the data-driven
+   AUCs. Expect material movement on hitter side; pitcher side is
+   already strong.
+
+### Wave 3 — polish (anytime, 1-2 hour chunks)
+
+Things that close loops from earlier work, no AUC impact:
+- **Fallback-MiLBe badge** on cards (Phase 7, plumbing exists).
+- **Two-way badge** on cards for Ohtani-types.
+- **Production-bar legend** on cards.
+- **NULL-league-stint fix.** College players with `league IS NULL`
+  stints lose half their Draft+0 sample to the
+  `Season.league.is_not(None)` filter in `build_hitter_features`.
+  Surfaced via Jacob Krieg spot-check; affects any college prospect
+  with a NULL-league stint.
+- **Backfill `Season.org`** in the DB itself (the team→parent map is
+  currently a runtime workaround in `app_data.load_team_parent_map`).
+
+### Wave 4 — distribution (only if you want public)
+
+Phase 6 milestone 8: Streamlit Community Cloud + GitHub Action that
+snapshots `data/diamond.db` to a release artifact on each
+`--offseason` refresh. ~1 week including domain, auth shape (or
+no-auth), and DB freezing.
+
+### Wave 5 — bigger bets (way out)
+
+Genuinely new model components, not refinements:
+- **Pitch-level data** — Stuff+, Trackman/Hawk-Eye at MiLB as
+  available. Could move pitcher AUC meaningfully.
+- **Defensive component** for hitters. DRS at AAA is usable; lower
+  levels are too noisy.
+- **Position-specific models.** Catchers and corner outfielders have
+  very different career arc shapes.
+- **Better aging curves** by position and level (open question #4).
+- **Two-way player support in projections** — currently excluded from
+  the comp pool. Becomes learnable once NPB data is in (Ohtani-class
+  transitions).
+
+### Yearly rhythm (recurring)
+
+- **Each offseason** (Oct-Feb): full retrain via `refresh.sh
+  --offseason`. Walk-forward re-validation. Top-100 rerender.
+- **Mid-season** (~July): 2026 league factors stabilize, fallback
+  flags clear, 2026 prospects come out of low-confidence.
+- **Post-draft** (late July): ingest new draft class, regenerate
+  cards.
+
+---
+
+## Open Questions
+
+1. Does adding draft position (round/pick) as a feature help, or
+   does it bake in scout consensus and create circular bias?
+2. When does pitch-level data (Trackman/Hawk-Eye) become reliable
+   enough at MiLB to justify ingestion?
+3. Can we build a meaningful defensive component into MiLBe, or is
+   minor-league defensive data too noisy for it?
+4. What's the right aging-curve shape for MiLBe translation? Differs
+   by position or level?
+5. How should DSL/FCL complex leagues be handled — game contexts and
+   competition quality vary wildly within them.
+
+---
+
+## Key Differences from Watch the Stats (Hockey → Baseball)
+
+| Dimension                 | WTS (Hockey)                    | This Project (Baseball)            |
+|---------------------------|---------------------------------|------------------------------------|
+| Equivalency metric        | NHLe (points-based)             | MiLBe (wOBA / FIP / KBB-based)     |
+| Levels translated         | ~20+ hockey leagues worldwide   | 7 MiLB levels + international (planned) |
+| Primary predictor         | Scoring rate (P/GP)             | wOBA / FIP component rates         |
+| Position split            | Forwards vs Defensemen          | Hitters vs Pitchers + position groups |
+| Outcome definition        | 200 GP + positive WAR = NHLer   | 500 PA + 2 fWAR (or 200 IP + 2 fWAR) |
+| Star definition           | Top 18.5% career WAR/GP         | Top ~15% career fWAR/PA rate       |
+| Data richness             | Mostly scoring                  | Statcast EV/LA, Stuff+ at MLB+AAA  |
+| Development path          | Linear (junior → pro)           | Structured levels (A → AAA → MLB)  |

@@ -131,6 +131,50 @@ percentile bands shown in the detail panel reflect this directly.
 """
 )
 
+st.markdown("### Known data gaps")
+st.markdown(
+    """
+There are two populations the model has limited insight on. Both stem
+from data the model would benefit from but doesn't yet ingest, not
+from modeling choices.
+
+**NPB / KBO / CPBL veterans.** Players who played their full pre-MLB
+career in foreign professional leagues — Roki Sasaki, Yoshinobu
+Yamamoto, Munetaka Murakami, Kazuma Okamoto, Kodai Senga, etc. —
+appear in the model with **only their MLB-affiliate stints**. The
+schema for foreign-pro stats exists (`international_seasons` and
+friends) but is currently empty: no NPB, KBO, CPBL, or LMB data has
+been ingested. As a result, NPB veterans in their first 1-2 MLB
+seasons read at single-digit MLBer probabilities, even when they
+were dominant in NPB. Until ingestion lands, **read the comp list
+directly** for these prospects rather than the headline probability.
+A scheduled ingestion of foreign-pro stats is queued.
+
+**High-end international amateurs.** Top international free-agent
+signings (Felnin Celesten, Sebastian Walcott, Josue De Paula, Lazaro
+Montes, Cristhian Vaquero, etc.) start their pro careers in DSL/FCL,
+where the population base rate of making MLB is in the single digits.
+The comp model k-NN at the same dev stage finds bust-heavy comps,
+and the calibrator shrinks toward the population mean. To partly
+counteract this, the model **blends in a FanGraphs Future Value
+(FV) → outcome-rate prior** at calibration time, with a stage-decay
+weight that fades the prior to zero by Draft+5+. The prior numbers
+are hand-coded from public FanGraphs research because the project's
+own historical pool (≤2014 drafts) carries no FV grades. This is a
+useful patch but not a learned prior; rebuilding it as a per-bucket
+isotonic curve will be possible once the historical FV (and signing
+bonus) backfill ingestion lands.
+
+Two related transparency notes:
+- The FV prior is **only blended for prospects who carry an FV
+  grade** (~10% of current prospects). Everyone else is unaffected.
+- Walk-forward AUC is structurally invariant under the FV blend —
+  it operates on raw comp output, not the calibrator — so the AUCs
+  reported above are honest. The FV prior changes calibrated
+  probabilities surfaced in the app, not the model's discrimination.
+"""
+)
+
 st.markdown("### What this isn't")
 st.markdown(
     """
