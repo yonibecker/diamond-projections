@@ -497,6 +497,13 @@ def _render_top_card_viewer(
                 ).set_index("dev_stage")
                 st.line_chart(chart_df, height=200)
 
+    # Comps + year-by-year sit BELOW the card+tools row so they get the full
+    # page width to breathe — the card column is shorter than the right-pane
+    # widgets, and stacking the tables inside the right pane left empty space
+    # under the card.
+    comps_col, yby_col = st.columns([0.55, 0.45], gap="large")
+
+    with comps_col:
         st.markdown("**Top 10 comps**  (click headers to sort)")
         names = _name_lookup()
         comps = proj["comps"].head(10).copy()
@@ -522,9 +529,10 @@ def _render_top_card_viewer(
                 "Peak WAR":   st.column_config.NumberColumn(format="%.1f"),
                 "Sim":        st.column_config.NumberColumn(format="%.3f"),
             },
-            height=320,
+            height=380,
         )
 
+    with yby_col:
         st.markdown("**Year-by-year**")
         raw_cols = (
             ["year", "highest_level", "raw_woba", "milbe_woba",
@@ -550,7 +558,7 @@ def _render_top_card_viewer(
                 "raw_fip":    st.column_config.NumberColumn(format="%.2f"),
                 "milbe_fip":  st.column_config.NumberColumn(format="%.2f"),
             },
-            height=200,
+            height=380,
         )
 
 
@@ -756,14 +764,14 @@ def main() -> None:
 
     st.divider()
 
-    # Bottom — table on the left half
-    table_col, _spacer = st.columns([0.62, 0.38])
-    with table_col:
-        st.subheader("All prospects")
-        if not visible:
-            st.info("Pick at least one column from the sidebar.")
-        else:
-            _render_bottom_table(filtered, pid_to_label, visible)
+    # Bottom — table spans the full content width. The streamlit container
+    # already has page padding, and the prospects table is wide enough that
+    # any narrower wrapper just clips visible columns.
+    st.subheader("All prospects")
+    if not visible:
+        st.info("Pick at least one column from the sidebar.")
+    else:
+        _render_bottom_table(filtered, pid_to_label, visible)
 
 
 if __name__ == "__main__":
