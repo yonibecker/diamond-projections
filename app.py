@@ -8,13 +8,51 @@ is the default landing.
 
 from __future__ import annotations
 
+from datetime import datetime
+from pathlib import Path
+
 import streamlit as st
 
+_FAVICON = Path(__file__).parent / "data" / "images" / "logo" / "favicon_64.png"
 st.set_page_config(
     page_title="Diamond Projections",
-    page_icon="⚾",
+    page_icon=str(_FAVICON) if _FAVICON.exists() else "⚾",
     layout="wide",
 )
+
+
+def _refresh_stamp_age_days() -> float | None:
+    """Days since ``data/refresh_stamp.txt`` was last written, or None
+    if the file is missing.
+
+    Tier 6B #9 — surfaces silent-cron failure. The launchd job writes
+    this stamp on every successful refresh; if it falls behind, the
+    daily ingest is broken and we want to know without waiting for a
+    user to notice the cards are stale.
+    """
+    stamp = Path(__file__).parent / "data" / "refresh_stamp.txt"
+    if not stamp.exists():
+        return None
+    try:
+        mtime = datetime.fromtimestamp(stamp.stat().st_mtime)
+        return (datetime.now() - mtime).total_seconds() / 86400.0
+    except OSError:
+        return None
+
+
+_age = _refresh_stamp_age_days()
+if _age is None:
+    st.sidebar.warning(
+        "Data refresh hasn't run yet. "
+        "Daily ingest writes `data/refresh_stamp.txt`; until that "
+        "shows up, current-year stats may be missing."
+    )
+elif _age > 7:
+    st.sidebar.warning(
+        f"Data is {_age:.0f} days stale "
+        f"(last refresh stamp written {_age:.1f} days ago). "
+        "Check `launchctl list | grep diamond` and `data/logs/`."
+    )
 
 welcome      = st.Page("pages/welcome.py",
                        title="Welcome",      icon="👋", default=True)

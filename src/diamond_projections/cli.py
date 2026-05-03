@@ -126,20 +126,60 @@ def ingest_scouting(year: int, dry_run: bool):
 
 
 @cli.command()
+@click.option("--start", type=int, default=None,
+              help="First season to ingest. With --end, fetches each year "
+                   "individually so daily refreshes only pull current-year "
+                   "data. Omit both for the legacy full-career fetch.")
+@click.option("--end", type=int, default=None,
+              help="Last season to ingest (inclusive). Defaults to --start.")
 @click.option("--concurrency", type=int, default=DEFAULT_CONCURRENCY)
 @click.option("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
 @click.option("--dry-run", is_flag=True)
-def ingest_stats(concurrency: int, batch_size: int, dry_run: bool):
-    """Pull year-by-year batting & pitching stats for all stored players."""
+def ingest_stats(start: int | None, end: int | None,
+                 concurrency: int, batch_size: int, dry_run: bool):
+    """Pull batting & pitching stats for all stored players.
+
+    Default (no --start/--end): full-career yearByYear fetch, skipping
+    players already in the DB. The bootstrap path used by ingest-all.
+
+    With --start [--end]: per-year filtered fetch covering each year
+    in [start, end]. Skips none of the existing players — every active
+    player's stats for the target year(s) are refetched and upserted.
+    The path called by scripts/refresh.sh on the daily cadence
+    (CLAUDE.md Tier 6B #6).
+    """
     from diamond_projections.ingest import ingest_stats_async
 
+    if start is not None and end is None:
+        end = start
+    if end is not None and start is None:
+        start = end
+
     if dry_run:
-        click.echo(f"[DRY RUN] Would ingest stats (concurrency={concurrency})")
+        if start is not None:
+            click.echo(f"[DRY RUN] Would ingest stats for years "
+                       f"{start}-{end} (concurrency={concurrency})")
+        else:
+            click.echo(f"[DRY RUN] Would ingest stats (concurrency={concurrency})")
         return
 
-    click.echo(f"Ingesting stats (concurrency={concurrency})...")
-    total = asyncio.run(ingest_stats_async(concurrency=concurrency, batch_size=batch_size))
-    click.echo(f"Done — {total} season records created.")
+    if start is not None:
+        total = 0
+        for year in range(start, end + 1):
+            click.echo(f"Ingesting season={year} stats "
+                       f"(concurrency={concurrency})...")
+            total += asyncio.run(ingest_stats_async(
+                concurrency=concurrency, batch_size=batch_size,
+                target_year=year,
+            ))
+        click.echo(f"Done — {total} season records created across "
+                   f"{end - start + 1} year(s).")
+    else:
+        click.echo(f"Ingesting stats (concurrency={concurrency})...")
+        total = asyncio.run(ingest_stats_async(
+            concurrency=concurrency, batch_size=batch_size,
+        ))
+        click.echo(f"Done — {total} season records created.")
 
 
 @cli.command()
@@ -1634,6 +1674,52 @@ def ingest_statcast(start: int, end: int | None, kind: str):
     click.echo(f"Total ingested: {total}")
 
 
+@cli.command("backfill-bonuses")
+@click.option("--years", type=str, default="2005-2014",
+              help="Year range, e.g. '2005-2014' or '2010-2012' or '2014'.")
+@click.option("--max-round", type=int, default=15,
+              help="Skip rounds past this. Default 15 (≥90% of bonus signal).")
+@click.option("--rate-limit-s", type=float, default=1.5,
+              help="Seconds between requests to baseball-reference.com.")
+def backfill_bonuses_cmd(years: str, max_round: int, rate_limit_s: float):
+    """Scrape historical signing bonuses from Baseball Reference and
+    populate Player.signing_bonus where currently NULL or 0. Idempotent."""
+    from diamond_projections.bonus_backfill import backfill, coverage_summary
+
+    if "-" in years:
+        lo, hi = years.split("-", 1)
+        year_range = range(int(lo), int(hi) + 1)
+    else:
+        year_range = [int(years)]
+
+    click.echo(f"Backfill scope: years={list(year_range)} rounds=1..{max_round}")
+    click.echo("Coverage BEFORE:")
+    for y, total, with_bonus in coverage_summary(year_range):
+        pct = with_bonus / total if total else 0
+        click.echo(f"  {y}: {with_bonus:>4} / {total:>4} ({pct:.1%})")
+
+    report = backfill(years=year_range, max_round=max_round,
+                      rate_limit_s=rate_limit_s)
+
+    click.echo()
+    click.echo("Coverage AFTER:")
+    for y, total, with_bonus in coverage_summary(year_range):
+        pct = with_bonus / total if total else 0
+        click.echo(f"  {y}: {with_bonus:>4} / {total:>4} ({pct:.1%})")
+
+    click.echo()
+    click.echo(f"Fetched picks: {report.fetched_picks}")
+    click.echo(f"Matched to Player rows: {report.matched_picks}")
+    click.echo(f"Updated Player.signing_bonus: {report.updated_rows}")
+    click.echo(f"Skipped (already set, non-zero): {report.skipped_already_set}")
+    click.echo(f"Skipped (no Player match): {len(report.skipped_unmatched)}")
+    click.echo(f"Skipped (ambiguous match): {len(report.skipped_ambiguous)}")
+    if report.skipped_ambiguous:
+        click.echo("  Ambiguous picks (review manually):")
+        for y, rd, pk, name in report.skipped_ambiguous[:20]:
+            click.echo(f"    {y} r{rd} p{pk}: {name}")
+
+
 @cli.command("fit-predraft")
 @click.option("--min-draft-year", type=int, default=2005)
 @click.option("--max-draft-year", type=int, default=2016)
@@ -1689,10 +1775,13 @@ def fit_ensemble_cmd():
 
 @cli.command("fit-calibration")
 @click.option("--train-until", type=int, default=2010)
-@click.option("--holdout-years", type=int, default=5)
+@click.option("--holdout-years", type=int, default=4,
+              help="Drafts in (train-until, train-until+holdout-years] become "
+                   "the calibrator holdout. Default 4 (Tier 6A #5) — drafts >4 "
+                   "years past train-until may have stale is_mlber labels.")
 @click.option("--n-comps", type=int, default=30)
 def fit_calibration(train_until: int, holdout_years: int, n_comps: int):
-    """Fit isotonic calibrators for P(MLBer) and P(Star) per player type."""
+    """Fit Platt calibrators for P(MLBer) and P(Star) per player type."""
     from diamond_projections.calibrate import fit_calibrator, save_calibrator
     for ptype in ("hitter", "pitcher"):
         cal = fit_calibrator(ptype, train_until=train_until,

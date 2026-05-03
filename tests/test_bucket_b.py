@@ -83,6 +83,42 @@ class TestHeadline:
         assert tier == "All-Star"
         assert hl.endswith("All-Star")
 
+    def test_possible_drops_when_bust_dominates(self):
+        # Tier 6C #14: a 5% Elite chance with 77% Bust is not a
+        # "Possible Elite" prospect — it's a Bust prospect with a
+        # vanishing upside footnote. Headline must NOT advertise the
+        # upside tier.
+        hl, tier = headline({
+            "Elite": 0.05, "All-Star": 0.05, "Starter": 0.06,
+            "Platoon-Bench": 0.07, "Bust": 0.77,
+        })
+        assert "Possible" not in hl
+        assert "Elite" not in hl
+        # Cumulative P(MLBer)=0.23 still exceeds the 0.20 floor, so we
+        # should land on "Potential MLBer", not "Unlikely MLBer".
+        assert hl == "Potential MLBer"
+
+    def test_probable_keeps_tier_but_adds_risky_when_bust_high(self):
+        # P(Probable Elite) = P(Elite) >= 0.10. With Bust=0.66 (just
+        # over the high-bust threshold), the headline keeps "Probable
+        # Elite" but appends " · risky" so the contradiction surfaces.
+        hl, tier = headline({
+            "Elite": 0.12, "All-Star": 0.10, "Starter": 0.05,
+            "Platoon-Bench": 0.07, "Bust": 0.66,
+        })
+        assert tier == "Elite"
+        assert hl == "Probable Elite · risky"
+
+    def test_possible_survives_when_bust_below_threshold(self):
+        # Bust=0.60 is below 0.65, so "Possible Elite" is allowed.
+        hl, tier = headline({
+            "Elite": 0.06, "All-Star": 0.10, "Starter": 0.10,
+            "Platoon-Bench": 0.14, "Bust": 0.60,
+        })
+        assert "Possible" in hl
+        assert "Elite" in hl
+        assert "risky" not in hl
+
 
 # ---------------------------------------------------------------------------
 # Park factors

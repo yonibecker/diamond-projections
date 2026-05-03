@@ -220,26 +220,84 @@ class AsyncMLBStatsClient:
         stat_group: str = "hitting",
         stat_type: str = "yearByYear",
         sport_id: int | None = None,
+        season: int | None = None,
     ) -> list[dict]:
+        # Single-year fetches use stats=season&season=YYYY rather than
+        # yearByYear; the response carries one split per (year, level)
+        # instead of the player's full career, which is what daily
+        # in-season refresh wants. The MLB API returns no splits when
+        # season= is paired with stats=yearByYear, so we override.
+        if season is not None:
+            stat_type = "season"
         params: dict[str, Any] = {"stats": stat_type, "group": stat_group}
         if sport_id is not None:
             params["sportId"] = sport_id
+        if season is not None:
+            params["season"] = season
         data = await self._get(f"people/{player_id}/stats", params)
         splits = []
         for stat_block in data.get("stats", []):
             splits.extend(stat_block.get("splits", []))
         return splits
 
-    async def get_player_all_stats(self, player_id: int) -> tuple[list[dict], list[dict]]:
+    async def get_player_game_logs(
+        self,
+        player_id: int,
+        season: int,
+        stat_group: str = "hitting",
+        sport_id: int | None = None,
+    ) -> list[dict]:
+        """Fetch one-row-per-game logs for a player+season+level.
+
+        Tier 6B #12. The MLB Stats API ``stats=gameLog`` endpoint
+        returns one split per game played, with a daily ``date``
+        field. Useful as a primitive for:
+          * Sub-60s daily ingest — pull only games newer than the
+            last seen game-date instead of refetching the season
+            aggregate.
+          * Rolling 30-day form metrics on cards.
+
+        The current daily refresh does not use this path yet — it
+        would need a per-game storage table or an aggregator that
+        rebuilds the season totals from gameLogs. Shipped as a
+        primitive so the ingestion overhaul has a building block.
+        """
+        params: dict[str, Any] = {
+            "stats": "gameLog",
+            "group": stat_group,
+            "season": season,
+        }
+        if sport_id is not None:
+            params["sportId"] = sport_id
+        data = await self._get(f"people/{player_id}/stats", params)
+        splits: list[dict] = []
+        for stat_block in data.get("stats", []):
+            splits.extend(stat_block.get("splits", []))
+        return splits
+
+    async def get_player_all_stats(
+        self,
+        player_id: int,
+        season: int | None = None,
+    ) -> tuple[list[dict], list[dict]]:
         """Fetch hitting and pitching stats across ALL levels concurrently.
 
         The MLB Stats API requires a separate sportId per request for MiLB data.
         We fire off requests for each sport level in parallel.
+
+        When ``season`` is set, the response is filtered to that single
+        season — the daily-refresh path (CLAUDE.md Tier 6B #6).
         """
         tasks = []
         for sport_id in ALL_SPORT_IDS:
-            tasks.append(self.get_player_stats(player_id, stat_group="hitting", sport_id=sport_id))
-            tasks.append(self.get_player_stats(player_id, stat_group="pitching", sport_id=sport_id))
+            tasks.append(self.get_player_stats(
+                player_id, stat_group="hitting",
+                sport_id=sport_id, season=season,
+            ))
+            tasks.append(self.get_player_stats(
+                player_id, stat_group="pitching",
+                sport_id=sport_id, season=season,
+            ))
 
         results = await asyncio.gather(*tasks, return_exceptions=True)
 

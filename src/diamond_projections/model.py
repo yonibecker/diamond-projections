@@ -1084,6 +1084,9 @@ def build_odds_history(
     return out
 
 
+_HIGH_BUST_THRESHOLD = 0.65
+
+
 def headline(tier_probs: dict[str, float]) -> tuple[str, str]:
     """Short WTS-style projection sentence from tier probabilities.
 
@@ -1096,11 +1099,25 @@ def headline(tier_probs: dict[str, float]) -> tuple[str, str]:
 
     Returns (headline_text, headline_tier) so callers can color the headline
     by the tier it advertises, not the modal tier.
+
+    **Bust gating** (CLAUDE.md Tier 6C #14). When ``P(Bust) >=
+    0.65`` we tighten how the upside tier is advertised:
+
+      * "Possible {tier}" claims drop entirely — a 5% Elite chance
+        is a footnote on a Bust prediction, not a meaningful upside
+        signal. We fall through to "Potential MLBer".
+      * "Probable {tier}" claims keep the tier label but pick up a
+        " · risky" suffix so the contradiction is surfaced rather
+        than hidden.
+      * "Likely {tier}" can't co-occur with Bust >= 0.65 in practice
+        (the cumulative thresholds and Bust together exceed 1.0).
     """
     p_elite = tier_probs.get("Elite", 0.0)
     p_allstar_plus = p_elite + tier_probs.get("All-Star", 0.0)
     p_starter_plus = p_allstar_plus + tier_probs.get("Starter", 0.0)
     p_mlber = p_starter_plus + tier_probs.get("Platoon-Bench", 0.0)
+    p_bust = tier_probs.get("Bust", 0.0)
+    high_bust = p_bust >= _HIGH_BUST_THRESHOLD
 
     if p_mlber < 0.20:
         return "Unlikely MLBer", "Bust"
@@ -1111,12 +1128,13 @@ def headline(tier_probs: dict[str, float]) -> tuple[str, str]:
         ("Starter",       p_starter_plus,  {"Likely": 0.45, "Probable": 0.25, "Possible": 0.15}),
         ("Platoon-Bench", p_mlber,         {"Likely": 0.60, "Probable": 0.40, "Possible": 0.25}),
     ]
+    risky = " · risky" if high_bust else ""
     for tier_name, cum_p, thr in tier_checks:
         if cum_p >= thr["Likely"]:
             return f"Likely {tier_name}", tier_name
         if cum_p >= thr["Probable"]:
-            return f"Probable {tier_name}", tier_name
-        if cum_p >= thr["Possible"]:
+            return f"Probable {tier_name}{risky}", tier_name
+        if cum_p >= thr["Possible"] and not high_bust:
             return f"Possible {tier_name}", tier_name
 
     return "Potential MLBer", "Platoon-Bench"

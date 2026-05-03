@@ -59,6 +59,16 @@ PY="${DIAMOND_PYTHON:-python3}"
   echo "--- ingest-stats $CURRENT_YEAR"
   $PY -m diamond_projections.cli ingest-stats --start "$CURRENT_YEAR" --end "$CURRENT_YEAR"
 
+  # 1b. Pull current-year Savant Statcast leaderboards (Tier 6B #13).
+  #     Cheap CSV pull from Baseball Savant — 2026 rookie-eligibles
+  #     pick up Statcast metrics on their cards as soon as they debut,
+  #     instead of capping at 2025. Non-fatal: refresh keeps going if
+  #     Savant is unreachable.
+  echo "--- ingest-statcast $CURRENT_YEAR"
+  $PY -m diamond_projections.cli ingest-statcast \
+      --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" --kind both \
+      || echo "ingest-statcast failed (non-fatal); cards will use prior Statcast"
+
   # 2. Recompute MiLBe factors. Cheap and worth doing daily so cards
   #    pick up the latest in-season transitions, even if the in-season
   #    cells are mostly fallback until ~July.

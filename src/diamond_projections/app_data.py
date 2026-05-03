@@ -28,7 +28,13 @@ from diamond_projections.model import (
     load_comp_model,
     predict_prospects,
 )
-from diamond_projections.models import Player, Season
+from diamond_projections.milbe import MIN_IP_PITCHING, MIN_PA_BATTING
+from diamond_projections.models import (
+    BattingStats,
+    PitchingStats,
+    Player,
+    Season,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -348,6 +354,80 @@ def _attach_headline(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _current_feature_year(features_df: pd.DataFrame) -> int:
+    """Most recent year present in the feature parquet — same as the
+    ``cur_year`` derived inside ``build_prospects_table``."""
+    if features_df.empty:
+        from datetime import datetime
+        return datetime.now().year
+    return int(features_df["year"].max())
+
+
+def _player_has_current_year_qualifying_sample(
+    player_id: int, player_type: str, year: int,
+) -> bool:
+    """Per-player version of the qualifying-sample check used in
+    ``_current_year_sample_flags``. Single-player query for the card
+    payload (which doesn't go through ``build_prospects_table``)."""
+    sess = Session()
+    try:
+        if player_type == "hitter":
+            pa = sess.execute(
+                select(func.coalesce(func.sum(BattingStats.pa), 0))
+                .join(Season, BattingStats.season_id == Season.id)
+                .where(Season.player_id == player_id)
+                .where(Season.year == year)
+            ).scalar() or 0
+            return int(pa) >= MIN_PA_BATTING
+        ip = sess.execute(
+            select(func.coalesce(func.sum(PitchingStats.ip), 0.0))
+            .join(Season, PitchingStats.season_id == Season.id)
+            .where(Season.player_id == player_id)
+            .where(Season.year == year)
+        ).scalar() or 0.0
+        return float(ip) >= MIN_IP_PITCHING
+    finally:
+        sess.close()
+
+
+def _current_year_sample_flags(year: int) -> pd.DataFrame:
+    """Per-player current-year PA / IP totals + qualifying-sample flag.
+
+    Tier 6B #10 — a 2026 prospect with 30 PA falls below the MiLBe
+    sample floor (`milbe.MIN_PA_BATTING=50`) and gets translated stats
+    that are dominated by their 2025 stint instead. Their card looks
+    like a 2026 projection but internally is a 2025 projection
+    re-skinned. This flag lets the card render a "Pre-July 2026
+    sample" badge so the reader can downweight the projection until
+    real 2026 sample accumulates.
+
+    Different signal from ``milbe_factor_is_fallback`` which fires on
+    league-level fallback factors (cell missing transitions), not on
+    individual sample size.
+    """
+    sess = Session()
+    try:
+        bat = pd.DataFrame(sess.execute(
+            select(Season.player_id, func.coalesce(func.sum(BattingStats.pa), 0))
+            .join(BattingStats, BattingStats.season_id == Season.id)
+            .where(Season.year == year)
+            .group_by(Season.player_id)
+        ).all(), columns=["player_id", "current_year_pa"])
+        pit = pd.DataFrame(sess.execute(
+            select(Season.player_id, func.coalesce(func.sum(PitchingStats.ip), 0.0))
+            .join(PitchingStats, PitchingStats.season_id == Season.id)
+            .where(Season.year == year)
+            .group_by(Season.player_id)
+        ).all(), columns=["player_id", "current_year_ip"])
+    finally:
+        sess.close()
+
+    merged = bat.merge(pit, on="player_id", how="outer")
+    merged["current_year_pa"] = merged["current_year_pa"].fillna(0).astype(int)
+    merged["current_year_ip"] = merged["current_year_ip"].fillna(0.0).astype(float)
+    return merged
+
+
 def build_prospects_table(
     *,
     n_comps: int = 30,
@@ -447,6 +527,20 @@ def build_prospects_table(
     df = df.merge(svc, on="player_id", how="left")
     df["mlb_pa"] = df["mlb_pa"].fillna(0).astype(int)
     df["mlb_ip"] = df["mlb_ip"].fillna(0.0).astype(float)
+
+    # Current-year qualifying-sample flag (Tier 6B #10). Hitters
+    # qualify by PA, pitchers by IP — same floors MiLBe uses to
+    # accept a (player, year, league) cell into the equivalency fit.
+    cy_samples = _current_year_sample_flags(cur_year)
+    df = df.merge(cy_samples, on="player_id", how="left")
+    df["current_year_pa"] = df["current_year_pa"].fillna(0).astype(int)
+    df["current_year_ip"] = df["current_year_ip"].fillna(0.0).astype(float)
+    df["has_current_year_qualifying_sample"] = (
+        ((df["player_type"] == "hitter")
+         & (df["current_year_pa"] >= MIN_PA_BATTING))
+        | ((df["player_type"] == "pitcher")
+           & (df["current_year_ip"] >= MIN_IP_PITCHING))
+    )
 
     # Rookie-eligibility flags. Each row is one player_type, so the
     # appropriate limit applies cleanly. Two-way prospects appear once
@@ -695,6 +789,24 @@ def build_card_payload(
                 "career_war": float(c.get("career_war", 0.0) or 0.0),
             })
 
+    # Tier-balance one-liner (Tier 6C #16). The card only renders the
+    # top-3 comps, but the model considers ~30 — knowing how many of
+    # those landed in each tier makes the headline tangible. e.g.
+    # "of 30 comps: 22 Bust · 5 Platoon · 2 Starter · 1 All-Star" lets
+    # the reader sanity-check a "Probable Starter" headline against
+    # the actual comp set.
+    comp_tier_summary: dict[str, int] | None = None
+    if proj.get("comps") is not None and not proj["comps"].empty:
+        counts = proj["comps"]["tier"].value_counts().to_dict()
+        comp_tier_summary = {
+            "total": int(len(proj["comps"])),
+            "Elite": int(counts.get("Elite", 0)),
+            "All-Star": int(counts.get("All-Star", 0)),
+            "Starter": int(counts.get("Starter", 0)),
+            "Platoon-Bench": int(counts.get("Platoon-Bench", 0)),
+            "Bust": int(counts.get("Bust", 0)),
+        }
+
     # Confidence band
     comp_conf = None
     if proj.get("comps") is not None and not proj["comps"].empty:
@@ -747,6 +859,21 @@ def build_card_payload(
         "cmd_grade": sg.cmd_grade if sg else None,
         "milbe_factor_is_fallback": bool(row.get("milbe_factor_is_fallback", False)),
         "is_two_way": bool(row.get("is_two_way", False)),
+        # Sample-quality / coverage fields used by the card badges
+        # (Tier 6C #15): "No FV grade", "Foreign-pro veteran",
+        # "MLB-only sample". Surfaced separately from the projection
+        # because they describe the prospect's *data*, not their
+        # outcome distribution.
+        "total_pa": row.get("total_pa"),
+        "total_ip": row.get("total_ip"),
+        "highest_level": row.get("highest_level"),
+        # Tier 6B #10. True when the player has cleared the MiLBe
+        # sample floor in the current year — flips False for prospects
+        # whose card looks like a 2026 projection but is internally
+        # 2025-translated because no 2026 sample qualified yet.
+        "has_current_year_qualifying_sample": _player_has_current_year_qualifying_sample(
+            int(player_id), player_type, _current_feature_year(feats),
+        ),
     }
 
     projection_data = {
@@ -775,6 +902,7 @@ def build_card_payload(
         "bb_pct": row.get("bb_pct"),
         "age_vs_level": row.get("age_vs_level"),
         "highest_level": row.get("highest_level"),
+        "comp_tier_summary": comp_tier_summary,
     }
 
     return {

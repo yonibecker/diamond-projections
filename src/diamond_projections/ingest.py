@@ -516,13 +516,24 @@ def _store_pitching_splits(
 async def _fetch_and_collect(
     client: AsyncMLBStatsClient,
     player_mlb_id: int,
+    season: int | None = None,
 ) -> tuple[int, list[dict], list[dict]]:
-    """Fetch batting + pitching stats for one player. Returns (mlb_id, batting, pitching)."""
-    batting, pitching = await client.get_player_all_stats(player_mlb_id)
+    """Fetch batting + pitching stats for one player. Returns (mlb_id, batting, pitching).
+
+    When ``season`` is set, the response is filtered to that single
+    year — the daily-refresh path.
+    """
+    batting, pitching = await client.get_player_all_stats(
+        player_mlb_id, season=season,
+    )
     return player_mlb_id, batting, pitching
 
 
-async def ingest_stats_async(concurrency: int = 20, batch_size: int = 200) -> int:
+async def ingest_stats_async(
+    concurrency: int = 20,
+    batch_size: int = 200,
+    target_year: int | None = None,
+) -> int:
     """Pull year-by-year stats for all players in the database using async concurrency.
 
     Strategy:
@@ -530,6 +541,13 @@ async def ingest_stats_async(concurrency: int = 20, batch_size: int = 200) -> in
       2. In batches, fire off concurrent API requests for batting + pitching stats.
       3. After each batch completes, store results into DB and commit.
       4. Track progress in a JSON file so restarts can skip already-processed players.
+
+    When ``target_year`` is set (daily-refresh path, CLAUDE.md Tier 6B #6+#7),
+    the per-player API call is filtered to that single year, and the
+    pre-filters that skip already-ingested players are bypassed: we
+    fetch every active player's current-year stats every run, since
+    in-season stats accumulate game-by-game. The existing upsert logic
+    in ``_store_*_splits`` handles update-vs-insert at the row level.
 
     Returns total season records created.
     """
@@ -541,42 +559,55 @@ async def ingest_stats_async(concurrency: int = 20, batch_size: int = 200) -> in
     finally:
         session.close()
 
-    # Filter out players that already have stats
-    session = Session()
-    try:
-        players_with_stats = set(
-            session.execute(
-                select(Season.player_id).distinct()
-            ).scalars().all()
-        )
-    finally:
-        session.close()
-
-    # Load persistent progress to skip already-processed players
-    completed_mlb_ids = _load_ingest_progress()
-    if completed_mlb_ids:
+    if target_year is not None:
+        # Daily-refresh path: every player is a candidate. Skip the
+        # players_with_stats filter (which would skip everyone after
+        # the first full ingest) and the resume-progress check (no
+        # need to resume across runs — single-year fetches are fast).
+        player_list = list(players)
+        total_players = len(player_list)
+        completed_mlb_ids: set[int] = set()
         logger.info(
-            "Resuming ingest: %d players already completed from previous run",
-            len(completed_mlb_ids),
+            "Ingesting season=%d stats for %d players (daily-refresh path)",
+            target_year, total_players,
         )
+    else:
+        # Filter out players that already have stats
+        session = Session()
+        try:
+            players_with_stats = set(
+                session.execute(
+                    select(Season.player_id).distinct()
+                ).scalars().all()
+            )
+        finally:
+            session.close()
 
-    player_list = [
-        p for p in players
-        if p.id not in players_with_stats and p.mlb_id not in completed_mlb_ids
-    ]
-    total_players = len(player_list)
-    skipped_db = len(players) - len([p for p in players if p.id not in players_with_stats])
-    skipped_progress = len([
-        p for p in players
-        if p.id not in players_with_stats and p.mlb_id in completed_mlb_ids
-    ])
-    logger.info(
-        "Ingesting stats for %d players (%d already have stats in DB, "
-        "%d completed from previous run, skipping both)",
-        total_players,
-        skipped_db,
-        skipped_progress,
-    )
+        # Load persistent progress to skip already-processed players
+        completed_mlb_ids = _load_ingest_progress()
+        if completed_mlb_ids:
+            logger.info(
+                "Resuming ingest: %d players already completed from previous run",
+                len(completed_mlb_ids),
+            )
+
+        player_list = [
+            p for p in players
+            if p.id not in players_with_stats and p.mlb_id not in completed_mlb_ids
+        ]
+        total_players = len(player_list)
+        skipped_db = len(players) - len([p for p in players if p.id not in players_with_stats])
+        skipped_progress = len([
+            p for p in players
+            if p.id not in players_with_stats and p.mlb_id in completed_mlb_ids
+        ])
+        logger.info(
+            "Ingesting stats for %d players (%d already have stats in DB, "
+            "%d completed from previous run, skipping both)",
+            total_players,
+            skipped_db,
+            skipped_progress,
+        )
 
     if total_players == 0:
         return 0
@@ -594,7 +625,7 @@ async def ingest_stats_async(concurrency: int = 20, batch_size: int = 200) -> in
 
             # Fire off all API requests for this batch concurrently
             tasks = [
-                _fetch_and_collect(client, p.mlb_id)
+                _fetch_and_collect(client, p.mlb_id, season=target_year)
                 for p in batch
             ]
             results = await asyncio.gather(*tasks, return_exceptions=True)

@@ -82,7 +82,51 @@ their combined-WAR outcomes don't contaminate either side's comps.
 """
 )
 
-st.markdown("#### 3. Tier thresholds, on a long-tail-aware basis")
+st.markdown("#### 3. Calibration — turning comp probabilities into rates")
+st.markdown(
+    """
+Raw comp-pool tier probabilities are *relative*: a prospect whose
+30-comp pool has 8 Elite outcomes scores higher than one with 2, but
+the absolute number 8/30 ≈ 27% is not directly the empirical MLBer
+rate for that profile. We learn the mapping from raw comp scores to
+empirical outcomes on a held-out cohort:
+
+- **Stage-stratified holdout** (CLAUDE.md Tier 6A #1). For every
+  historical player drafted in 2011-2014, we take *every* dev_stage
+  row they passed through — not just their final stage — and label
+  each by their eventual `is_mlber` / `is_star`. A prospect who
+  reached MLB contributes is_mlber=1 rows at Rookie, A, A+, AA, MLB;
+  a prospect who stalled at A-ball contributes is_mlber=0 rows at
+  Rookie and A. This avoids the survivor-bias trap where the
+  Rookie/A bucket would otherwise be populated only by players who
+  *stalled* there, with a near-0% MLBer rate by construction.
+- **One bucket per `level_rank`.** Per-rank Platt-scaling curves at
+  Rookie / A / A+ / AA / AAA / MLB, so an AA prospect with raw
+  P(MLBer)=0.40 is calibrated against historical AA prospects, not
+  lumped with A+ prospects whose empirical rates are different.
+- **Platt scaling, not isotonic.** Pure isotonic regression on the
+  ~600-row-per-bucket holdout produces 4-7 step plateaus that
+  collapse thousands of prospects onto identical `p_bust` values
+  (Tier 6A #3). Platt scaling — a 2-parameter logistic — produces a
+  smooth monotone curve and eliminates the cliffs.
+- **FanGraphs FV prior, blended after calibration.** For prospects
+  who carry a FanGraphs Future Value grade (~10% of current
+  prospects), we blend a hand-coded FV → outcome-rate prior into
+  the calibrated probability with a stage-decay weight (heavy at
+  Draft+0, fading to zero at Draft+5+). The numbers are from
+  published FG research because the project's historical pool
+  carries no FV grades; they will be replaced by a learned
+  per-bucket calibrator once historical FV grades are backfilled.
+
+Walk-forward AUC is **structurally invariant** under any calibration
+change — `validate_model` operates on raw comp output, not the
+calibrator. So the AUCs reported below are honest. What calibration
+changes is the *probabilities* surfaced in the app, not the model's
+discrimination.
+"""
+)
+
+st.markdown("#### 4. Tier thresholds, on a long-tail-aware basis")
 st.markdown(
     """
 - **MLBer**: 500 PA + 2 fWAR (or 200 IP + 2 fWAR for pitchers).
@@ -155,15 +199,15 @@ signings (Felnin Celesten, Sebastian Walcott, Josue De Paula, Lazaro
 Montes, Cristhian Vaquero, etc.) start their pro careers in DSL/FCL,
 where the population base rate of making MLB is in the single digits.
 The comp model k-NN at the same dev stage finds bust-heavy comps,
-and the calibrator shrinks toward the population mean. To partly
+and the calibrator anchors toward the rank-specific mean. To partly
 counteract this, the model **blends in a FanGraphs Future Value
 (FV) → outcome-rate prior** at calibration time, with a stage-decay
 weight that fades the prior to zero by Draft+5+. The prior numbers
 are hand-coded from public FanGraphs research because the project's
 own historical pool (≤2014 drafts) carries no FV grades. This is a
-useful patch but not a learned prior; rebuilding it as a per-bucket
-isotonic curve will be possible once the historical FV (and signing
-bonus) backfill ingestion lands.
+useful patch but not a learned prior; rebuilding it as a learned
+per-bucket calibrator on `(level_rank, fv_tier)` will be possible
+once the historical FV (and signing bonus) backfill ingestion lands.
 
 Two related transparency notes:
 - The FV prior is **only blended for prospects who carry an FV

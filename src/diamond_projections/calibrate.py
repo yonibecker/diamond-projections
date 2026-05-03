@@ -31,7 +31,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.isotonic import IsotonicRegression
+from sklearn.isotonic import IsotonicRegression  # noqa: F401  (legacy unpickle)
+from sklearn.linear_model import LogisticRegression
 
 from diamond_projections.config import MODEL_DIR
 from diamond_projections.features import build_hitter_features, build_pitcher_features
@@ -111,6 +112,57 @@ def _fv_prior_enabled() -> bool:
     return val not in {"0", "false", "no", "off"}
 
 
+class _PlattCalibrator:
+    """Logistic-regression calibration: ``p = sigmoid(a*x + b)``.
+
+    Smooth, monotone-by-construction alternative to
+    ``IsotonicRegression``. Avoids the step-function plateau cliffs
+    that pure isotonic produces on sparse holdouts — a 4-bucket fit
+    on ~575 rows per bucket yields 4–7 plateau steps and clips the
+    extremes hard, which manifests in app surfacing as thousands of
+    prospects collapsing onto identical ``p_bust`` values. See
+    CLAUDE.md Tier 6A #3.
+
+    Drop-in replacement: same ``.fit(X, y)`` / ``.predict(X)``
+    interface as ``sklearn.isotonic.IsotonicRegression``.
+
+    Edge cases:
+      * single-class holdout (e.g. a Star bucket with 0 stars) →
+        constant predictor at the empirical mean.
+      * negative-slope fit (would be non-monotone) → falls back to
+        the empirical mean. Defensive; raw P(MLBer) correlates
+        positively with the empirical rate in every realistic
+        bucket, so this only fires on degenerate data.
+    """
+
+    def __init__(self) -> None:
+        self._lr: LogisticRegression | None = None
+        self._mean: float = 0.0
+
+    def fit(self, X, y) -> "_PlattCalibrator":
+        x = np.asarray(X, dtype=float).reshape(-1, 1)
+        y_arr = np.asarray(y, dtype=int)
+        self._mean = float(np.mean(y_arr)) if len(y_arr) else 0.0
+
+        if len(np.unique(y_arr)) < 2:
+            self._lr = None
+            return self
+
+        lr = LogisticRegression(C=1e6, solver="lbfgs", max_iter=200)
+        lr.fit(x, y_arr)
+        if float(lr.coef_[0, 0]) < 0:
+            self._lr = None
+        else:
+            self._lr = lr
+        return self
+
+    def predict(self, X) -> np.ndarray:
+        x = np.asarray(X, dtype=float).reshape(-1, 1)
+        if self._lr is None:
+            return np.full(x.shape[0], self._mean, dtype=float)
+        return self._lr.predict_proba(x)[:, 1]
+
+
 class TierCalibrator:
     """Two-target calibrator for P(MLBer) and P(Star).
 
@@ -144,31 +196,46 @@ class TierCalibrator:
                  condition_feature: str = "highest_level_rank"):
         self.conditional = conditional
         self.condition_feature = condition_feature
-        self.mlber: IsotonicRegression | None = None
-        self.star: IsotonicRegression | None = None
+        self.mlber: _PlattCalibrator | None = None
+        self.star: _PlattCalibrator | None = None
         # Conditional: per-bucket curves
-        self.mlber_by_bucket: dict[int, IsotonicRegression] = {}
-        self.star_by_bucket: dict[int, IsotonicRegression] = {}
+        self.mlber_by_bucket: dict[int, _PlattCalibrator] = {}
+        self.star_by_bucket: dict[int, _PlattCalibrator] = {}
 
     def _bucket(self, level_rank: float | None) -> int:
-        """Bucket the condition feature. For highest_level_rank:
-        0-2: Rookie/A (low), 3-4: A+/AA (mid), 5: AAA, 6: MLB."""
+        """Bucket the condition feature.
+
+        With the stage-stratified holdout (Tier 6A #1) every level
+        carries hundreds of historical rows; we no longer need to
+        aggregate ranks defensively. One bucket per ``level_rank``
+        gives the calibrator level-specific priors instead of lumping
+        Rookie+A or A+ +AA into a single curve. Pre-Tier-6 the
+        buckets were aggregated (≤2, 3-4, 5, 6) because the holdout
+        was so thin that aggregation was the only way to clear the
+        min-sample-size floor.
+
+        Missing input bucketed to ``3`` — the median rank — so the
+        prospect still gets a per-bucket curve rather than the
+        blanket fallback.
+        """
         if level_rank is None or pd.isna(level_rank):
             return 3
-        r = int(level_rank)
-        if r <= 2:
-            return 2
-        if r <= 4:
-            return 4
-        if r == 5:
-            return 5
-        return 6
+        return int(level_rank)
 
     def fit(self, predictions: pd.DataFrame, actuals: pd.DataFrame) -> None:
-        merged = predictions.set_index("player_id").join(
-            actuals.set_index("player_id")[
-                ["is_mlber", "is_star", self.condition_feature]
-            ],
+        # Align on (player_id, dev_stage) — historical players contribute
+        # one row per developmental stage they reached, not just their
+        # final stage. Joining on player_id alone would produce a
+        # cross-product when both frames have multiple rows per player.
+        # See module docstring + Tier 6A #1 in CLAUDE.md for why
+        # stage-stratified holdout matters: a single-row-per-player fit
+        # populates the conditional buckets only with players who
+        # *stalled* at that level, so bucket=2 (Rookie/A) becomes a
+        # ~0% MLBer pool by construction.
+        merged = predictions.merge(
+            actuals[["player_id", "dev_stage", "is_mlber", "is_star",
+                     self.condition_feature]],
+            on=["player_id", "dev_stage"],
             how="inner",
         )
         if merged.empty:
@@ -176,29 +243,34 @@ class TierCalibrator:
 
         # Always fit a BLANKET fallback — used when a bucket is too
         # thin (<30 rows) or conditional is disabled.
-        self.mlber = IsotonicRegression(out_of_bounds="clip")
+        self.mlber = _PlattCalibrator()
         self.mlber.fit(
             merged["p_mlber"].values.astype(float),
             merged["is_mlber"].astype(float).values,
         )
-        self.star = IsotonicRegression(out_of_bounds="clip")
+        self.star = _PlattCalibrator()
         self.star.fit(
             merged["p_star"].values.astype(float),
             merged["is_star"].astype(float).values,
         )
 
         if self.conditional:
-            # Fit per-bucket curves
+            # Fit per-bucket curves. Min-size 15 (Tier 6A #2): with
+            # Platt scaling we need fewer rows than isotonic to fit a
+            # stable curve, since Platt has 2 parameters vs isotonic's
+            # n breakpoints. Pre-Tier-6 this was 30, defensive against
+            # the survivor-biased holdout that had n=4 in some
+            # buckets — that pool is no longer survivor-biased.
             merged["_bucket"] = merged[self.condition_feature].apply(self._bucket)
             for bucket, g in merged.groupby("_bucket"):
-                if len(g) < 30:
+                if len(g) < 15:
                     continue
-                im = IsotonicRegression(out_of_bounds="clip")
+                im = _PlattCalibrator()
                 im.fit(g["p_mlber"].values.astype(float),
                        g["is_mlber"].astype(float).values)
                 self.mlber_by_bucket[int(bucket)] = im
                 if g["is_star"].sum() >= 5:
-                    ist = IsotonicRegression(out_of_bounds="clip")
+                    ist = _PlattCalibrator()
                     ist.fit(g["p_star"].values.astype(float),
                             g["is_star"].astype(float).values)
                     self.star_by_bucket[int(bucket)] = ist
@@ -317,9 +389,21 @@ class TierCalibrator:
 def fit_calibrator(
     player_type: str,
     train_until: int = 2010,
-    holdout_years: int = 5,
+    holdout_years: int = 4,
     n_comps: int = 30,
 ) -> TierCalibrator:
+    """Fit per-bucket Platt calibrators on a held-out post-train cohort.
+
+    ``holdout_years`` defaults to 4 (drafts 2011-2014) — Tier 6A #5.
+    The previous 5-year window included 2015 drafts whose ``is_mlber``
+    /``is_star`` labels were still maturing: a player drafted in 2015
+    who only debuted in 2024-2025 may not have crossed the 500 PA
+    threshold yet, so they're labeled False today but could flip True
+    later. Trimming to ≤2014 trades ~20% holdout rows for cleaner
+    labels. ``outcomes.py`` already applies a parallel 10-year
+    maturity buffer to the Star *threshold*; this brings the
+    calibrator holdout under the same regime.
+    """
     features = (build_hitter_features(use_cache=True)
                 if player_type == "hitter"
                 else build_pitcher_features(use_cache=True))
@@ -337,8 +421,12 @@ def fit_calibrator(
         & features["has_outcome"]
     )
     held = features[mask].copy()
-    idx = held.groupby("player_id")["dev_stage_rank"].idxmax()
-    held = held.loc[idx]
+    # Stage-stratified holdout: every dev_stage row a player passed
+    # through, labeled by their eventual is_mlber / is_star (which are
+    # per-player, identical across the player's rows). Replaces an
+    # earlier idxmax(dev_stage_rank) selection that kept only the
+    # latest row, which made bucket=2 (Rookie/A) a survivor-biased pool
+    # of players who never advanced — see CLAUDE.md Tier 6A #1.
     preds = predict_prospects(model, held, n_comps=n_comps)
     cal = TierCalibrator()
     cal.fit(preds, held)
