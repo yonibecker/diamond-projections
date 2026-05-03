@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from diamond_projections.bonus_backfill import DraftPick, parse_page
+from diamond_projections.bonus_backfill import DraftPick, _normalize_name, parse_page
 
 FIXTURE = Path(__file__).parent / "fixtures" / "bref_2014_round1.html"
 
@@ -119,6 +119,41 @@ class TestParseBrefPage:
         # so the lowest seen pick is 2.
         assert min(pick_nums) == 2
         assert max(pick_nums) <= 41
+
+
+class TestNormalizeName:
+    """The matcher's pass-2 normalization handles the case where BR
+    drops a generational suffix that our DB carries (Albert Almora ↔
+    Albert Almora Jr.) — without those, ~3-5% of bonus picks fail to
+    match despite being the same person.
+    """
+
+    def test_strips_jr(self):
+        assert _normalize_name("Albert Almora Jr.") == "Albert Almora"
+        assert _normalize_name("Cal Ripken Jr") == "Cal Ripken"
+
+    def test_strips_sr(self):
+        assert _normalize_name("Ken Griffey Sr.") == "Ken Griffey"
+
+    def test_strips_roman_numerals(self):
+        assert _normalize_name("Cedric Mullins II") == "Cedric Mullins"
+        assert _normalize_name("Robert Smith III") == "Robert Smith"
+        assert _normalize_name("Henry Davis IV") == "Henry Davis"
+
+    def test_no_suffix_unchanged(self):
+        assert _normalize_name("Mike Trout") == "Mike Trout"
+        assert _normalize_name("Albert Almora") == "Albert Almora"
+
+    def test_preserves_middle_names(self):
+        assert _normalize_name("Robert Lee Smith") == "Robert Lee Smith"
+
+    def test_does_not_strip_mid_name_match(self):
+        """'III' should only strip when it's a trailing suffix, not
+        when it appears mid-name (e.g., "III" as part of a longer
+        word should be left alone). This is a degenerate test — no
+        real player has 'III' mid-name — but it locks in the
+        trailing-only intent."""
+        assert _normalize_name("Iiimothy Smith") == "Iiimothy Smith"
 
 
 class TestParseEdgeCases:

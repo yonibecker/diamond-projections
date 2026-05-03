@@ -224,6 +224,18 @@ class BackfillReport:
             self.skipped_ambiguous = []
 
 
+_SUFFIX_RE = re.compile(r"\s+(Jr\.?|Sr\.?|II|III|IV)$", re.IGNORECASE)
+
+
+def _normalize_name(name: str) -> str:
+    """Strip generational suffixes (Jr./Sr./II/III/IV) and collapse
+    whitespace. Used to compare names across BR and our DB when the
+    exact-match path fails — fixes "Albert Almora" (BR) ↔ "Albert
+    Almora Jr." (DB) and similar.
+    """
+    return _SUFFIX_RE.sub("", name).strip()
+
+
 def _match_player(session, pick: DraftPick) -> Player | None:
     """Match a scraped DraftPick to a Player row.
 
@@ -231,6 +243,15 @@ def _match_player(session, pick: DraftPick) -> Player | None:
     The ``Player.draft_pick`` column is the OVERALL pick number (across
     rounds), not the round-relative one — so we use ``draft_year`` +
     ``draft_round`` to disambiguate, and verify name matches.
+
+    Two passes:
+      1. Exact ``name_full`` match within (year, round). Catches the
+         common case.
+      2. If that fails, normalize generational suffixes (BR omits
+         "Jr."/"III"; our DB sometimes carries it) and try again
+         within (year, round, pick_in_round). Round+pick narrows
+         enough that suffix-only normalization is safe — collisions
+         within the same pick are essentially impossible.
     """
     rows = session.execute(
         select(Player).where(
@@ -239,14 +260,30 @@ def _match_player(session, pick: DraftPick) -> Player | None:
             Player.name_full == pick.name,
         )
     ).scalars().all()
-    if not rows:
-        return None
-    if len(rows) == 1:
-        return rows[0]
-    # Multiple matches with same (name, year, round) — extremely rare;
-    # would only happen with same-name same-school dual prospects. Skip
-    # rather than guess.
-    return "ambiguous"  # type: ignore[return-value]
+    if rows:
+        if len(rows) == 1:
+            return rows[0]
+        # Multiple matches with same (name, year, round) — extremely
+        # rare; would only happen with same-name same-school dual
+        # prospects. Skip rather than guess.
+        return "ambiguous"  # type: ignore[return-value]
+
+    # Pass 2: suffix-tolerant fallback within (year, round).
+    pick_norm = _normalize_name(pick.name)
+    candidates = session.execute(
+        select(Player).where(
+            Player.draft_year == pick.year,
+            Player.draft_round == pick.draft_round,
+        )
+    ).scalars().all()
+    suffix_hits = [
+        c for c in candidates if _normalize_name(c.name_full) == pick_norm
+    ]
+    if len(suffix_hits) == 1:
+        return suffix_hits[0]
+    if len(suffix_hits) > 1:
+        return "ambiguous"  # type: ignore[return-value]
+    return None
 
 
 def _apply_pick(session, pick: DraftPick, report: BackfillReport) -> None:

@@ -69,6 +69,8 @@ def _make_pool(rows: list[dict]) -> pd.DataFrame:
         "height_inches": 72, "weight_lbs": 200, "is_international": 0.0,
         "fg_fv": np.nan, "hit_future": np.nan, "raw_future": np.nan,
         "game_future": np.nan, "spd_future": np.nan, "fld_future": np.nan,
+        # Tier 6D #22 — signing_bonus_log added to comp distance.
+        "signing_bonus_log": np.nan,
         "tier": "Platoon-Bench",
     }
     out = []

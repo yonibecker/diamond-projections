@@ -171,6 +171,8 @@ def _make_hitter_row(pid, stage="Draft+2", **overrides):
         "fg_fv": np.nan, "hit_future": np.nan,
         "raw_future": np.nan, "game_future": np.nan,
         "spd_future": np.nan, "fld_future": np.nan,
+        # Tier 6D #22 — signing_bonus_log added to comp distance.
+        "signing_bonus_log": np.nan,
     }
     row.update(overrides)
     return row

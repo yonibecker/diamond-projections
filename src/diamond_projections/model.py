@@ -225,6 +225,14 @@ HITTER_COMP_FEATURES = [
     # Scouting grades — nullable, imputed by median per dev stage
     "fg_fv", "hit_future", "raw_future", "game_future",
     "spd_future", "fld_future",
+    # Signing-bonus signal — log1p($) from the Player.signing_bonus
+    # column populated by ``bonus_backfill``. Heavy stage-decay
+    # weighting (see STAGE_WEIGHT_MULTIPLIERS) so it dominates at
+    # Draft+0 / Draft+1 (when there's no pro signal yet) and fades
+    # out by Draft+5+ (where mature pro stats own the projection).
+    # Coverage on historical pool is ~32% so missing values
+    # median-impute per stage at fit time.
+    "signing_bonus_log",
     # NOTE: Statcast columns are in the feature DataFrame (available
     # to card display and the GBM ensemble) but DELIBERATELY NOT in
     # the comp-distance set — pre-2016 pool has no Statcast data and
@@ -260,6 +268,8 @@ PITCHER_COMP_FEATURES = [
     # fb_grade / cmd_grade are in the schema but not yet populated by our
     # ingestion, so they're omitted until data is available.
     "fg_fv",
+    # Signing-bonus signal (see HITTER_COMP_FEATURES note).
+    "signing_bonus_log",
     # Statcast pitcher columns available in the DataFrame (card + GBM)
     # but excluded from distance for the same reason as hitter Statcast.
 ]
@@ -307,6 +317,9 @@ HITTER_FEATURE_WEIGHTS = {
     "game_future": 0.3,
     "spd_future": 0.2,
     "fld_future": 0.2,
+    # Signing-bonus base weight (Tier 6D #22). Modest baseline; heavy
+    # stage-decay multiplier at Draft+0/+1 in STAGE_WEIGHT_MULTIPLIERS.
+    "signing_bonus_log": 1.0,
     # Statcast weights removed — columns no longer in HITTER_COMP_FEATURES.
     # Available on feature rows for card display and the GBM ensemble.
 }
@@ -336,6 +349,8 @@ PITCHER_FEATURE_WEIGHTS = {
     "is_international": 0.2,
     # Scouting grade — lightweight (see hitter weights comment).
     "fg_fv": 1.0,
+    # Signing-bonus base weight (Tier 6D #22). Same logic as hitter.
+    "signing_bonus_log": 1.0,
     # Statcast pitcher weights removed (see hitter comment).
 }
 
@@ -366,30 +381,37 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "highest_level_rank": 0.8,
         "fg_fv": 1.8,           "hit_future": 1.6,
         "raw_future": 1.5,      "game_future": 1.5,
-        # Draft-position signals: unavailable as features currently
-        # but we could add them here in the future.
+        # Bonus signal is at peak informativeness pre-debut: it
+        # encodes the team's collective scouting view at draft time.
+        "signing_bonus_log": 1.8,
     },
     "Draft+1": {
         "milbe_woba": 0.85,     "milbe_fip": 0.85,
         "fg_fv": 1.4,           "hit_future": 1.2,
+        "signing_bonus_log": 1.4,
     },
     "Draft+2": {
         # Mostly neutral — pro stats and scouting both informative
+        "signing_bonus_log": 1.0,
     },
     "Draft+3": {
         "milbe_woba": 1.15,     "milbe_fip": 1.15,
         "highest_level_rank": 1.15,
         "fg_fv": 0.8,
+        "signing_bonus_log": 0.7,
     },
     "Draft+4": {
         "milbe_woba": 1.25,     "milbe_fip": 1.25,
         "highest_level_rank": 1.25,
         "fg_fv": 0.6,           "hit_future": 0.6,
+        "signing_bonus_log": 0.5,
     },
     "Draft+5+": {
         "milbe_woba": 1.30,     "milbe_fip": 1.30,
         "highest_level_rank": 1.30,
         "fg_fv": 0.5,           "hit_future": 0.5,
+        # By Draft+5+ the bonus is stale — pro stats own the projection.
+        "signing_bonus_log": 0.3,
     },
 }
 
