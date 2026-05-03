@@ -25,6 +25,19 @@
     <key>WorkingDirectory</key>
     <string>/Users/yonibecker/Documents/GitHub/diamond-projections</string>
 
+    <!-- launchd-spawned bash inherits no PATH and resolves `python3` to
+         the system Xcode interpreter, which has none of our deps.
+         Point DIAMOND_PYTHON at the venv interpreter so refresh.sh's
+         `${DIAMOND_PYTHON:-python3}` picks it up. Also pin a minimal
+         PATH so subprocess calls (curl, gzip, etc.) resolve. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>DIAMOND_PYTHON</key>
+        <string>/Users/yonibecker/Documents/GitHub/diamond-projections/.venv/bin/python</string>
+        <key>PATH</key>
+        <string>/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+
     <!-- Run daily at 07:30 local time (after prior day's MLB games have been
          stat-corrected by the MLB API). -->
     <key>StartCalendarInterval</key>
