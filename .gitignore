@@ -39,6 +39,7 @@ data/*.csv
 data/*.json
 data/raw/
 data/processed/
+data/logs/
 
 # Jupyter
 .ipynb_checkpoints/

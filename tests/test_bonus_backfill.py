@@ -69,6 +69,43 @@ class TestParseBrefPage:
             assert "(" not in p.name
             assert ")" not in p.name
 
+    def test_strips_handedness_and_hof_prefix(self):
+        """BR prefixes names with *  (LHP / LHB), # (switch hitter),
+        and + (HOFer). The prefix-strip is what makes Mike Trout
+        (LHB; 2009 r1 #25) and Aaron Judge (RHB but somehow
+        prefixed; 2013 r1 #32) match Player.name_full instead of
+        being silently dropped from the backfill."""
+        # Synthetic row directly testing the prefix strip — fixture
+        # is 2014 round 1 which doesn't include a starred name.
+        synthetic = """<table>
+        <tr>
+          <td data-stat="draft_round">1</td>
+          <td data-stat="round_pick">25</td>
+          <td data-stat="player">*Mike Trout</td>
+          <td data-stat="bonus">$1,215,000</td>
+        </tr>
+        <tr>
+          <td data-stat="draft_round">1</td>
+          <td data-stat="round_pick">10</td>
+          <td data-stat="player">#Switchy McSwitch</td>
+          <td data-stat="bonus">$500,000</td>
+        </tr>
+        <tr>
+          <td data-stat="draft_round">2</td>
+          <td data-stat="round_pick">3</td>
+          <td data-stat="player">+Cooperstown Bound</td>
+          <td data-stat="bonus">$2,000,000</td>
+        </tr>
+        </table>"""
+        picks = parse_page(synthetic, year=2009)
+        names = {p.name for p in picks}
+        assert "Mike Trout" in names
+        assert "Switchy McSwitch" in names
+        assert "Cooperstown Bound" in names
+        # And no marker character leaked through
+        for p in picks:
+            assert not p.name.startswith(("*", "#", "+"))
+
     def test_picks_are_ordered_within_round(self):
         """Round-pick numbers within the same round should be unique
         and form a contiguous-ish sequence (gaps OK from skipped

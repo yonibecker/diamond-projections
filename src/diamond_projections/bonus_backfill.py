@@ -185,9 +185,15 @@ def parse_page(html: str, year: int) -> list[DraftPick]:
             continue
 
         # BR appends "(minors)" / "(2x)" / "(majors)" parenthetical
-        # tags after the player name. Strip parentheticals to get the
-        # canonical name.
+        # tags after the player name AND prefixes names with markers:
+        #   *  = LHP / LHB
+        #   #  = switch hitter
+        #   +  = HOFer
+        # Both Mike Trout (2009 r1 #25) and Aaron Judge (2013 r1 #32)
+        # were silently dropped before this strip — the prefix
+        # broke the (name_full, draft_year, draft_round) match key.
         name = re.sub(r"\s*\([^)]*\)\s*$", "", name_raw).strip()
+        name = name.lstrip("*#+").strip()
         if not name:
             continue
 
