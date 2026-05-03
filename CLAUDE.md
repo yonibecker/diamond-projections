@@ -183,11 +183,15 @@ calibrator only — raw comp AUCs structurally unchanged.
 
 **Active known limitations** (also on Methodology page):
 
-1. **NPB / KBO / CPBL / LMB players have no foreign-pro stats.** The
-   `international_*` schema is empty. NPB veterans (Sasaki, Yamamoto,
-   Murakami, Okamoto, Senga) appear with only their MLB-affiliate
-   stints. Until ingestion lands (scheduled — fires tonight), the comp
-   list is more informative than the headline for these prospects.
+1. **Foreign-pro stats are populated but not yet wired into the comp
+   model.** As of 2026-05-03 the `international_*` schema holds 1,797
+   seasons across JPCL/JPPL/KBO/CPBL — Sasaki, Yamamoto, Senga,
+   Murakami, Okamoto, Ohtani, Choo, Darvish all have their pre-MLB
+   careers ingested. The comp model + MiLBe still sees only their
+   MLB-affiliate stints though, because foreign-pro hasn't been
+   wired into `milbe.py` yet (Tier 6D #20). Until that lands, NPB
+   veterans' headline still under-represents their true profile;
+   the comp list is more informative than the headline.
 2. **High-end international amateurs** start in bust-dominated
    populations (DSL/FCL). Partly mitigated by a hand-coded FV →
    outcome-rate prior (Tier 5 #2). The deeper calibrator bug that
@@ -256,13 +260,9 @@ defined as the most recent snapshot strictly before the latest one.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | NPB / KBO / foreign-pro head | scheduled — ingestion routine fires 2026-05-03 (was 05-15) |
-| 2 | High-end international amateur prior — hand-coded FV → outcome-rate prior, blended in `TierCalibrator.transform_tier_probs` after calibration with stage-decay weight (0.45 at Draft+0 → 0.0 at Draft+5+); env switch `DIAMOND_FV_PRIOR=0` | ✅ shipped 2026-05-01 |
+| 1 | NPB / KBO / CPBL foreign-pro ingest — `international_ingest.py` scrapes BR register pages → 1,797 seasons across JPCL (506) + JPPL (496) + KBO (426) + CPBL (369). Marquee names populated: Sasaki 4, Yamamoto 7, Senga 11, Murakami 8, Okamoto 11, Ohtani 5, Choo 4, Darvish 7, H. Matsui 10. Schema-only — model wiring (Tier 6D #20) is the next step. | ✅ shipped local 2026-05-03 |
+| 2 | High-end international amateur prior — hand-coded FV → outcome-rate prior, blended in `TierCalibrator.transform_tier_probs` after calibration with stage-decay weight (0.45 at Draft+0 → 0.0 at Draft+5+); env switch `DIAMOND_FV_PRIOR=0`. Bonus backfill via `bonus_backfill.py` populated 2,920 / 9,159 picks (32%) for 2005-2014 drafts — unblocks rebuilding the FV prior as a learned per-bucket calibrator (Tier 6D #21). | ✅ shipped 2026-05-01; bonus backfill 2026-05-03 |
 | 3 | Rookie-eligible vs strict-prospect filter — `ROOKIE_PA_LIMIT=130` / `ROOKIE_IP_LIMIT=50`, `STRICT_PROSPECT_PA_LIMIT=50` / `STRICT_PROSPECT_IP_LIMIT=20`; sidebar 4-mode radio | ✅ shipped 2026-05-01 |
-
-Tier 5 #2 limitation: pure heuristic, not learned; coverage limited to
-~10% of prospects (those with FG grades). Bonus backfill agent
-(scheduled, fires 2026-05-03) unblocks rebuilding as a learned prior.
 
 ### Tier 6 — Calibrator overhaul + ingestion repair
 
