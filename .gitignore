@@ -23,6 +23,9 @@ env/
 .env
 .env.local
 
+# Streamlit secrets (never commit; the .example template is fine)
+.streamlit/secrets.toml
+
 # Database
 *.db
 *.sqlite3

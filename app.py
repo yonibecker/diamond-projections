@@ -21,6 +21,31 @@ st.set_page_config(
 )
 
 
+# Bootstrap the SQLite DB from the most recent GitHub release if it's
+# missing locally — Streamlit Cloud sees a checkout without
+# ``data/diamond.db`` (gitignored, 60MB+, churns on each refresh).
+# Local dev hits the fast path: file already there, no download.
+import sys
+
+# ``src/`` is on the path when run via ``streamlit run app.py`` from
+# the repo root because of the ``Streamlit secrets`` mechanism in
+# ``pages/`` doing relative imports. Make it explicit so first-run on
+# Streamlit Cloud doesn't ImportError before the bootstrap runs.
+sys.path.insert(0, str(Path(__file__).parent / "src"))
+try:
+    from diamond_projections.db_bootstrap import ensure_db
+    with st.spinner("Bootstrapping database…"):
+        ensure_db()
+except Exception as exc:  # noqa: BLE001
+    st.error(
+        f"Could not bootstrap the database: {exc}\n\n"
+        "If you're running locally, make sure `data/diamond.db` exists "
+        "or that `GITHUB_TOKEN` is set so the bootstrap can pull the "
+        "latest snapshot."
+    )
+    st.stop()
+
+
 def _refresh_stamp_age_days() -> float | None:
     """Days since ``data/refresh_stamp.txt`` was last written, or None
     if the file is missing.
