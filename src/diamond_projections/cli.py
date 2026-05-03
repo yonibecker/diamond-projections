@@ -1720,6 +1720,39 @@ def backfill_bonuses_cmd(years: str, max_round: int, rate_limit_s: float):
             click.echo(f"    {y} r{rd} p{pk}: {name}")
 
 
+@cli.command("ingest-international")
+@click.option("--leagues", type=str, default="JPPL,JPCL,KBO,CPBL,LMB",
+              help="Comma-separated BR league codes. JPPL+JPCL=NPB.")
+@click.option("--rate-limit-s", type=float, default=5.0,
+              help="Seconds between BR requests (search + fetch).")
+@click.option("--limit", type=int, default=None,
+              help="Cap candidate count (testing / partial runs).")
+def ingest_international_cmd(leagues: str, rate_limit_s: float,
+                             limit: int | None):
+    """Scrape NPB / KBO / CPBL / LMB stats from Baseball Reference register
+    pages and populate the international_* schema. Idempotent."""
+    from diamond_projections.international_ingest import ingest
+
+    leagues_list = [l.strip().upper() for l in leagues.split(",") if l.strip()]
+    click.echo(f"Ingesting leagues: {leagues_list}")
+    if limit:
+        click.echo(f"  capped at {limit} candidates (test mode)")
+
+    report = ingest(leagues=leagues_list, rate_limit_s=rate_limit_s,
+                    limit=limit)
+
+    click.echo()
+    click.echo(f"Candidates: {report.candidates}")
+    click.echo(f"  Resolved BR register IDs: {report.resolved}")
+    click.echo(f"  Pages fetched: {report.fetched_pages}")
+    click.echo(f"  Inserted seasons: {report.inserted_seasons}")
+    click.echo(f"  Inserted stats rows: {report.inserted_stats}")
+    click.echo(f"  Skipped (no register ID): "
+               f"{len(report.skipped_no_register_id)}")
+    click.echo(f"  Skipped (no foreign-pro rows): "
+               f"{len(report.skipped_no_foreign_rows)}")
+
+
 @cli.command("fit-predraft")
 @click.option("--min-draft-year", type=int, default=2005)
 @click.option("--max-draft-year", type=int, default=2016)
