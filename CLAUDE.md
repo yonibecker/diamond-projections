@@ -183,15 +183,21 @@ calibrator only — raw comp AUCs structurally unchanged.
 
 **Active known limitations** (also on Methodology page):
 
-1. **Foreign-pro stats are populated but not yet wired into the comp
-   model.** As of 2026-05-03 the `international_*` schema holds 1,797
-   seasons across JPCL/JPPL/KBO/CPBL — Sasaki, Yamamoto, Senga,
-   Murakami, Okamoto, Ohtani, Choo, Darvish all have their pre-MLB
-   careers ingested. The comp model + MiLBe still sees only their
-   MLB-affiliate stints though, because foreign-pro hasn't been
-   wired into `milbe.py` yet (Tier 6D #20). Until that lands, NPB
-   veterans' headline still under-represents their true profile;
-   the comp list is more informative than the headline.
+1. **Foreign-pro stats flow through MiLBe + features but the comp
+   pool is still domestic-only.** As of 2026-05-03 the
+   `international_*` schema holds 1,797 seasons across JPCL/JPPL/KBO/
+   CPBL. MiLBe loads them into the WLS factor fit
+   (`include_foreign_pro=True`), and `features.build_*_features`
+   aggregates them per (player, dev_stage) so NPB veterans' MiLBe
+   stat trail reflects their pre-MLB career (Sasaki Draft+0 NPB FIP
+   3.52, Draft+2 1.05; Yamamoto Draft+4 NPB FIP 2.67, etc.).
+   What's still off: the historical comp pool is 2005-2015 American
+   draft picks. NPB veterans' Draft+0 rows have ``age_vs_level``
+   −9 (NPB at 19 vs typical AAA-age 28) — far outside the comp
+   distribution, so k-NN distance produces poor matches and the
+   calibrator collapses Sasaki to ~0% MLBer. Fix is a separate
+   foreign-pro comp pool or an age-handicap on the foreign-pro
+   feature rows; deferred.
 2. **High-end international amateurs** start in bust-dominated
    populations (DSL/FCL). Partly mitigated by a hand-coded FV →
    outcome-rate prior (Tier 5 #2). The deeper calibrator bug that
@@ -288,7 +294,8 @@ Status (2026-05-02): ship-today scope landed.
 | 6B | #11 2025→2026 factor blending (Kalman shrinkage) | deferred (low impact until ~July) |
 | 6C — Cards | #14 headline tightening (drop "Possible X" when Bust ≥ 0.65; append " · risky" to Probable X), #15 three new badges (No FV grade, Foreign-pro veteran, MLB-only sample), #16 comp tier-balance one-liner, #18 reverse tier order on Bust headlines | ✅ |
 | 6C | #17 calibration-plateau warning | obsoleted by #1 + #3 |
-| 6D — Top-100 alignment | #19 FG FV backfill, #20 wire foreign-pro into `milbe.py`, #21 replace FV prior with learned per-bucket calibrator, #22 add `signing_bonus_log` to comp distance | data-blocked, awaits Wave 2 PRs |
+| 6D — Top-100 alignment | #20 wire foreign-pro into `milbe.py` + features (data flows; comp-pool mismatch deferred), #22 add `signing_bonus_log` to comp distance | ✅ shipped 2026-05-03 |
+| 6D | #19 FG FV backfill, #21 replace FV prior with learned per-bucket calibrator | pending |
 
 Walk-forward AUC implications: Tier 6A changes hit the calibrator
 only — published 0.871 / 0.887 / 0.938 / 0.919 AUCs are structurally

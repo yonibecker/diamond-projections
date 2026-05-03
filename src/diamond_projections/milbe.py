@@ -41,7 +41,15 @@ from diamond_projections.metrics import (
     calc_k_minus_bb_pct,
     calc_woba,
 )
-from diamond_projections.models import BattingStats, PitchingStats, Player, Season
+from diamond_projections.models import (
+    BattingStats,
+    InternationalBattingStats,
+    InternationalPitchingStats,
+    InternationalSeason,
+    PitchingStats,
+    Player,
+    Season,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -735,6 +743,27 @@ def run_milbe_engine() -> dict:
 # Leagues pinned as MLB (factor = 1.0 every year)
 MLB_LEAGUES = {"American League", "National League"}
 
+# Foreign-pro league codes (matches BR's lg_ID values used by
+# ``international_ingest``). When ``include_foreign_pro=True``, the
+# WLS loaders union international_* rows into the season feed so the
+# factor solver can compute equivalency factors for these leagues
+# from observed foreign-pro→MLB transitions (Darvish JPPL→MLB, Ryu
+# KBO→MLB, etc.). Tier 6D #20.
+FOREIGN_PRO_LEAGUES = {"JPCL", "JPPL", "KBO", "CPBL", "LMB"}
+
+# Approximate MiLB-equivalent level for each foreign-pro league —
+# used to populate the ``level`` column when international rows are
+# unioned into the season feed. The factor solver itself doesn't use
+# the level (it solves per (league, year) cell), but downstream
+# chain logic and feature aggregation key on level.
+FOREIGN_PRO_LEVEL_EQUIV = {
+    "JPCL": "AAA",  # NPB Central League
+    "JPPL": "AAA",  # NPB Pacific League
+    "KBO":  "AAA",  # CLAUDE.md says AA-to-AAA; AAA is closer
+    "CPBL": "AA",
+    "LMB":  "AA",
+}
+
 # Year-gap weighting for transition pairs (same-year is most reliable)
 YEAR_GAP_WEIGHT = {0: 1.0, 1: 0.4}
 
@@ -744,15 +773,64 @@ MIN_TRANSITIONS_CELL = 15
 MIN_PLAYERS_CELL = 10
 
 
+def _load_international_batting_as_seasons(
+    session, as_of_year: int | None = None,
+) -> pd.DataFrame:
+    """Load international_batting_stats joined to international_seasons,
+    shaped to match the column layout of ``load_batting_seasons_by_league``.
+
+    The WLS factor solver doesn't care which physical table a row came
+    from — it only needs (player_id, year, league, level, age, pa, …).
+    We synthesize ``level`` from ``FOREIGN_PRO_LEVEL_EQUIV`` and use the
+    foreign-pro league code in the ``league`` slot so the solver treats
+    JPCL / JPPL / KBO / CPBL / LMB as first-class leagues. Tier 6D #20.
+    """
+    stmt = (
+        select(
+            InternationalSeason.id, InternationalSeason.player_id,
+            InternationalSeason.year, InternationalSeason.league_code,
+            InternationalSeason.age,
+            InternationalBattingStats.pa, InternationalBattingStats.ab,
+            InternationalBattingStats.hits, InternationalBattingStats.doubles,
+            InternationalBattingStats.triples, InternationalBattingStats.home_runs,
+            InternationalBattingStats.walks, InternationalBattingStats.strikeouts,
+            InternationalBattingStats.hbp,
+        )
+        .join(InternationalSeason.batting)
+        .where(InternationalBattingStats.pa >= MIN_PA_BATTING)
+    )
+    if as_of_year is not None:
+        stmt = stmt.where(InternationalSeason.year <= as_of_year)
+    rows = session.execute(stmt).all()
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows, columns=[
+        "season_id", "player_id", "year", "league", "age",
+        "pa", "ab", "hits", "doubles", "triples", "home_runs",
+        "walks", "strikeouts", "hbp",
+    ])
+    df["level"] = df["league"].map(FOREIGN_PRO_LEVEL_EQUIV)
+    return df[[
+        "season_id", "player_id", "year", "league", "level", "age",
+        "pa", "ab", "hits", "doubles", "triples", "home_runs",
+        "walks", "strikeouts", "hbp",
+    ]]
+
+
 def load_batting_seasons_by_league(
     session=None,
     as_of_year: int | None = None,
+    include_foreign_pro: bool = True,
 ) -> pd.DataFrame:
     """Load batting seasons keyed on (player, year, league) for the WLS fit.
 
     If ``as_of_year`` is given, seasons strictly after that year are
     excluded — used by walk-forward validation to freeze factors with no
     look-ahead into the holdout period.
+
+    If ``include_foreign_pro`` is True (default), international_* rows
+    (NPB / KBO / CPBL / LMB) are unioned in so the solver computes
+    factors for those leagues from observed foreign-pro→MLB transitions.
     """
     own = session is None
     if own:
@@ -774,17 +852,23 @@ def load_batting_seasons_by_league(
         if as_of_year is not None:
             stmt = stmt.where(Season.year <= as_of_year)
         rows = session.execute(stmt).all()
+        intl_df = (
+            _load_international_batting_as_seasons(session, as_of_year)
+            if include_foreign_pro else pd.DataFrame()
+        )
     finally:
         if own:
             session.close()
 
-    if not rows:
+    if not rows and intl_df.empty:
         return pd.DataFrame()
     df = pd.DataFrame(rows, columns=[
         "season_id", "player_id", "year", "league", "level", "age",
         "pa", "ab", "hits", "doubles", "triples", "home_runs",
         "walks", "strikeouts", "hbp",
     ])
+    if not intl_df.empty:
+        df = pd.concat([df, intl_df], ignore_index=True)
     df["woba"] = df.apply(
         lambda r: calc_woba(BattingLine(
             pa=int(r.pa), ab=int(r.ab), hits=int(r.hits),
@@ -799,13 +883,52 @@ def load_batting_seasons_by_league(
     return df
 
 
+def _load_international_pitching_as_seasons(
+    session, as_of_year: int | None = None,
+) -> pd.DataFrame:
+    """Pitching analog of ``_load_international_batting_as_seasons``."""
+    stmt = (
+        select(
+            InternationalSeason.id, InternationalSeason.player_id,
+            InternationalSeason.year, InternationalSeason.league_code,
+            InternationalSeason.age,
+            InternationalPitchingStats.ip,
+            InternationalPitchingStats.hits_allowed,
+            InternationalPitchingStats.earned_runs,
+            InternationalPitchingStats.walks,
+            InternationalPitchingStats.strikeouts,
+            InternationalPitchingStats.home_runs_allowed,
+        )
+        .join(InternationalSeason.pitching)
+        .where(InternationalPitchingStats.ip >= MIN_IP_PITCHING)
+    )
+    if as_of_year is not None:
+        stmt = stmt.where(InternationalSeason.year <= as_of_year)
+    rows = session.execute(stmt).all()
+    if not rows:
+        return pd.DataFrame()
+    df = pd.DataFrame(rows, columns=[
+        "season_id", "player_id", "year", "league", "age",
+        "ip", "hits_allowed", "earned_runs", "walks",
+        "strikeouts", "home_runs_allowed",
+    ])
+    df["level"] = df["league"].map(FOREIGN_PRO_LEVEL_EQUIV)
+    return df[[
+        "season_id", "player_id", "year", "league", "level", "age",
+        "ip", "hits_allowed", "earned_runs", "walks",
+        "strikeouts", "home_runs_allowed",
+    ]]
+
+
 def load_pitching_seasons_by_league(
     session=None,
     as_of_year: int | None = None,
+    include_foreign_pro: bool = True,
 ) -> pd.DataFrame:
     """Load pitching seasons keyed on (player, year, league) for the WLS fit.
 
     ``as_of_year`` works the same way as in ``load_batting_seasons_by_league``.
+    ``include_foreign_pro`` unions in international_* (Tier 6D #20).
     """
     own = session is None
     if own:
@@ -826,17 +949,23 @@ def load_pitching_seasons_by_league(
         if as_of_year is not None:
             stmt = stmt.where(Season.year <= as_of_year)
         rows = session.execute(stmt).all()
+        intl_df = (
+            _load_international_pitching_as_seasons(session, as_of_year)
+            if include_foreign_pro else pd.DataFrame()
+        )
     finally:
         if own:
             session.close()
 
-    if not rows:
+    if not rows and intl_df.empty:
         return pd.DataFrame()
     df = pd.DataFrame(rows, columns=[
         "season_id", "player_id", "year", "league", "level", "age",
         "ip", "hits_allowed", "earned_runs", "walks",
         "strikeouts", "home_runs_allowed",
     ])
+    if not intl_df.empty:
+        df = pd.concat([df, intl_df], ignore_index=True)
     df["fip"] = df.apply(
         lambda r: calc_fip(PitchingLine(
             ip=float(r.ip), hits_allowed=int(r.hits_allowed),
