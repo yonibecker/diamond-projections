@@ -336,10 +336,15 @@ player projection, and card-payload builder. GBM blend → tier-
 distribution reconciliation → Platt calibration + FV prior. Cards and
 table cannot drift in calibrated probabilities.
 
-**Pending** (Phase 6 milestone 8): public Streamlit Community Cloud
-deploy + GitHub Action snapshot of `data/diamond.db` on each
-`--offseason` refresh. ~1 week of work; only do it if you actually
-want the audience.
+**Phase 6 milestone 8 — shipped 2026-05-02.** Public app at
+<https://diamond-projections.streamlit.app>. Deploy infrastructure:
+`scripts/snapshot_db.py` gzips `data/diamond.db` (60MB → 24MB) into a
+`db-YYYY-MM-DD` GitHub release on each `--offseason` refresh;
+`src/diamond_projections/db_bootstrap.py` runs at app startup and
+downloads the latest snapshot if the local DB is missing (auth via
+`GITHUB_TOKEN` from Streamlit Cloud secrets). See `DEPLOY.md` for the
+full walkthrough. App access defaults to Streamlit Cloud's auth gate;
+flip to fully-public via the app's settings if needed.
 
 ---
 
@@ -399,11 +404,13 @@ Once Wave 2 lands, several pieces become learnable:
 4. **Re-run walk-forward, update CLAUDE.md** with data-driven AUCs.
    Expect material movement on hitter side.
 
-### Wave 4 — distribution (only if you want public)
+### Wave 4 — distribution (✅ shipped 2026-05-02)
 
-Phase 6 milestone 8: Streamlit Community Cloud + GitHub Action that
-snapshots `data/diamond.db` to a release artifact on each `--offseason`
-refresh. ~1 week including domain, auth shape (or no-auth), DB freezing.
+Public deploy at <https://diamond-projections.streamlit.app>. DB is
+snapshotted into a GitHub release per refresh; the app pulls the
+latest snapshot at startup. See Phase 6 above + `DEPLOY.md` for the
+runbook on each subsequent `--offseason` refresh (one-line:
+`python scripts/snapshot_db.py`).
 
 ### Wave 5 — bigger bets (long-term)
 
