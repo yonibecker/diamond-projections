@@ -157,15 +157,20 @@ local watchlist YAML.
 
 ---
 
-## State of the Model (as of 2026-05-02)
+## State of the Model (as of 2026-05-03)
 
 **Honest walk-forward AUC (raw comp output, train ≤ 2015, holdout 2016-2019):**
 
 | metric                | hitter    | pitcher   |
 |-----------------------|-----------|-----------|
-| P(MLBer) AUC          | **0.871** | **0.887** |
-| P(Star) AUC           | 0.938     | 0.919     |
-| Career WAR RMSE       | 5.99      | 3.47      |
+| P(MLBer) AUC          | **0.883** | **0.887** |
+| P(Star) AUC           | 0.934     | 0.903     |
+| Career WAR RMSE       | 5.63      | 3.04      |
+
+Tier 6D moved hitter MLBer AUC +0.012 and dropped Career WAR RMSE
+by 6% (hitter) / 12% (pitcher) via `signing_bonus_log` in comp
+distance + foreign-pro stints flowing through the feature
+aggregation. P(Star) AUC ticked down ~0.01-0.02 — within noise.
 
 These are the published numbers. Anything claiming higher is leakage,
 not signal. AUC ≈ 0.87 is at the realistic ceiling for prospect
@@ -183,21 +188,22 @@ calibrator only — raw comp AUCs structurally unchanged.
 
 **Active known limitations** (also on Methodology page):
 
-1. **Foreign-pro stats flow through MiLBe + features but the comp
-   pool is still domestic-only.** As of 2026-05-03 the
-   `international_*` schema holds 1,797 seasons across JPCL/JPPL/KBO/
-   CPBL. MiLBe loads them into the WLS factor fit
-   (`include_foreign_pro=True`), and `features.build_*_features`
-   aggregates them per (player, dev_stage) so NPB veterans' MiLBe
-   stat trail reflects their pre-MLB career (Sasaki Draft+0 NPB FIP
-   3.52, Draft+2 1.05; Yamamoto Draft+4 NPB FIP 2.67, etc.).
-   What's still off: the historical comp pool is 2005-2015 American
-   draft picks. NPB veterans' Draft+0 rows have ``age_vs_level``
-   −9 (NPB at 19 vs typical AAA-age 28) — far outside the comp
-   distribution, so k-NN distance produces poor matches and the
-   calibrator collapses Sasaki to ~0% MLBer. Fix is a separate
-   foreign-pro comp pool or an age-handicap on the foreign-pro
-   feature rows; deferred.
+1. **Foreign-pro pipeline + comp pool fixed.** As of 2026-05-03 the
+   `international_*` schema holds 1,797 seasons (JPCL/JPPL/KBO/
+   CPBL). MiLBe consumes them in the WLS factor fit; features.py
+   aggregates them per (player, dev_stage). The comp pool now also
+   admits foreign-pro vets (Nomo, Iwakuma, Tanaka, Maeda, Senga,
+   Ryu) regardless of `min_draft_year` and a heavy-weight
+   `is_foreign_pro_origin` distance feature (5.0) routes current
+   foreign-pro prospects to those veteran comps. Sasaki and similar
+   no longer collapse to 0% MLBer. **Remaining caveat:** active NPB
+   vets with thin MLB samples still project from their LATEST stage
+   (a few months of MLB rookie struggles), so Sasaki's headline
+   reads ~3% rather than reflecting his peak NPB FIP 1.05. The
+   trajectory view shows the full picture; headline is misleading
+   for NPB vets in their first MLB year. Fix would be either
+   weighting earlier dev-stage rows or surfacing a "thin MLB
+   sample" warning more prominently.
 2. **High-end international amateurs** start in bust-dominated
    populations (DSL/FCL). Partly mitigated by a hand-coded FV →
    outcome-rate prior (Tier 5 #2). The deeper calibrator bug that

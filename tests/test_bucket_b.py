@@ -173,6 +173,8 @@ def _make_hitter_row(pid, stage="Draft+2", **overrides):
         "spd_future": np.nan, "fld_future": np.nan,
         # Tier 6D #22 — signing_bonus_log added to comp distance.
         "signing_bonus_log": np.nan,
+        # Tier 6D — foreign-pro origin flag (defaults to domestic).
+        "is_foreign_pro_origin": 0.0,
     }
     row.update(overrides)
     return row

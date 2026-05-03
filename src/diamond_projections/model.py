@@ -222,6 +222,13 @@ HITTER_COMP_FEATURES = [
     "height_inches",
     "weight_lbs",
     "is_international",
+    # Tier 6D — separates foreign-pro veterans (Sasaki, Yamamoto,
+    # Senga) from the domestic comp pool. Heavy weight in
+    # HITTER_FEATURE_WEIGHTS so a foreign-pro current prospect
+    # finds NPB-vet comps (Darvish, Tanaka, Maeda) instead of
+    # domestic A-ball Draft+0 rows whose age_vs_level distribution
+    # is wildly different.
+    "is_foreign_pro_origin",
     # Scouting grades — nullable, imputed by median per dev stage
     "fg_fv", "hit_future", "raw_future", "game_future",
     "spd_future", "fld_future",
@@ -264,6 +271,9 @@ PITCHER_COMP_FEATURES = [
     "weight_lbs",
     "is_starter",
     "is_international",
+    # See HITTER_COMP_FEATURES note — separates NPB veteran pitchers
+    # (Darvish, Tanaka, Maeda, Senga) from the domestic comp pool.
+    "is_foreign_pro_origin",
     # Scouting grade — nullable, imputed by median per dev stage.
     # fb_grade / cmd_grade are in the schema but not yet populated by our
     # ingestion, so they're omitted until data is available.
@@ -307,6 +317,12 @@ HITTER_FEATURE_WEIGHTS = {
     "height_inches": 0.3,
     "weight_lbs":    0.3,
     "is_international": 0.2,
+    # Heavy weight: hard-separates the foreign-pro veteran cohort
+    # from the domestic comp pool. With this off, NPB Draft+0 rows
+    # (age_vs_level ≈ -9) k-NN-distance to domestic Draft+0 rows
+    # (age_vs_level ≈ 0) is enormous; the calibrator collapses
+    # foreign-pro headlines to ~0%. Tier 6D foreign-pro fix.
+    "is_foreign_pro_origin": 5.0,
     # Scouting grades. Lightweight so they nudge rather than dominate —
     # pre-2015 historical pool has no FV data (imputed), so heavy weights
     # artificially push Anthony-type prospects toward recent, still-
@@ -347,6 +363,8 @@ PITCHER_FEATURE_WEIGHTS = {
     # starters have higher WAR ceiling, relievers higher floor).
     "is_starter": 4.0,
     "is_international": 0.2,
+    # See HITTER_FEATURE_WEIGHTS note.
+    "is_foreign_pro_origin": 5.0,
     # Scouting grade — lightweight (see hitter weights comment).
     "fg_fv": 1.0,
     # Signing-bonus base weight (Tier 6D #22). Same logic as hitter.
@@ -451,9 +469,34 @@ def build_historical_pool(
     if max_draft_year is None:
         max_draft_year = int(features_df["effective_draft_year"].max()) - min_years_matured
 
-    pool = features_df[
+    # Domestic prospects: enforce the draft-year window. Foreign-pro
+    # veterans (NPB/KBO/CPBL → MLB transitions like Nomo, Iwakuma,
+    # Kuroda, Tanaka, Maeda, Senga, Ryu) are kept regardless of
+    # ``min_draft_year`` because their first_pro_year reflects their
+    # NPB debut and is often before 2005 — but we want them as comps
+    # for current foreign-pro prospects (Sasaki, Yamamoto). They
+    # still need ``has_outcome`` and the maturity buffer; we just
+    # don't exclude them on the lower bound. Tier 6D foreign-pro fix.
+    is_foreign = features_df.get("is_foreign_pro_origin")
+    if is_foreign is None:
+        # Older feature parquet without the column — fall back to the
+        # pre-Tier-6D behavior to keep the test suite green.
+        domestic_mask = pd.Series(True, index=features_df.index)
+        foreign_mask = pd.Series(False, index=features_df.index)
+    else:
+        foreign_mask = is_foreign.astype(bool)
+        domestic_mask = ~foreign_mask
+
+    in_window = (
         (features_df["effective_draft_year"] >= min_draft_year)
         & (features_df["effective_draft_year"] <= max_draft_year)
+    )
+    foreign_in_window = (
+        features_df["effective_draft_year"] <= max_draft_year
+    )
+
+    pool = features_df[
+        ((domestic_mask & in_window) | (foreign_mask & foreign_in_window))
         & features_df["has_outcome"]
     ].copy()
 

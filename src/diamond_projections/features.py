@@ -27,6 +27,7 @@ from diamond_projections.config import CACHE_DIR
 from diamond_projections.db import Session
 from diamond_projections.metrics import BattingLine, PitchingLine, calc_babip, calc_fip, calc_woba
 from diamond_projections.milbe import (
+    FOREIGN_PRO_LEAGUES,
     FOREIGN_PRO_LEVEL_EQUIV,
     LEVEL_ORDER,
     LEVEL_RANK,
@@ -519,6 +520,16 @@ def build_hitter_features(
     df = df.merge(sc_df, on=["player_id", "year"], how="left")
 
     # Aggregate per (player, dev_stage): combine across years AND leagues
+    # Player-level flag: True if the player has any foreign-pro stint
+    # (NPB / KBO / CPBL / LMB) anywhere in their career. Used as a
+    # heavy-weighted comp-distance feature so foreign-pro veterans
+    # (Sasaki, Yamamoto, Senga) match to other foreign-pro veterans
+    # (Darvish, Tanaka, Maeda) rather than to domestic A-ball Draft+0
+    # rows whose ``age_vs_level`` distribution is wildly different.
+    pids_foreign_pro = set(
+        df[df["league"].isin(FOREIGN_PRO_LEAGUES)]["player_id"].unique()
+    )
+
     features = []
     for (pid, stage), g in df.groupby(["player_id", "dev_stage"]):
         total_pa = int(g["pa"].sum())
@@ -558,6 +569,10 @@ def build_hitter_features(
             "effective_draft_year": int(top["effective_draft_year"]),
             "years_since_draft": int(g["years_since_draft"].max()),
             "is_international": float(pd.isna(top.get("draft_year"))),
+            # True iff this player has any NPB/KBO/CPBL/LMB stint —
+            # heavy comp-distance weight separates foreign-pro vets
+            # from domestic-pool comps.
+            "is_foreign_pro_origin": float(int(pid) in pids_foreign_pro),
 
             # MiLBe-translated production (volume-weighted across leagues)
             "milbe_woba": milbe_woba,
@@ -827,6 +842,11 @@ def build_pitcher_features(
     ])
     df = df.merge(sc_df, on=["player_id", "year"], how="left")
 
+    # Player-level foreign-pro flag (see hitter loop comment).
+    pids_foreign_pro = set(
+        df[df["league"].isin(FOREIGN_PRO_LEAGUES)]["player_id"].unique()
+    )
+
     features = []
     for (pid, stage), g in df.groupby(["player_id", "dev_stage"]):
         total_ip = float(g["ip"].sum())
@@ -863,6 +883,8 @@ def build_pitcher_features(
             "effective_draft_year": int(top["effective_draft_year"]),
             "years_since_draft": int(g["years_since_draft"].max()),
             "is_international": float(pd.isna(top.get("draft_year"))),
+            # See hitter loop comment.
+            "is_foreign_pro_origin": float(int(pid) in pids_foreign_pro),
 
             "milbe_fip": milbe_fip,
             "milbe_kbb": milbe_kbb,
