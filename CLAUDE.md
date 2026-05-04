@@ -383,6 +383,55 @@ this batch:
   `Base.metadata.create_all`. Adding columns won't migrate to a
   fresh deploy. Real schema-management work; deferred.
 
+### Tier 7 follow-ups (shipped 2026-05-04)
+
+Post-ship work on top of the audit-fix commit. Small, no model
+impact — published walk-forward AUCs unchanged.
+
+**Cloud daily-refresh workflow** (`.github/workflows/daily-refresh.yml`).
+GitHub Actions equivalent of `refresh.sh --daily` so the deployed
+Streamlit app's DB stays fresh without needing a local Mac awake at
+7:30 AM PT. Bootstraps from latest `db-*` release via
+`db_bootstrap.ensure_db()`, runs `refresh.sh --daily`, snapshots a
+new release via `scripts/snapshot_db.py`. Cron `30 14 * * *` (14:30
+UTC) plus `workflow_dispatch`. Permissions: `contents: write` for
+release management. Sets both `GH_TOKEN` (for `gh` CLI) and
+`GITHUB_TOKEN` (for `db_bootstrap.py`) from the auto-injected
+secret. Refresh log uploaded as artifact `refresh-log-<run_id>`
+on success or failure (`if: always()`).
+
+**Daily ingest active-years filter** (`ingest.py`). First cloud
+run timed out at 30 min — diagnosis from the artifact log was *not*
+BR scraping (every request was 200 OK to `statsapi.mlb.com`);
+just slow per-request latency on GH IPs across the full 50,449-
+player DB. `ingest_stats_async` gains `active_years_lookback`
+(default 5). Daily-refresh path restricts candidates to players
+with at least one `Season` row in `[target_year - lookback,
+target_year]` — drops 50,449 → 19,517 (61%). CLI flag
+`--active-lookback` exposed for override; lookback=0 disables.
+Workflow timeout bumped 30 → 60 min for margin.
+
+**Repo cleanup.** Tightened `.gitignore` to untrack derived outputs
+that were polluting every commit: `data/cards/*.png`,
+`data/rankings/`, `data/cache/*.parquet`, `data/refresh_stamp.txt`,
+`.claude/` (session lock + per-machine settings). Files kept
+tracked because the deployed app or stable inputs need them:
+`data/models/*.pkl`, `data/projection_history.jsonl`,
+`data/cache/team_parent_map.json`, `data/fonts/`,
+`data/images/headshots/`, `data/statcast/raw/`, `data/validation/`.
+
+**Card legend fix.** `_draw_projection_trajectory` was reversing
+the vertical tier-color legend when `headline_tier == "Bust"`
+(original Tier 6C #18 behavior — meant to keep dominant signal at
+top). The legend is a color key, not a ranked list, so flipping it
+made cards like Josue De Paula's read upside-down. Now always
+Elite-top → Bust-bottom regardless of headline. Stacked bars
+remain in fixed Bust→Elite L→R order.
+
+**Welcome metric fix.** "Hitters / Pitchers" tile was overflowing
+the 5-column metric layout (e.g. `4,502 / 4,413` truncated to
+`4,448/4,…`). Switched to abbreviated `X.Xk / Y.Yk` format.
+
 ### Tier 8 — Observed-outcome adjustment for in-MLB prospects (planned)
 
 The comp model is structurally backward-looking — for a prospect
