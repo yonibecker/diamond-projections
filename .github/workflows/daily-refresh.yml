@@ -26,10 +26,13 @@ name: Daily refresh
 
 on:
   schedule:
-    # 14:30 UTC = 7:30 AM PDT / 6:30 AM PST. Mirrors the launchd plist
-    # timing in scripts/com.diamond.refresh.plist. PT shifts in PST
-    # (Nov-Mar) — accept the 1hr shift rather than maintain two crons.
-    - cron: "30 14 * * *"
+    # Twice weekly — Mon + Thu at 14:30 UTC (= 7:30 AM PDT / 6:30 AM
+    # PST). Daily was overkill: the comp model + calibrator only
+    # retrain on --offseason, so the daily ingest is purely about
+    # in-season raw stat freshness. 2x/week keeps the deployed app's
+    # stats at most 3 days stale during the season and uses ~25% of
+    # the GH Actions free-tier budget vs ~90% for daily.
+    - cron: "30 14 * * 1,4"
   workflow_dispatch: {}  # manual trigger from Actions tab
 
 permissions:
