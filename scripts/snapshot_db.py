@@ -121,6 +121,45 @@ def _upload_asset(tag: str, asset: Path) -> None:
     ])
 
 
+def _prune_old_db_releases(keep: int) -> None:
+    """Delete all but the ``keep`` most recent ``db-*`` releases.
+
+    Each snapshot is ~24 MB; without pruning we accumulate ~9 GB / yr
+    on the repo. Audit fix 2026-05-03.
+    """
+    proc = _run(
+        ["gh", "release", "list",
+         "--json", "tagName,createdAt",
+         "--limit", "200"],
+        check=False, capture=True,
+    )
+    if proc.returncode != 0:
+        print(f"  (could not list releases for prune: {proc.stderr.strip()})",
+              flush=True)
+        return
+    import json as _json
+    try:
+        items = _json.loads(proc.stdout)
+    except _json.JSONDecodeError:
+        return
+    db_items = sorted(
+        (i for i in items if i["tagName"].startswith("db-")),
+        key=lambda i: i["createdAt"],
+        reverse=True,
+    )
+    stale = db_items[keep:]
+    if not stale:
+        return
+    print(f"  Pruning {len(stale)} old db-* releases (keeping {keep})",
+          flush=True)
+    for item in stale:
+        _run(
+            ["gh", "release", "delete", item["tagName"], "--yes",
+             "--cleanup-tag"],
+            check=False, capture=True,
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -130,6 +169,12 @@ def main() -> int:
     parser.add_argument(
         "--keep-gz", action="store_true",
         help="Keep the local .gz file after upload (default: delete).",
+    )
+    parser.add_argument(
+        "--keep-releases", type=int, default=14,
+        help="Keep this many recent db-* releases; older ones are "
+             "pruned. Default 14 (~2 weeks of dailies). Set 0 to "
+             "disable pruning.",
     )
     args = parser.parse_args()
 
@@ -146,6 +191,10 @@ def main() -> int:
     finally:
         if not args.keep_gz and gz.exists():
             gz.unlink()
+
+    if args.keep_releases > 0:
+        _prune_old_db_releases(args.keep_releases)
+
     print(f"Done. Release: {tag}")
     return 0
 

@@ -286,7 +286,9 @@ def _weighted_mean(values, weights):
 # ---------------------------------------------------------------------------
 # Hitter features
 # ---------------------------------------------------------------------------
-def _load_intl_hitter_seasons(session) -> pd.DataFrame:
+def _load_intl_hitter_seasons(
+    session, as_of_year: int | None = None,
+) -> pd.DataFrame:
     """Pull international_seasons + international_batting_stats joined to
     Player + ScoutingGrades, shaped to match the column layout of the
     main query in ``build_hitter_features``.
@@ -295,8 +297,12 @@ def _load_intl_hitter_seasons(session) -> pd.DataFrame:
     the same per-(player, dev_stage) aggregation as MLB-affiliate stints,
     so NPB veterans (Sasaki, Yamamoto, Senga, etc.) carry milbe_woba
     that reflects their pre-MLB career rather than just MLB-only stints.
+
+    ``as_of_year`` filters to seasons ≤ that year — used by walk-forward
+    validation's frozen-feature builds so 2024 NPB stats don't leak
+    into a 2015-frozen feature set. Audit fix 2026-05-03.
     """
-    rows = session.execute(
+    stmt = (
         select(
             InternationalSeason.player_id, InternationalSeason.year,
             InternationalSeason.league_code, InternationalSeason.team,
@@ -317,7 +323,10 @@ def _load_intl_hitter_seasons(session) -> pd.DataFrame:
         .join(InternationalSeason.player)
         .outerjoin(ScoutingGrades, ScoutingGrades.player_id == InternationalSeason.player_id)
         .where(InternationalBattingStats.pa >= MIN_PA_SEASON)
-    ).all()
+    )
+    if as_of_year is not None:
+        stmt = stmt.where(InternationalSeason.year <= as_of_year)
+    rows = session.execute(stmt).all()
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows, columns=[
@@ -334,10 +343,12 @@ def _load_intl_hitter_seasons(session) -> pd.DataFrame:
     return df
 
 
-def _load_intl_pitcher_seasons(session) -> pd.DataFrame:
-    """Pitcher analog of ``_load_intl_hitter_seasons``. Pulls from
-    international_pitching_stats."""
-    rows = session.execute(
+def _load_intl_pitcher_seasons(
+    session, as_of_year: int | None = None,
+) -> pd.DataFrame:
+    """Pitcher analog of ``_load_intl_hitter_seasons``. ``as_of_year``
+    is honored the same way."""
+    stmt = (
         select(
             InternationalSeason.player_id, InternationalSeason.year,
             InternationalSeason.league_code, InternationalSeason.team,
@@ -357,7 +368,10 @@ def _load_intl_pitcher_seasons(session) -> pd.DataFrame:
         .join(InternationalSeason.player)
         .outerjoin(ScoutingGrades, ScoutingGrades.player_id == InternationalSeason.player_id)
         .where(InternationalPitchingStats.ip >= MIN_IP_SEASON)
-    ).all()
+    )
+    if as_of_year is not None:
+        stmt = stmt.where(InternationalSeason.year <= as_of_year)
+    rows = session.execute(stmt).all()
     if not rows:
         return pd.DataFrame()
     df = pd.DataFrame(rows, columns=[
@@ -379,6 +393,7 @@ def build_hitter_features(
     use_cache: bool = False,
     force_rebuild: bool = False,
     persist_cache: bool = True,
+    as_of_year: int | None = None,
 ) -> pd.DataFrame:
     """Build feature matrix for hitter prospects (WTS-style).
 
@@ -408,7 +423,7 @@ def build_hitter_features(
     session = Session()
     try:
         age_by_level = _derive_age_by_level(session, "hitter")
-        rows = session.execute(
+        stmt = (
             select(
                 Season.player_id, Season.year, Season.league, Season.level,
                 Season.team,
@@ -430,8 +445,16 @@ def build_hitter_features(
             .outerjoin(ScoutingGrades, ScoutingGrades.player_id == Season.player_id)
             .where(BattingStats.pa >= MIN_PA_SEASON)
             .where(Season.level.is_not(None))
-        ).all()
-        intl_df = _load_intl_hitter_seasons(session)
+        )
+        # Walk-forward freeze: build features against only seasons
+        # ≤ as_of_year so per-player aggregations don't include
+        # post-cutoff stats. Without this, a 2010-drafted player's
+        # Draft+5+ row would aggregate 2015-2026 even when the
+        # validation cutoff is 2015. Audit fix 2026-05-03.
+        if as_of_year is not None:
+            stmt = stmt.where(Season.year <= as_of_year)
+        rows = session.execute(stmt).all()
+        intl_df = _load_intl_hitter_seasons(session, as_of_year=as_of_year)
     finally:
         session.close()
 
@@ -679,15 +702,29 @@ def _attach_trajectory_features(
     earliest-stage row gets NaN and subsequent rows get `current - prior`.
     The comp-distance machinery already median-imputes NaN per stage, so
     Draft+0 rows don't break.
+
+    Stage-gap handling (audit fix 2026-05-03): if a player skipped a
+    stage (e.g. Draft+0 → Draft+2 because Draft+1 didn't clear the
+    volume floor), the naive shift would label Draft+2 − Draft+0 as
+    a single-stage delta, contaminating the trajectory feature. We
+    null those rows out so the comp model treats them as missing
+    rather than mis-labeled.
     """
     if df.empty:
         return df
     df = df.sort_values(["player_id", "dev_stage_rank"]).copy()
+    prior_rank = df.groupby("player_id")["dev_stage_rank"].shift(1)
+    rank_gap = df["dev_stage_rank"] - prior_rank
+    adjacent_mask = rank_gap == 1
     for col in metric_cols:
         if col not in df.columns:
             continue
         prior = df.groupby("player_id")[col].shift(1)
-        df[f"{col}_delta"] = df[col] - prior
+        delta = df[col] - prior
+        # Only keep deltas where the prior row was the immediately
+        # preceding dev_stage; non-adjacent gaps → NaN (median-imputed
+        # at fit time, same as Draft+0 rows).
+        df[f"{col}_delta"] = delta.where(adjacent_mask)
     return df.reset_index(drop=True)
 
 
@@ -701,6 +738,7 @@ def build_pitcher_features(
     use_cache: bool = False,
     force_rebuild: bool = False,
     persist_cache: bool = True,
+    as_of_year: int | None = None,
 ) -> pd.DataFrame:
     """Build feature matrix for pitcher prospects (WTS-style).
 
@@ -724,7 +762,7 @@ def build_pitcher_features(
     session = Session()
     try:
         age_by_level = _derive_age_by_level(session, "pitcher")
-        rows = session.execute(
+        stmt = (
             select(
                 Season.player_id, Season.year, Season.league, Season.level,
                 Season.team,
@@ -743,8 +781,12 @@ def build_pitcher_features(
             .outerjoin(ScoutingGrades, ScoutingGrades.player_id == Season.player_id)
             .where(PitchingStats.ip >= MIN_IP_SEASON)
             .where(Season.level.is_not(None))
-        ).all()
-        intl_df = _load_intl_pitcher_seasons(session)
+        )
+        # See build_hitter_features comment for the as_of_year guard.
+        if as_of_year is not None:
+            stmt = stmt.where(Season.year <= as_of_year)
+        rows = session.execute(stmt).all()
+        intl_df = _load_intl_pitcher_seasons(session, as_of_year=as_of_year)
     finally:
         session.close()
 

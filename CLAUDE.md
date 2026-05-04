@@ -305,8 +305,83 @@ Status (2026-05-02): ship-today scope landed.
 
 Walk-forward AUC implications: Tier 6A changes hit the calibrator
 only — published 0.871 / 0.887 / 0.938 / 0.919 AUCs are structurally
-preserved. Calibrated probabilities surfaced in app/cards moved
-materially.
+preserved. Tier 6D #20+#22 moved hitter MLBer AUC 0.871 → 0.883
+and Career WAR RMSE −6% (hitter) / −12% (pitcher); see "State of
+the Model" snapshot above for current numbers.
+
+### Tier 7 — Phase 1-7 audit fixes (shipped 2026-05-03)
+
+A three-agent deep audit of phases 1-7 surfaced 19 issues. Fixed in
+this batch:
+
+**Critical correctness:**
+- **#1 daily refresh stat update path** (`ingest.py`). `_store_*_splits`
+  was skipping existing rows entirely; daily ingest wrote nothing for
+  any player who already had a stats row. Added `_update_*_stats`
+  helpers + an update branch so refreshed in-season stats actually
+  land.
+- **#4 walk-forward foreign-pro leak** (`features.py`). The `_load_intl_*`
+  loaders ignored `as_of_year`, letting 2024 NPB stats feed a 2015-frozen
+  feature set. Plus the main `Season` query also ignored it; both fixed
+  and threaded through validate.py.
+- **#6 `api_client._get` exhaustion** (`api_client.py`). Could
+  silently return None on certain transient httpx errors; broader
+  `httpx.HTTPError + TimeoutException` catch and a defensive `raise
+  RuntimeError` at end-of-loop.
+- **#9 DB integrity check after bootstrap** (`db_bootstrap.py`).
+  Truncated downloads were silently trusted; added
+  `_verify_db_integrity` running `PRAGMA integrity_check`. Removes
+  the bad file on failure so the next launch re-downloads.
+
+**Important / quality:**
+- **#5 CLI predict / rankings / org-strength** now use the calibrated
+  pipeline (`_calibrated_predict_prospects`). Previously emitted raw
+  uncalibrated comp output; on-disk PNG/CSV under `data/rankings/`
+  no longer disagrees with the deployed app.
+- **#7 Platt low-correlation guard** (`calibrate.py`). Reject the
+  LR fit when |Pearson r| < 0.05 between raw and outcome — avoids
+  one-bucket plateau-collapse on thin folds.
+- **#8 stage-gap delta normalization** (`features.py`). Players who
+  skip a dev_stage (volume floor) no longer get a 2-stage delta
+  labeled as 1-stage. Non-adjacent gaps → NaN, median-imputed.
+- **#15 narrowed `db_bootstrap._read_token` bare except** so a
+  malformed `secrets.toml` logs a warning instead of being masked
+  as "no token set."
+- **#16 N+1 → bulk + lru_cache** for
+  `_player_has_current_year_qualifying_sample` — the per-card SQL
+  round-trips collapse to a single dict lookup.
+- **#17 shared `_load_prospects`** in `app_data.py` — all three
+  Streamlit pages now use a single cached DataFrame instead of
+  three independent caches.
+- **#18 deleted dead `PositionSplitHitterModel`** (never instantiated).
+- **#13 foreign-pro veteran badge** now keys on
+  `is_foreign_pro_origin` (an actual `international_seasons` row)
+  instead of the country+no-draft heuristic that mis-tagged
+  Japanese amateurs.
+
+**Operational:**
+- **#10 snapshot retention** in `scripts/snapshot_db.py` —
+  `--keep-releases` (default 14) prunes old `db-*` releases. Caps
+  release storage at ~14 × 24 MB instead of unbounded growth.
+- **#11 deleted 4 stale `tests/*.pre_rewrite` files** (1089 lines
+  of dead test code calling APIs that no longer exist).
+- **#12 added smoke tests** for `app_data` (8), `cards` (4),
+  `db_bootstrap` (5) — closes the "user-facing layer has zero
+  coverage" gap.
+
+**Deferred (with reason):**
+- **#3 stage-stratified walk-forward** — published AUC uses
+  `idxmax(dev_stage_rank)` per player, while the production
+  calibrator's holdout merges all stages. The validation regime
+  doesn't match production; the headline AUC under-represents
+  early-stage difficulty. Real fix is non-trivial and merits its
+  own piece of work.
+- **#14 intl position / games** populated → requires re-ingesting
+  all 1,797 international rows from BR. Low impact (those fields
+  aren't in the comp distance); deferred.
+- **#19 Alembic baseline migration** is empty; schema relies on
+  `Base.metadata.create_all`. Adding columns won't migrate to a
+  fresh deploy. Real schema-management work; deferred.
 
 ### 2026 in-season caveats
 

@@ -57,8 +57,14 @@ def _read_token() -> str | None:
         import streamlit as st
         if "GITHUB_TOKEN" in st.secrets:
             return st.secrets["GITHUB_TOKEN"]
-    except (ImportError, FileNotFoundError, Exception):  # noqa: BLE001
+    except (ImportError, FileNotFoundError):
+        # streamlit isn't installed (CLI-only env) or secrets.toml
+        # is missing (local dev) — both expected, fall through.
         pass
+    except Exception as e:  # noqa: BLE001
+        # Malformed secrets.toml etc. Log so the misleading downstream
+        # "no token set" error has a breadcrumb. Audit fix 2026-05-03.
+        logger.warning("st.secrets resolution failed (%s); env-only", e)
     return None
 
 
@@ -129,6 +135,43 @@ def _download_and_decompress(asset_api_url: str, token: str,
     with gzip.open(gz_path, "rb") as f_in, open(db_path, "wb") as f_out:
         shutil.copyfileobj(f_in, f_out)
     gz_path.unlink()
+
+    # Validate the DB before declaring success — a truncated download
+    # decompresses fine partway and leaves a corrupt SQLite file that
+    # the app would silently trust on next launch. PRAGMA integrity_check
+    # is fast (sub-second) and surfaces incomplete pages / bad b-tree
+    # links. Audit fix 2026-05-03.
+    _verify_db_integrity(db_path)
+
+
+def _verify_db_integrity(db_path: Path) -> None:
+    """Run ``PRAGMA integrity_check`` against the SQLite DB. Raises
+    ``RuntimeError`` if the file isn't a valid SQLite DB or if the
+    integrity check fails."""
+    import sqlite3
+    try:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            result = conn.execute("PRAGMA integrity_check").fetchone()
+        finally:
+            conn.close()
+    except sqlite3.DatabaseError as e:
+        # Truncated download / non-SQLite content / corrupt header —
+        # SQLite raises DatabaseError before integrity_check returns.
+        db_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"DB integrity check failed: not a valid SQLite database "
+            f"({e}). Removed {db_path}; will re-download on next call."
+        ) from e
+
+    if not result or result[0] != "ok":
+        # Delete the bad file so the next attempt re-downloads instead
+        # of trusting it.
+        db_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"DB integrity check failed: {result!r}. "
+            f"Removed {db_path}; will re-download on next call."
+        )
 
 
 def ensure_db(db_path: Path | None = None) -> Path:

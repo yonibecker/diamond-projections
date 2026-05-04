@@ -33,66 +33,6 @@ from sklearn.preprocessing import StandardScaler
 from diamond_projections.config import MODEL_DIR
 
 
-class PositionSplitHitterModel:
-    """Hitter comp model split by position group: C / MI / CI / OF.
-
-    For each group we fit an independent `CompModel` on the subset of
-    the pool that shares the group. At inference, we route the prospect
-    to the matching group model. If a group's pool is too thin
-    (<500 rows), we fall back to the global hitter model for that group.
-    """
-
-    MIN_GROUP_POOL = 500
-
-    def __init__(self):
-        self.groups: dict[str, CompModel] = {}
-        self.fallback: CompModel | None = None
-
-    def fit(self, pool_df: pd.DataFrame) -> None:
-        # Global fallback first
-        self.fallback = CompModel("hitter")
-        self.fallback.fit(pool_df)
-
-        group_cols = {
-            "C":  "is_catcher",
-            "MI": "is_middle_if",
-            "CI": "is_corner",
-            "OF": "is_outfielder",
-        }
-        for group, flag_col in group_cols.items():
-            if flag_col not in pool_df.columns:
-                continue
-            subset = pool_df[pool_df[flag_col].astype(bool)].copy()
-            if len(subset) < self.MIN_GROUP_POOL:
-                logger.info(
-                    "Position-split: %s group has only %d rows — using global",
-                    group, len(subset),
-                )
-                continue
-            m = CompModel("hitter")
-            m.fit(subset)
-            self.groups[group] = m
-            logger.info("Position-split: %s model fit on %d rows",
-                        group, len(subset))
-
-    def _route(self, prospect_row: pd.Series) -> CompModel:
-        for group, flag_col in [
-            ("C",  "is_catcher"),
-            ("MI", "is_middle_if"),
-            ("CI", "is_corner"),
-            ("OF", "is_outfielder"),
-        ]:
-            if prospect_row.get(flag_col, 0):
-                return self.groups.get(group, self.fallback)
-        return self.fallback
-
-    def project(self, prospect_row: pd.Series, **kwargs) -> dict:
-        return self._route(prospect_row).project(prospect_row, **kwargs)
-
-    def find_comps(self, prospect_row: pd.Series, **kwargs) -> pd.DataFrame:
-        return self._route(prospect_row).find_comps(prospect_row, **kwargs)
-
-
 def model_version_hash(player_type: str = "hitter") -> str:
     """Short content-addressed hash of the live model configuration.
 

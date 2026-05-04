@@ -7,17 +7,12 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from diamond_projections.app_data import build_prospects_table
+from diamond_projections.app_data import load_prospects_cached
 from diamond_projections.config import MODEL_VERSION
 
 
-@st.cache_data(show_spinner="Projecting prospects…")
-def _load_prospects() -> pd.DataFrame:
-    return build_prospects_table()
-
-
 def main() -> None:
-    df = _load_prospects()
+    df = load_prospects_cached()
     n_total = len(df)
     n_rookie = int(df["is_rookie_eligible"].fillna(False).sum())
     n_strict = int(df["is_strict_prospect"].fillna(False).sum())

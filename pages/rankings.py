@@ -44,9 +44,7 @@ _SCOPE_OPTIONS = [_SCOPE_ALL, _SCOPE_ROOKIE, _SCOPE_STRICT, _SCOPE_CUSTOM]
 # ---------------------------------------------------------------------------
 # Cached loaders
 # ---------------------------------------------------------------------------
-@st.cache_data(show_spinner="Projecting prospects…")
-def _load_prospects() -> pd.DataFrame:
-    return build_prospects_table()
+from diamond_projections.app_data import load_prospects_cached as _load_prospects  # noqa: E402
 
 
 @st.cache_data(show_spinner=False)

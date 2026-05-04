@@ -183,10 +183,12 @@ class AsyncMLBStatsClient:
 
     async def _get(self, endpoint: str, params: dict[str, Any] | None = None) -> dict:
         url = f"{self.base_url}/{endpoint}"
+        last_err: Exception | None = None
         for attempt in range(3):
             # Check circuit breaker before each attempt
             await self._circuit.check()
 
+            wait = 2 ** attempt
             # Acquire semaphore only for the actual request, release between retries
             async with self._semaphore:
                 try:
@@ -195,15 +197,28 @@ class AsyncMLBStatsClient:
                     self._request_count += 1
                     await self._circuit.record_success()
                     return resp.json()
-                except (httpx.HTTPStatusError, httpx.ConnectError, httpx.ReadTimeout) as e:
+                except (httpx.HTTPError, httpx.TimeoutException) as e:
+                    # Broaden the catch from HTTPStatusError + ConnectError +
+                    # ReadTimeout to all httpx errors so transient
+                    # RemoteProtocolError / WriteTimeout etc. don't escape
+                    # the retry loop and surface as a confusing crash up
+                    # the call chain. Audit fix 2026-05-03.
                     await self._circuit.record_failure()
+                    last_err = e
                     if attempt == 2:
                         raise
-                    wait = 2 ** attempt
                     logger.warning("Retry %d for %s: %s", attempt + 1, endpoint, e)
 
             # Sleep *outside* the semaphore so other requests can proceed
             await asyncio.sleep(wait)
+
+        # Defensive: the loop should always either return or raise. If we
+        # somehow exit normally, surface a descriptive error rather than
+        # implicitly returning None and crashing the caller's unpack.
+        raise RuntimeError(
+            f"_get exhausted retries for {endpoint} without success; "
+            f"last error: {last_err}"
+        )
 
     async def close(self):
         await self._client.aclose()

@@ -12,6 +12,7 @@ should be wrapped by the caller with ``@st.cache_data`` /
 
 from __future__ import annotations
 
+import functools
 import json
 import logging
 from pathlib import Path
@@ -363,31 +364,30 @@ def _current_feature_year(features_df: pd.DataFrame) -> int:
     return int(features_df["year"].max())
 
 
+@functools.lru_cache(maxsize=8)
+
+
+@functools.lru_cache(maxsize=8)
+def _qualifying_sample_table(year: int) -> pd.DataFrame:
+    """Cached per-year DataFrame from ``_current_year_sample_flags``.
+    Card-payload code calls the per-player check on every render; the
+    bulk DataFrame is computed once and looked up per-player after.
+    Audit fix 2026-05-03 — replaces 2 SQL round-trips per card with
+    a single dict lookup after the first build."""
+    return _current_year_sample_flags(year).set_index("player_id")
+
+
 def _player_has_current_year_qualifying_sample(
     player_id: int, player_type: str, year: int,
 ) -> bool:
-    """Per-player version of the qualifying-sample check used in
-    ``_current_year_sample_flags``. Single-player query for the card
-    payload (which doesn't go through ``build_prospects_table``)."""
-    sess = Session()
-    try:
-        if player_type == "hitter":
-            pa = sess.execute(
-                select(func.coalesce(func.sum(BattingStats.pa), 0))
-                .join(Season, BattingStats.season_id == Season.id)
-                .where(Season.player_id == player_id)
-                .where(Season.year == year)
-            ).scalar() or 0
-            return int(pa) >= MIN_PA_BATTING
-        ip = sess.execute(
-            select(func.coalesce(func.sum(PitchingStats.ip), 0.0))
-            .join(Season, PitchingStats.season_id == Season.id)
-            .where(Season.player_id == player_id)
-            .where(Season.year == year)
-        ).scalar() or 0.0
-        return float(ip) >= MIN_IP_PITCHING
-    finally:
-        sess.close()
+    """Cheap per-player lookup against the cached bulk table."""
+    table = _qualifying_sample_table(year)
+    if player_id not in table.index:
+        return False
+    row = table.loc[player_id]
+    if player_type == "hitter":
+        return int(row.get("current_year_pa", 0)) >= MIN_PA_BATTING
+    return float(row.get("current_year_ip", 0.0)) >= MIN_IP_PITCHING
 
 
 def _current_year_sample_flags(year: int) -> pd.DataFrame:
@@ -559,6 +559,25 @@ def build_prospects_table(
     df = df.sort_values("upside", ascending=False).reset_index(drop=True)
     df.insert(0, "rank", df.index + 1)
     return df
+
+
+try:
+    import streamlit as _st
+
+    @_st.cache_data(show_spinner="Projecting prospects…")
+    def load_prospects_cached() -> pd.DataFrame:
+        """Streamlit-cached wrapper around ``build_prospects_table`` so
+        all pages share one cached DataFrame. Per-page
+        ``_load_prospects`` decorators each had their own cache, so
+        navigating Welcome → Rankings → Organizations rebuilt the
+        table 3× until each page's cache warmed independently. Audit
+        fix 2026-05-03."""
+        return build_prospects_table()
+except ImportError:
+    def load_prospects_cached() -> pd.DataFrame:
+        """No-cache fallback when streamlit isn't installed
+        (CLI / test usage)."""
+        return build_prospects_table()
 
 
 # ---------------------------------------------------------------------------
@@ -859,6 +878,11 @@ def build_card_payload(
         "cmd_grade": sg.cmd_grade if sg else None,
         "milbe_factor_is_fallback": bool(row.get("milbe_factor_is_fallback", False)),
         "is_two_way": bool(row.get("is_two_way", False)),
+        # True iff this player has any NPB/KBO/CPBL/LMB row in
+        # international_seasons. Used by the card badge to flag
+        # foreign-pro veterans precisely (not the country+no-draft
+        # heuristic that mis-tagged Japanese amateurs).
+        "is_foreign_pro_origin": bool(row.get("is_foreign_pro_origin", False)),
         # Sample-quality / coverage fields used by the card badges
         # (Tier 6C #15): "No FV grade", "Foreign-pro veteran",
         # "MLB-only sample". Surfaced separately from the projection

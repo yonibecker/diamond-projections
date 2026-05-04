@@ -145,6 +145,7 @@ def _build_frozen_features(
             use_cache=False,
             force_rebuild=True,
             persist_cache=False,  # frozen features must not pollute cache
+            as_of_year=as_of_year,  # filter underlying seasons too — audit fix 2026-05-03
         )
     return build_pitcher_features(
         pitching_factors=engine_out.get("pitching_factors", {}),
@@ -157,6 +158,7 @@ def _build_frozen_features(
         use_cache=False,
         force_rebuild=True,
         persist_cache=False,  # frozen features must not pollute cache
+        as_of_year=as_of_year,  # filter underlying seasons too — audit fix 2026-05-03
     )
 
 

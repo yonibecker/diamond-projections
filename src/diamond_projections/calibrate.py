@@ -148,6 +148,22 @@ class _PlattCalibrator:
             self._lr = None
             return self
 
+        # Low-correlation guard (audit fix 2026-05-03): a thin bucket
+        # whose raw scores happen to anti-correlate or weakly-correlate
+        # with the binary outcome can fit a noisy LR coefficient that
+        # produces near-constant output across the realistic raw range
+        # — the same plateau-collapse mode Tier 6A claimed to fix, just
+        # moved to one bucket. Require |Pearson r| ≥ 0.05 before
+        # accepting the fit.
+        x_flat = x.ravel()
+        if x_flat.std() == 0 or y_arr.std() == 0:
+            self._lr = None
+            return self
+        corr = float(np.corrcoef(x_flat, y_arr)[0, 1])
+        if not np.isfinite(corr) or corr < 0.05:
+            self._lr = None
+            return self
+
         lr = LogisticRegression(C=1e6, solver="lbfgs", max_iter=200)
         lr.fit(x, y_arr)
         if float(lr.coef_[0, 0]) < 0:

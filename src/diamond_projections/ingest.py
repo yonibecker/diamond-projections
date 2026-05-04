@@ -339,6 +339,45 @@ def _parse_season_year(season_str) -> int:
     return int(str(season_str).split(".")[0])
 
 
+def _update_batting_stats(row, stat: dict) -> None:
+    """Refresh fields on an existing BattingStats row from a fresh
+    API split. Used by the daily-refresh path so re-fetched in-season
+    stats actually land in the DB instead of being silently skipped."""
+    row.pa = stat.get("plateAppearances")
+    row.ab = stat.get("atBats")
+    row.hits = stat.get("hits")
+    row.doubles = stat.get("doubles")
+    row.triples = stat.get("triples")
+    row.home_runs = stat.get("homeRuns")
+    row.rbi = stat.get("rbi")
+    row.walks = stat.get("baseOnBalls")
+    row.strikeouts = stat.get("strikeOuts")
+    row.hbp = stat.get("hitByPitch")
+    row.sb = stat.get("stolenBases")
+    row.cs = stat.get("caughtStealing")
+    row.avg = _safe_float(stat.get("avg"))
+    row.obp = _safe_float(stat.get("obp"))
+    row.slg = _safe_float(stat.get("slg"))
+    row.ops = _safe_float(stat.get("ops"))
+
+
+def _update_pitching_stats(row, stat: dict) -> None:
+    """Refresh fields on an existing PitchingStats row. See
+    ``_update_batting_stats`` for context."""
+    row.ip = _safe_float(stat.get("inningsPitched"))
+    row.hits_allowed = stat.get("hits")
+    row.runs = stat.get("runs")
+    row.earned_runs = stat.get("earnedRuns")
+    row.walks = stat.get("baseOnBalls")
+    row.strikeouts = stat.get("strikeOuts")
+    row.home_runs_allowed = stat.get("homeRuns")
+    row.games_pitched = stat.get("gamesPitched")
+    row.games_started = stat.get("gamesStarted")
+    row.saves = stat.get("saves")
+    row.era = _safe_float(stat.get("era"))
+    row.whip = _safe_float(stat.get("whip"))
+
+
 def _store_batting_splits(
     splits: list[dict],
     player_id: int,
@@ -404,9 +443,17 @@ def _store_batting_splits(
 
             count += 1
 
-        if not session.execute(
+        existing_stats = session.execute(
             select(BattingStats).where(BattingStats.season_id == season_rec.id)
-        ).scalar_one_or_none():
+        ).scalar_one_or_none()
+        if existing_stats:
+            # Daily-refresh path: refresh in-season stats. Without this
+            # update branch, ``--start YYYY --end YYYY`` writes nothing
+            # for existing players and the deployed app's 2026 stats
+            # are silently frozen at first-ingest values. Audit fix
+            # 2026-05-03.
+            _update_batting_stats(existing_stats, stat)
+        else:
             session.add(BattingStats(
                 season_id=season_rec.id,
                 pa=stat.get("plateAppearances"),
@@ -492,9 +539,14 @@ def _store_pitching_splits(
 
             count += 1
 
-        if not session.execute(
+        existing_stats = session.execute(
             select(PitchingStats).where(PitchingStats.season_id == season_rec.id)
-        ).scalar_one_or_none():
+        ).scalar_one_or_none()
+        if existing_stats:
+            # See _store_batting_splits comment — daily-refresh
+            # update path. Audit fix 2026-05-03.
+            _update_pitching_stats(existing_stats, stat)
+        else:
             session.add(PitchingStats(
                 season_id=season_rec.id,
                 ip=_safe_float(stat.get("inningsPitched")),

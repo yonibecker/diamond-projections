@@ -462,11 +462,21 @@ def train_comp_models_cmd(min_draft: int, max_draft: int | None):
 @click.option("--output", type=click.Path(), default=None, help="Write results CSV")
 def predict(player_type: str, top_n: int, dev_stage: str | None,
             n_comps: int, output: str | None):
-    """Project current prospects using the comp engine."""
+    """Project current prospects using the comp engine.
+
+    Uses the same calibrated pipeline (comp + GBM blend + Platt
+    calibration + FV prior) as the deployed app, so the CSV output
+    matches what's surfaced in Streamlit. Audit fix 2026-05-03 —
+    pre-fix this command emitted raw uncalibrated comp output that
+    disagreed with the app and the cards.
+    """
+    from diamond_projections.app_data import _calibrated_predict_prospects
+    from diamond_projections.calibrate import load_calibrator
     from diamond_projections.db import Session
+    from diamond_projections.ensemble import load_gbm
     from diamond_projections.features import build_hitter_features, build_pitcher_features
     from diamond_projections.model import (
-        CompModel, load_comp_model, predict_prospects, headline,
+        CompModel, load_comp_model, headline,
     )
     from diamond_projections.models import Player
 
@@ -494,7 +504,11 @@ def predict(player_type: str, top_n: int, dev_stage: str | None,
                    .groupby("player_id").first().reset_index()
         if dev_stage:
             latest = latest[latest["dev_stage"] == dev_stage]
-        preds = predict_prospects(model, latest, n_comps=n_comps)
+        gbm = load_gbm(ptype)
+        calibrator = load_calibrator(ptype)
+        preds = _calibrated_predict_prospects(
+            model, gbm, calibrator, latest, n_comps=n_comps,
+        )
         preds["player_type"] = ptype
         preds["name"] = preds["player_id"].map(names)
         all_rows.append(preds)
@@ -1076,11 +1090,14 @@ def rankings(top_n: int, n_comps: int, sort_by: str,
     )
     from diamond_projections.config import DATA_DIR
     from diamond_projections.db import Session
+    from diamond_projections.app_data import _calibrated_predict_prospects
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm
     from diamond_projections.features import (
         build_hitter_features, build_pitcher_features,
     )
     from diamond_projections.model import (
-        headline, load_comp_model, predict_prospects,
+        headline, load_comp_model,
     )
     from diamond_projections.models import Player
 
@@ -1117,13 +1134,25 @@ def rankings(top_n: int, n_comps: int, sort_by: str,
         click.echo("Comp models missing — run train-comp-models first.")
         return
 
+    # Calibrated pipeline (audit fix 2026-05-03): apply GBM blend +
+    # Platt calibration + FV prior so on-disk CSV/PNG outputs match
+    # what the deployed Streamlit app shows.
+    h_gbm = load_gbm("hitter")
+    p_gbm = load_gbm("pitcher")
+    h_cal = load_calibrator("hitter")
+    p_cal = load_calibrator("pitcher")
+
     rows = []
     if not h_prospects.empty:
-        h_pred = predict_prospects(h_model, h_prospects, n_comps=n_comps)
+        h_pred = _calibrated_predict_prospects(
+            h_model, h_gbm, h_cal, h_prospects, n_comps=n_comps,
+        )
         h_pred["player_type"] = "hitter"
         rows.append(h_pred)
     if not p_prospects.empty:
-        p_pred = predict_prospects(p_model, p_prospects, n_comps=n_comps)
+        p_pred = _calibrated_predict_prospects(
+            p_model, p_gbm, p_cal, p_prospects, n_comps=n_comps,
+        )
         p_pred["player_type"] = "pitcher"
         rows.append(p_pred)
     if not rows:
@@ -1291,7 +1320,10 @@ def org_strength(top_per_org: int, n_comps: int, output_dir: str | None):
     from diamond_projections.features import (
         build_hitter_features, build_pitcher_features,
     )
-    from diamond_projections.model import load_comp_model, predict_prospects
+    from diamond_projections.app_data import _calibrated_predict_prospects
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm
+    from diamond_projections.model import load_comp_model
     from diamond_projections.models import Player, Season
     from sqlalchemy import func, select
 
@@ -1322,13 +1354,22 @@ def org_strength(top_per_org: int, n_comps: int, output_dir: str | None):
 
     h_model = load_comp_model("hitter")
     p_model = load_comp_model("pitcher")
+    # Calibrated pipeline (audit fix 2026-05-03) — see ``rankings``.
+    h_gbm = load_gbm("hitter") if h_model is not None else None
+    p_gbm = load_gbm("pitcher") if p_model is not None else None
+    h_cal = load_calibrator("hitter") if h_model is not None else None
+    p_cal = load_calibrator("pitcher") if p_model is not None else None
     rows = []
     if not h_prospects.empty and h_model is not None:
-        hp = predict_prospects(h_model, h_prospects, n_comps=n_comps)
+        hp = _calibrated_predict_prospects(
+            h_model, h_gbm, h_cal, h_prospects, n_comps=n_comps,
+        )
         hp["player_type"] = "hitter"
         rows.append(hp)
     if not p_prospects.empty and p_model is not None:
-        pp = predict_prospects(p_model, p_prospects, n_comps=n_comps)
+        pp = _calibrated_predict_prospects(
+            p_model, p_gbm, p_cal, p_prospects, n_comps=n_comps,
+        )
         pp["player_type"] = "pitcher"
         rows.append(pp)
     if not rows:
