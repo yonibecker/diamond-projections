@@ -383,6 +383,50 @@ this batch:
   `Base.metadata.create_all`. Adding columns won't migrate to a
   fresh deploy. Real schema-management work; deferred.
 
+### Tier 8 — Observed-outcome adjustment for in-MLB prospects (planned)
+
+The comp model is structurally backward-looking — for a prospect
+already in MLB and putting up superstar numbers (Skenes is the
+canonical example), the nearest neighbors still include young aces
+who flamed out, dragging P(Bust) up against rate-stat evidence
+that screams Elite. The model should be more confident when it can
+*see* the player succeeding.
+
+**Fix shape — Bayesian post-calibration update.** Sits AFTER
+`TierCalibrator.transform_tier_probs` + FV prior in
+`_calibrated_project`, so it's the last adjustment before output.
+
+1. Per-tier likelihood: `P(observed MLB rate stats | career tier)`
+   learned from the historical mature MLBer cohort. Hitter inputs:
+   WAR/PA, wRC+, OPS+. Pitcher inputs: WAR/IP, FIP-, K%, ERA-.
+   Separate likelihood models per player_type.
+2. Multiply prior tier probs (post-calibration) by likelihood,
+   normalize.
+3. **Hard floor:** `mlb_pa ≥ 500` / `mlb_ip ≥ 200` AND `mlb_war ≥ 2`
+   → P(MLBer) = 1.0. They ARE an MLBer; no probability mass should
+   stay on Bust at that point.
+4. **Sample-size shrinkage:** beta-binomial shrinkage so a 50-IP
+   hot start doesn't dominate the prior. Hyperparameters fit on
+   2016-2019 holdout.
+
+**Subtle interactions to watch:**
+
+- Star cohort cap: Star is defined relative to mature cohort
+  (debuts ≥10 years before `through_year`). Make sure the
+  rate-stat update doesn't double-count signal already baked into
+  the comp neighbors at a given dev_stage.
+- Should not fire on pre-MLB prospects (would just amplify
+  whatever signal is already in the comp model). Gate on
+  `mlb_pa > 0` / `mlb_ip > 0`.
+- Walk-forward AUC must be re-run with `as_of_year` freezing the
+  likelihood model, same way comp models are frozen — otherwise
+  trivial leakage.
+
+**Why this fits as Tier 8 vs slotting into Wave 3:** This is
+post-data, calibrator-pipeline work — extends Tier 6A's calibrator
++ Tier 7's audit fixes rather than depending on the Wave 2 data
+backfills. Can ship independently.
+
 ### 2026 in-season caveats
 
 - All 2026 `league_season_factors` are `is_fallback=True` until same-
