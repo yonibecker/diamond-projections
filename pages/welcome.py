@@ -43,8 +43,12 @@ def main() -> None:
             "already had more than a brief MLB callup."
         ),
     )
+    # Compact "X.Xk / Y.Yk" — the comma-separated form ("4,502 / 4,413")
+    # overflows the 5-column metric tile and renders as "4,448/4,…".
+    def _kfmt(n: int) -> str:
+        return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
     c4.metric("Hitters / Pitchers",
-              f"{n_hitters:,} / {n_pitchers:,}")
+              f"{_kfmt(n_hitters)} / {_kfmt(n_pitchers)}")
     c5.metric(f"{cur_year} snapshot",
               f"Model {MODEL_VERSION}",
               help=(

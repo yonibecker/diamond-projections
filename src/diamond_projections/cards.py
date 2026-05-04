@@ -937,10 +937,11 @@ def _draw_projection_trajectory(ax, y_top, tier_probs, odds_history,
     the LEFT of the bars (replacing the old top-right headline legend).
 
     The horizontal stack is drawn in fixed Bust→Elite left-to-right
-    order across all rows so trajectories are visually continuous; the
-    LEGEND order, by contrast, flips when ``headline_tier`` is "Bust"
-    so the dominant signal sits on top of the legend column rather
-    than at the bottom (Tier 6C #18).
+    order across all rows so trajectories are visually continuous;
+    the legend column matches that order top→bottom (Elite top, Bust
+    bottom), independent of ``headline_tier``. The legend is a color
+    key, not a ranked list — flipping it when the headline is Bust
+    (the original Tier 6C #18 behavior) made it read upside-down.
     """
     _section_title(ax, y_top - 0.010, "PROJECTION TRAJECTORY")
     _divider(ax, y_top - 0.020)
@@ -1001,7 +1002,9 @@ def _draw_projection_trajectory(ax, y_top, tier_probs, odds_history,
 
     # ---- Vertical legend inside the left column ----
     # One row per tier, centered vertically across the trajectory rows.
-    # Rendered from Elite (top) to Bust (bottom).
+    # Always Elite (top) → Bust (bottom) — the legend is a color key,
+    # not a ranked list, so it should not flip with the headline. Bars
+    # below are drawn in fixed Bust→Elite L→R order regardless.
     # Guard against a short trajectory (e.g. Draft+0-only prospects):
     # without a floor the five tier rows collapse to the same y-coord.
     n_tiers = len(TIER_STACK_ORDER)
@@ -1015,7 +1018,7 @@ def _draw_projection_trajectory(ax, y_top, tier_probs, odds_history,
         legend_height = n_tiers * MIN_ROW_SPACING
         legend_bottom = legend_top - legend_height
     row_spacing = legend_height / n_tiers
-    for i, tier in enumerate(_tier_render_order(headline_tier)):
+    for i, tier in enumerate(TIER_DISPLAY_ORDER):
         lr_y = legend_top - (i + 0.5) * row_spacing
         ax.add_patch(Rectangle(
             (legend_col_x, lr_y - sw_h / 2),

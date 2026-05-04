@@ -1,0 +1,87 @@
+name: Daily refresh
+
+# Cloud equivalent of `refresh.sh --daily` so the deployed app's DB
+# stays fresh without requiring a local Mac to be awake at 7:30 AM PT.
+#
+# What it does each run:
+#   1. Download the latest db-YYYY-MM-DD release into data/diamond.db
+#   2. Run `refresh.sh --daily` (ingest-stats + statcast +
+#      compute-league-factors + clear-cache)
+#   3. Publish a new db-YYYY-MM-DD release via scripts/snapshot_db.py
+#      (which also prunes old snapshots, default keeps 14)
+#
+# Cards and rankings PNGs/CSVs are NOT committed back — the deployed
+# Streamlit app renders them on demand from the DB, so cloud-side
+# generate-cards is a no-op for production. Local `refresh.sh` still
+# regenerates them for hand-curated outputs (Twitter posts, etc.).
+#
+# Failure modes worth knowing:
+#   - Baseball Reference scraping may rate-limit / block GitHub IPs
+#     (the local pipeline relies on residential-IP curl). If
+#     ingest-stats produces no new rows the workflow still completes;
+#     the snapshot just won't have new data that day.
+#   - GITHUB_TOKEN auto-injected by Actions has `contents: write`
+#     scope (per `permissions:` below) so gh release commands work
+#     without manual PAT setup.
+
+on:
+  schedule:
+    # 14:30 UTC = 7:30 AM PDT / 6:30 AM PST. Mirrors the launchd plist
+    # timing in scripts/com.diamond.refresh.plist. PT shifts in PST
+    # (Nov-Mar) — accept the 1hr shift rather than maintain two crons.
+    - cron: "30 14 * * *"
+  workflow_dispatch: {}  # manual trigger from Actions tab
+
+permissions:
+  contents: write  # required for `gh release create/upload/delete`
+
+concurrency:
+  group: daily-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    env:
+      DIAMOND_PYTHON: python
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[app]"
+
+      - name: Bootstrap DB from latest db-* release
+        # db_bootstrap.ensure_db downloads the most recent db-* release,
+        # decompresses it to data/diamond.db, and verifies integrity.
+        # Same path the deployed Streamlit app uses on cold start.
+        run: |
+          python -c "from diamond_projections.db_bootstrap import ensure_db; ensure_db()"
+
+      - name: Run daily refresh
+        run: bash scripts/refresh.sh --daily
+
+      - name: Snapshot DB to GitHub release
+        run: python scripts/snapshot_db.py
+
+      - name: Upload refresh log artifact
+        if: always()  # keep logs even on failure for debugging
+        uses: actions/upload-artifact@v4
+        with:
+          name: refresh-log-${{ github.run_id }}
+          path: data/logs/refresh_*.log
+          retention-days: 14
+          if-no-files-found: ignore
