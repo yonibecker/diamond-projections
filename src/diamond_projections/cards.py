@@ -1193,8 +1193,13 @@ def _draw_production(ax, y_top, production, player_type,
     cy = avail_top
     for entry in production:
         year = entry["year"]
-        level = entry.get("level") or ""
-        league = (entry.get("league") or "").replace(" League", "")
+        # NaN-safe — `x or ""` doesn't catch float('nan') because
+        # bool(nan) is True. Production data round-trips through
+        # pandas which surfaces missing strings as NaN.
+        _level = entry.get("level")
+        level = _level if isinstance(_level, str) else ""
+        _league = entry.get("league")
+        league = (_league if isinstance(_league, str) else "").replace(" League", "")
         center_y = cy - row_h / 2
 
         # Left label column: year + "level · league" with clear spacing
@@ -1567,7 +1572,11 @@ def _draw_production_compact(ax, y_top, production, player_type,
     cy = avail_top
     for entry in production:
         year = entry["year"]
-        level = entry.get("level") or ""
+        # NaN-safe: pandas surfaces missing strings as float('nan')
+        # which is truthy, so `or ""` doesn't catch it. Without this
+        # guard the compact card renders "nan" next to the year.
+        _level = entry.get("level")
+        level = _level if isinstance(_level, str) else ""
         ml = entry.get("milbe_stat", 0) or 0
         raw = entry.get("raw_stat", 0) or 0
         raw_frac = max(0.0, min(1.0, raw / max_val)) if max_val > 0 else 0
