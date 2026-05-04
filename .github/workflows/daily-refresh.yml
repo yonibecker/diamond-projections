@@ -42,7 +42,11 @@ concurrency:
 jobs:
   refresh:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # 60 min budget. Cloud-runner network latency is ~3x local on the
+    # MLB Stats API ingest path even with the active-years filter; 30
+    # min wasn't enough margin. Free-tier monthly cap (2000 min) still
+    # comfortably covers a daily 60-min run (~1800 min/month).
+    timeout-minutes: 60
 
     env:
       DIAMOND_PYTHON: python

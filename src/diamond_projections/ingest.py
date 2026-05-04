@@ -585,6 +585,7 @@ async def ingest_stats_async(
     concurrency: int = 20,
     batch_size: int = 200,
     target_year: int | None = None,
+    active_years_lookback: int = 5,
 ) -> int:
     """Pull year-by-year stats for all players in the database using async concurrency.
 
@@ -601,6 +602,15 @@ async def ingest_stats_async(
     in-season stats accumulate game-by-game. The existing upsert logic
     in ``_store_*_splits`` handles update-vs-insert at the row level.
 
+    ``active_years_lookback`` (daily-refresh only): restrict the candidate
+    pool to players with at least one Season row in
+    ``[target_year - lookback, target_year]``. The DB carries 50k+
+    historical players; querying retirees who haven't played in a decade
+    is wasted MLB Stats API budget. Tier 7 follow-up — local laptop runs
+    finish in ~5 min anyway, but the GH Actions cloud daily timed out at
+    30 min on the unfiltered set. Setting lookback=0 disables the filter
+    (legacy behavior).
+
     Returns total season records created.
     """
     session = Session()
@@ -612,17 +622,40 @@ async def ingest_stats_async(
         session.close()
 
     if target_year is not None:
-        # Daily-refresh path: every player is a candidate. Skip the
-        # players_with_stats filter (which would skip everyone after
-        # the first full ingest) and the resume-progress check (no
-        # need to resume across runs — single-year fetches are fast).
-        player_list = list(players)
+        # Daily-refresh path: every active player is a candidate. Skip
+        # the players_with_stats filter (which would skip everyone
+        # after the first full ingest) and the resume-progress check
+        # (no need to resume across runs — single-year fetches are
+        # fast). DO apply the active-years filter so we don't pay for
+        # querying long-retired players each daily run.
+        if active_years_lookback > 0:
+            cutoff = target_year - active_years_lookback
+            session = Session()
+            try:
+                active_player_ids = set(
+                    session.execute(
+                        select(Season.player_id).where(Season.year >= cutoff).distinct()
+                    ).scalars().all()
+                )
+            finally:
+                session.close()
+            player_list = [p for p in players if p.id in active_player_ids]
+            logger.info(
+                "Ingesting season=%d stats for %d active players "
+                "(filtered from %d total via Season.year >= %d, "
+                "lookback=%d yrs)",
+                target_year, len(player_list), len(players),
+                cutoff, active_years_lookback,
+            )
+        else:
+            player_list = list(players)
+            logger.info(
+                "Ingesting season=%d stats for %d players "
+                "(daily-refresh path, no active-years filter)",
+                target_year, len(player_list),
+            )
         total_players = len(player_list)
         completed_mlb_ids: set[int] = set()
-        logger.info(
-            "Ingesting season=%d stats for %d players (daily-refresh path)",
-            target_year, total_players,
-        )
     else:
         # Filter out players that already have stats
         session = Session()

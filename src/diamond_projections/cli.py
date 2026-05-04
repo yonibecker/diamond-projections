@@ -134,9 +134,15 @@ def ingest_scouting(year: int, dry_run: bool):
               help="Last season to ingest (inclusive). Defaults to --start.")
 @click.option("--concurrency", type=int, default=DEFAULT_CONCURRENCY)
 @click.option("--batch-size", type=int, default=DEFAULT_BATCH_SIZE)
+@click.option("--active-lookback", type=int, default=5,
+              help="Daily-refresh only: restrict candidate players to "
+                   "those with Season rows in the last N years. Defaults "
+                   "to 5; set 0 to disable filtering. Drops 50k-pool "
+                   "down to ~10k for the cloud daily refresh.")
 @click.option("--dry-run", is_flag=True)
 def ingest_stats(start: int | None, end: int | None,
-                 concurrency: int, batch_size: int, dry_run: bool):
+                 concurrency: int, batch_size: int,
+                 active_lookback: int, dry_run: bool):
     """Pull batting & pitching stats for all stored players.
 
     Default (no --start/--end): full-career yearByYear fetch, skipping
@@ -171,6 +177,7 @@ def ingest_stats(start: int | None, end: int | None,
             total += asyncio.run(ingest_stats_async(
                 concurrency=concurrency, batch_size=batch_size,
                 target_year=year,
+                active_years_lookback=active_lookback,
             ))
         click.echo(f"Done — {total} season records created across "
                    f"{end - start + 1} year(s).")
