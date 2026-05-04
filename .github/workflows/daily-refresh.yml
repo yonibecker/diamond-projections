@@ -46,7 +46,10 @@ jobs:
 
     env:
       DIAMOND_PYTHON: python
+      # `gh` CLI reads GH_TOKEN; db_bootstrap.py reads GITHUB_TOKEN.
+      # Set both to the auto-injected secret so each tool finds it.
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     steps:
       - name: Checkout repo
