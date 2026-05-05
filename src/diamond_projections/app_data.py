@@ -174,6 +174,37 @@ _FOREIGN_PRO_THIN_STAGE_MIN_IP = 100.0
 _FOREIGN_PRO_THIN_STAGE_MIN_PA = 400
 
 
+def _apply_hard_floor_only(likelihood, tier_probs: dict, stats: dict) -> dict:
+    """Apply ONLY the Tier 8 hard floor (P(MLBer)=1 when ≥500 PA / 200
+    IP AND ≥2 WAR). Skip the soft Bayesian update — used in the
+    foreign-pro bypass when the feature row is at NPB (AAA-equiv) and
+    the soft update would over-discount the prospect's NPB track
+    record on small-sample MLB stats.
+    """
+    if likelihood is None or not stats or not tier_probs:
+        return dict(tier_probs)
+    if likelihood.player_type == "hitter":
+        n = float(stats.get("mlb_pa", 0) or 0)
+        thr = 500
+    else:
+        n = float(stats.get("mlb_ip", 0) or 0)
+        thr = 200
+    war = float(stats.get("mlb_war", 0) or 0)
+    if n < thr or war < 2.0:
+        return dict(tier_probs)
+    # Floor fires — zero Bust, renormalize MLBer tiers
+    post = dict(tier_probs)
+    mlber_mass = sum(v for t, v in post.items() if t != "Bust")
+    if mlber_mass > 0:
+        post = {t: (0.0 if t == "Bust" else v / mlber_mass)
+                for t, v in post.items()}
+    else:
+        non_bust = [t for t in post if t != "Bust"]
+        w_each = 1.0 / len(non_bust) if non_bust else 0.0
+        post = {t: (0.0 if t == "Bust" else w_each) for t in post}
+    return post
+
+
 def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
     """Pick a single feature row for one player to feed into the comp
     model. Default is the highest ``dev_stage_rank`` row. For
@@ -364,7 +395,28 @@ def _calibrated_project(
     """
     from diamond_projections.ensemble import predict_ensemble
 
-    if gbm is not None:
+    # Foreign-pro bypass (CLAUDE.md limitation #1, 2026-05-06): the GBM
+    # baseline + per-bucket Platt calibrator are both fit on populations
+    # that contain only a handful of foreign-pro NPB-stage examples. For
+    # is_foreign_pro_origin prospects projecting from an AAA-equivalent
+    # NPB stage, both pipelines extrapolate poorly — we observed Sasaki
+    # collapse from raw P(MLBer)=0.48 to 0.002 after the full pipeline
+    # despite his top-30 comps being correctly all foreign-pro vets.
+    # When this flag is on we use the raw comp output and skip GBM +
+    # calibrator. Tier 8 still applies (works on the raw distribution).
+    is_foreign_pro = bool(float(row.get("is_foreign_pro_origin", 0) or 0) > 0)
+    level_rank_now = row.get("highest_level_rank")
+    # LEVEL_RANK in features/milbe is 0-indexed: College=0, Rookie=1,
+    # A=2, A+=3, AA=4, AAA=5, MLB=6. Bypass fires for foreign-pro
+    # prospects projecting from BELOW MLB (i.e. NPB/KBO/CPBL/LMB,
+    # which map to AAA-equiv rank 5 or below). MLB-stage projections
+    # go through the full pipeline as designed — Tier 8 hard floor
+    # handles those cases.
+    skip_gbm_and_cal = is_foreign_pro and (
+        level_rank_now is None or float(level_rank_now) <= 5
+    )
+
+    if gbm is not None and not skip_gbm_and_cal:
         proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
                                 comp_weight=0.4)
         # Reconcile the tier distribution with the blended scalars
@@ -389,8 +441,7 @@ def _calibrated_project(
     else:
         proj = comp_model.project(row, n_comps=n_comps)
 
-    if calibrator is not None:
-        level_rank_now = row.get("highest_level_rank")
+    if calibrator is not None and not skip_gbm_and_cal:
         proj["tier_probs"] = calibrator.transform_tier_probs(
             proj["tier_probs"],
             level_rank=level_rank_now,
@@ -399,9 +450,22 @@ def _calibrated_project(
         )
 
     if likelihood is not None and observed_stats is not None:
-        proj["tier_probs"] = likelihood.update_with_hard_floor(
-            proj["tier_probs"], observed_stats,
-        )
+        # For foreign-pro vets projecting from an NPB stage, Tier 8's
+        # soft Bayesian update is misleading — their MLB volume is
+        # small (e.g., Sasaki 84 IP with rough rate stats) and the
+        # likelihood update pulls them toward Bust against their
+        # actual NPB track record. Only the hard floor should fire
+        # (Yamamoto/Imanaga path). When the feature row is at MLB,
+        # Tier 8 fires fully as designed.
+        if skip_gbm_and_cal:
+            # Hard-floor only: zero Bust ONLY if floor thresholds are met.
+            proj["tier_probs"] = _apply_hard_floor_only(
+                likelihood, proj["tier_probs"], observed_stats,
+            )
+        else:
+            proj["tier_probs"] = likelihood.update_with_hard_floor(
+                proj["tier_probs"], observed_stats,
+            )
 
     proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
     proj["p_star"] = (
