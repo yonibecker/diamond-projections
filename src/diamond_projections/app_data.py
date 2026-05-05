@@ -237,12 +237,14 @@ def _calibrated_project(
     row: pd.Series,
     *,
     n_comps: int = 30,
+    likelihood=None,
+    observed_stats: dict | None = None,
 ) -> dict:
     """Single-player projection with the **same** GBM blend + calibrator
     pipeline that the rendered card uses, so app numbers match the card.
 
-    Mirrors the per-player loop body in ``cli.generate_cards``. The two
-    big things this does that ``CompModel.project()`` alone does NOT:
+    Mirrors the per-player loop body in ``cli.generate_cards``. The
+    three things this does that ``CompModel.project()`` alone does NOT:
 
     1. Linear blend with the GBM baseline (``comp_weight=0.4``) when a
        GBM model is loaded — lifts hitter/pitcher P(MLBer) AUC by
@@ -253,6 +255,12 @@ def _calibrated_project(
        This is the critical step that was missing from
        ``build_prospects_table`` (Drohan ended up at 82% MLBer raw vs
        3% calibrated; without this fix the app and card disagreed).
+    3. Tier-8 observed-outcome adjustment when ``likelihood`` and
+       ``observed_stats`` are both provided — Bayesian update against
+       a per-tier likelihood plus a hard P(MLBer)=1 floor for
+       unambiguous MLBers (≥500 PA / 200 IP, ≥2 WAR). Sits last so
+       it operates on already-calibrated (and FV-prior-blended)
+       probabilities. See ``observed_outcome.py``.
     """
     from diamond_projections.ensemble import predict_ensemble
 
@@ -289,12 +297,24 @@ def _calibrated_project(
             fg_fv=row.get("fg_fv"),
             dev_stage=row.get("dev_stage"),
         )
-        proj["p_mlber"] = 1.0 - proj["tier_probs"]["Bust"]
-        proj["p_star"] = (
-            proj["tier_probs"]["Elite"] + proj["tier_probs"]["All-Star"]
+
+    if likelihood is not None and observed_stats is not None:
+        proj["tier_probs"] = likelihood.update_with_hard_floor(
+            proj["tier_probs"], observed_stats,
         )
 
+    proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
+    proj["p_star"] = (
+        proj["tier_probs"].get("Elite", 0.0)
+        + proj["tier_probs"].get("All-Star", 0.0)
+    )
+    if proj["tier_probs"]:
+        proj["role_tier"] = max(proj["tier_probs"], key=proj["tier_probs"].get)
+
     return proj
+
+
+_AUTO = object()
 
 
 def _calibrated_predict_prospects(
@@ -304,14 +324,66 @@ def _calibrated_predict_prospects(
     prospects_df: pd.DataFrame,
     *,
     n_comps: int = 30,
+    likelihood=_AUTO,
+    observed_stats_by_pid: dict[int, dict] | None = _AUTO,
+    player_type: str | None = None,
 ) -> pd.DataFrame:
     """Drop-in replacement for ``model.predict_prospects`` that applies
     the same blend+calibrate steps as the rendered card.
+
+    Tier-8 observed-outcome adjustment is auto-loaded by default. To
+    skip the adjustment (e.g. for diagnostics), pass ``likelihood=None``
+    explicitly. ``player_type`` is required for the auto-load — it
+    selects which likelihood pickle and observed-stats cache to use.
+    Callers that pre-fetch can pass both ``likelihood`` and
+    ``observed_stats_by_pid`` directly.
     """
+    if likelihood is _AUTO or observed_stats_by_pid is _AUTO:
+        if player_type is None:
+            # Best-effort sniff from the prospects_df. Hitter rows have
+            # ``milbe_woba`` populated, pitcher rows have ``milbe_fip``.
+            if "milbe_woba" in prospects_df.columns and prospects_df[
+                "milbe_woba"
+            ].notna().any():
+                player_type = "hitter"
+            elif "milbe_fip" in prospects_df.columns and prospects_df[
+                "milbe_fip"
+            ].notna().any():
+                player_type = "pitcher"
+        if player_type is not None:
+            from diamond_projections.observed_outcome import (
+                _observed_bat_cache, _observed_pit_cache, load_likelihood,
+            )
+            if likelihood is _AUTO:
+                likelihood = load_likelihood(player_type)
+            if observed_stats_by_pid is _AUTO and likelihood is not None:
+                sess = Session()
+                try:
+                    df = (_observed_bat_cache(sess)
+                          if player_type == "hitter"
+                          else _observed_pit_cache(sess))
+                finally:
+                    sess.close()
+                observed_stats_by_pid = (
+                    {} if df.empty else
+                    {int(r["player_id"]):
+                     {k: (None if pd.isna(v) else float(v))
+                      for k, v in r.items() if k != "player_id"}
+                     for _, r in df.iterrows()}
+                )
+    if likelihood is _AUTO:
+        likelihood = None
+    if observed_stats_by_pid is _AUTO:
+        observed_stats_by_pid = None
+
     rows = []
     for _, row in prospects_df.iterrows():
+        pid = int(row["player_id"])
+        obs = (observed_stats_by_pid or {}).get(pid) if likelihood else None
         proj = _calibrated_project(comp_model, gbm, calibrator, row,
-                                   n_comps=n_comps)
+                                   n_comps=n_comps,
+                                   likelihood=likelihood,
+                                   observed_stats=obs)
         probs = proj["tier_probs"]
         out = {
             "player_id": int(row["player_id"]),
@@ -459,6 +531,9 @@ def build_prospects_table(
 
     from diamond_projections.calibrate import load_calibrator
     from diamond_projections.ensemble import load_gbm
+    from diamond_projections.observed_outcome import (
+        load_likelihood, _observed_bat_cache, _observed_pit_cache,
+    )
 
     h_model = load_comp_model("hitter")
     p_model = load_comp_model("pitcher")
@@ -469,6 +544,28 @@ def build_prospects_table(
     p_gbm = load_gbm("pitcher")
     h_calibrator = load_calibrator("hitter")
     p_calibrator = load_calibrator("pitcher")
+    h_likelihood = load_likelihood("hitter")
+    p_likelihood = load_likelihood("pitcher")
+
+    # Pre-fetch observed-MLB stats once per type so the rankings loop
+    # is O(1) per prospect (vs N+1 SQL on the per-player path).
+    sess = Session()
+    try:
+        h_obs_df = _observed_bat_cache(sess) if h_likelihood is not None else None
+        p_obs_df = _observed_pit_cache(sess) if p_likelihood is not None else None
+    finally:
+        sess.close()
+
+    def _obs_map(df) -> dict[int, dict]:
+        if df is None or df.empty:
+            return {}
+        return {int(r["player_id"]):
+                {k: (None if pd.isna(v) else float(v))
+                 for k, v in r.items() if k != "player_id"}
+                for _, r in df.iterrows()}
+
+    h_obs_map = _obs_map(h_obs_df)
+    p_obs_map = _obs_map(p_obs_df)
 
     parts: list[pd.DataFrame] = []
     if not h_lat.empty:
@@ -477,6 +574,7 @@ def build_prospects_table(
         # comp output had Drohan at 82% MLBer; the card said 3%.)
         h_pred = _calibrated_predict_prospects(
             h_model, h_gbm, h_calibrator, h_lat, n_comps=n_comps,
+            likelihood=h_likelihood, observed_stats_by_pid=h_obs_map,
         )
         h_pred["player_type"] = "hitter"
         h_pred = h_pred.merge(
@@ -486,6 +584,7 @@ def build_prospects_table(
     if not p_lat.empty:
         p_pred = _calibrated_predict_prospects(
             p_model, p_gbm, p_calibrator, p_lat, n_comps=n_comps,
+            likelihood=p_likelihood, observed_stats_by_pid=p_obs_map,
         )
         p_pred["player_type"] = "pitcher"
         sp_rp = p_lat[["player_id", "is_starter"]].copy()
@@ -608,6 +707,9 @@ def project_one(player_id: int, player_type: str, n_comps: int = 30) -> dict | N
     """
     from diamond_projections.calibrate import load_calibrator
     from diamond_projections.ensemble import load_gbm
+    from diamond_projections.observed_outcome import (
+        get_observed_stats, load_likelihood,
+    )
 
     feats = load_player_trajectory(int(player_id), player_type)
     if feats.empty:
@@ -619,7 +721,18 @@ def project_one(player_id: int, player_type: str, n_comps: int = 30) -> dict | N
 
     gbm = load_gbm(player_type)
     calibrator = load_calibrator(player_type)
-    proj = _calibrated_project(model, gbm, calibrator, row, n_comps=n_comps)
+    likelihood = load_likelihood(player_type)
+    obs = None
+    if likelihood is not None:
+        sess = Session()
+        try:
+            obs = get_observed_stats(sess, int(player_id), player_type)
+        finally:
+            sess.close()
+    proj = _calibrated_project(
+        model, gbm, calibrator, row, n_comps=n_comps,
+        likelihood=likelihood, observed_stats=obs,
+    )
     proj["feature_row"] = row
     proj["trajectory"] = feats
     return proj
@@ -740,6 +853,9 @@ def build_card_payload(
     from diamond_projections.ensemble import load_gbm
     from diamond_projections.features import build_production_data
     from diamond_projections.model import build_odds_history, headline as headline_fn
+    from diamond_projections.observed_outcome import (
+        get_observed_stats, load_likelihood,
+    )
 
     feats = (
         build_hitter_features(use_cache=True)
@@ -757,13 +873,27 @@ def build_card_payload(
 
     gbm = load_gbm(player_type)
     calibrator = load_calibrator(player_type)
+    likelihood = load_likelihood(player_type)
+    obs = None
+    if likelihood is not None:
+        sess_local = Session()
+        try:
+            obs = get_observed_stats(sess_local, int(player_id), player_type)
+        finally:
+            sess_local.close()
 
     # Shared blend+calibrate path (same one the app's prospects table uses)
-    proj = _calibrated_project(model, gbm, calibrator, row, n_comps=n_comps)
+    proj = _calibrated_project(
+        model, gbm, calibrator, row, n_comps=n_comps,
+        likelihood=likelihood, observed_stats=obs,
+    )
 
     hl, hl_tier = headline_fn(proj["tier_probs"])
 
-    # Odds history (calibrate per stage)
+    # Odds history (calibrate per stage). Tier-8 is applied ONLY at the
+    # latest stage — earlier stages reflect "what we'd have predicted
+    # at that point in time" and weren't subject to current-day MLB
+    # rate-stat evidence.
     history = build_odds_history(model, feats, int(player_id), n_comps=n_comps)
     if calibrator is not None and history:
         _TIER_KEY = {
@@ -777,6 +907,7 @@ def build_card_payload(
         }
         # FV is a player-level attribute, constant across stages.
         fg_fv = row.get("fg_fv")
+        latest_stage = row.get("dev_stage")
         cal_history = []
         for entry in history:
             entry_probs = {t: entry.get(_TIER_KEY[t], 0) or 0 for t in _TIER_KEY}
@@ -786,6 +917,9 @@ def build_card_payload(
                 fg_fv=fg_fv,
                 dev_stage=entry.get("dev_stage"),
             )
+            if (likelihood is not None and obs is not None
+                    and entry.get("dev_stage") == latest_stage):
+                cal_probs = likelihood.update_with_hard_floor(cal_probs, obs)
             new_entry = dict(entry)
             for t, k in _TIER_KEY.items():
                 new_entry[k] = cal_probs[t]

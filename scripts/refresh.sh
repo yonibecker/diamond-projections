@@ -93,6 +93,10 @@ PY="${DIAMOND_PYTHON:-python3}"
     echo "--- fit-calibration"
     $PY -m diamond_projections.cli fit-calibration || \
       echo "fit-calibration failed (non-fatal); cards will use prior calibrator"
+
+    echo "--- fit-observed-outcome (Tier 8)"
+    $PY -m diamond_projections.cli fit-observed-outcome || \
+      echo "fit-observed-outcome failed (non-fatal); cards will use prior likelihood"
   else
     # Daily path still needs to clear the cache so feature rebuilds
     # pick up freshly recomputed factors.

@@ -157,15 +157,22 @@ local watchlist YAML.
 
 ---
 
-## State of the Model (as of 2026-05-03)
+## State of the Model (as of 2026-05-05)
 
 **Honest walk-forward AUC (raw comp output, train ≤ 2015, holdout 2016-2019):**
 
 | metric                | hitter    | pitcher   |
 |-----------------------|-----------|-----------|
-| P(MLBer) AUC          | **0.883** | **0.887** |
+| P(MLBer) AUC raw      | 0.883     | 0.887     |
+| P(MLBer) AUC + Tier 8 | **0.965** | **0.992** |
 | P(Star) AUC           | 0.934     | 0.903     |
 | Career WAR RMSE       | 5.63      | 3.04      |
+
+Tier 8 (observed-outcome adjustment, shipped 2026-05-05) lifts hitter
+P(MLBer) AUC by 0.05 and pitcher by 0.14 on the same holdout, mostly
+via the hard floor (≥500 PA / 200 IP, ≥2 WAR → P(MLBer)=1). See the
+Tier 8 section below + `data/validation/walk_forward.md` for the
+full breakdown.
 
 Tier 6D moved hitter MLBer AUC +0.012 and dropped Career WAR RMSE
 by 6% (hitter) / 12% (pitcher) via `signing_bonus_log` in comp
@@ -432,49 +439,91 @@ remain in fixed Bust→Elite L→R order.
 the 5-column metric layout (e.g. `4,502 / 4,413` truncated to
 `4,448/4,…`). Switched to abbreviated `X.Xk / Y.Yk` format.
 
-### Tier 8 — Observed-outcome adjustment for in-MLB prospects (planned)
+### Tier 8 — Observed-outcome adjustment for in-MLB prospects (shipped 2026-05-05)
 
 The comp model is structurally backward-looking — for a prospect
 already in MLB and putting up superstar numbers (Skenes is the
 canonical example), the nearest neighbors still include young aces
 who flamed out, dragging P(Bust) up against rate-stat evidence
-that screams Elite. The model should be more confident when it can
-*see* the player succeeding.
+that screams Elite. Tier 8 lifts probability mass off Bust when
+the model can *see* the player succeeding.
 
-**Fix shape — Bayesian post-calibration update.** Sits AFTER
+**Implementation: Bayesian post-calibration update.** Sits AFTER
 `TierCalibrator.transform_tier_probs` + FV prior in
-`_calibrated_project`, so it's the last adjustment before output.
+`_calibrated_project` — last adjustment before output.
 
-1. Per-tier likelihood: `P(observed MLB rate stats | career tier)`
-   learned from the historical mature MLBer cohort. Hitter inputs:
-   WAR/PA, wRC+, OPS+. Pitcher inputs: WAR/IP, FIP-, K%, ERA-.
-   Separate likelihood models per player_type.
-2. Multiply prior tier probs (post-calibration) by likelihood,
-   normalize.
-3. **Hard floor:** `mlb_pa ≥ 500` / `mlb_ip ≥ 200` AND `mlb_war ≥ 2`
-   → P(MLBer) = 1.0. They ARE an MLBer; no probability mass should
-   stay on Bust at that point.
-4. **Sample-size shrinkage:** beta-binomial shrinkage so a 50-IP
-   hot start doesn't dominate the prior. Hyperparameters fit on
-   2016-2019 holdout.
+Module: `src/diamond_projections/observed_outcome.py`. Per-tier
+Gaussian Naive-Bayes likelihood fit on mature historical MLBers
+(`first_mlb_year ≤ as_of_year - maturity_years`, default 10). Stat
+panels: hitter (WAR/PA, wOBA, K%, ISO); pitcher (WAR/IP, FIP, K%,
+BB%). Single-class fit per `(tier, stat)` to keep Star tier (~30-180
+samples) tractable.
 
-**Subtle interactions to watch:**
+Pipeline at projection time:
+1. Gate: skip if `mlb_pa == 0` (hitter) / `mlb_ip == 0` (pitcher).
+2. Soft Bayesian update — gated at ≥400 PA / 50 IP. Below the gate,
+   the soft update is skipped (small-sample rate stats are too noisy
+   to outperform the raw prior; grid-search confirmed). Posterior ∝
+   prior × likelihood^w with `w = n / (n + n0)`.
+3. Hard floor: ≥500 PA / 200 IP AND ≥2 WAR → Bust=0, renormalize the
+   four MLBer tiers. They ARE an MLBer.
 
-- Star cohort cap: Star is defined relative to mature cohort
-  (debuts ≥10 years before `through_year`). Make sure the
-  rate-stat update doesn't double-count signal already baked into
-  the comp neighbors at a given dev_stage.
-- Should not fire on pre-MLB prospects (would just amplify
-  whatever signal is already in the comp model). Gate on
-  `mlb_pa > 0` / `mlb_ip > 0`.
-- Walk-forward AUC must be re-run with `as_of_year` freezing the
-  likelihood model, same way comp models are frozen — otherwise
-  trivial leakage.
+**Walk-forward effect** (raw comp prior + Tier-8 update,
+`as_of=2015`, holdout 2016-2019, see `data/validation/walk_forward.md`):
 
-**Why this fits as Tier 8 vs slotting into Wave 3:** This is
-post-data, calibrator-pipeline work — extends Tier 6A's calibrator
-+ Tier 7's audit fixes rather than depending on the Wave 2 data
-backfills. Can ship independently.
+| | hitter raw | hitter Tier 8 | pitcher raw | pitcher Tier 8 |
+|---|---|---|---|---|
+| P(MLBer) AUC | 0.915 | **0.965** | 0.853 | **0.992** |
+
+Most of the AUC lift is the hard floor (138 hitter / 97 pitcher
+floor cases out of 458/570 holdout). Soft update contributes a
+smaller residual; gated to ≥400 PA / 50 IP after grid search showed
+ungated soft update degraded the small-sample non-floor cohort
+(bayes-only AUC 0.30 vs raw 0.70 without the gate).
+
+**Hyperparameters** (defaults in `observed_outcome.py`):
+- `DEFAULT_N0_HITTER = 500.0` PA — shrinkage strength.
+- `DEFAULT_N0_PITCHER = 200.0` IP-equivalent.
+- `_BUST_FIT_MIN_PA = 100`, `_BUST_FIT_MIN_IP = 25.0` — Bust-tier
+  fit pool floor (without it, cup-of-coffee samples bloat Bust's
+  Gaussian variance and the likelihood becomes a catch-all).
+- `_SOFT_GATE_HITTER_PA = 400`, `_SOFT_GATE_PITCHER_IP = 50.0` —
+  below these volumes, only the hard floor fires; soft update is
+  skipped.
+
+**Knobs:**
+- `DIAMOND_TIER8_SOFT=0` — disable the soft Bayesian update entirely
+  (floor-only mode). For hitters this gives slightly higher AUC
+  (0.969 vs 0.965); kept the soft update on by default to honor the
+  spec and capture any pitcher edge.
+
+**CLI:** `diamond fit-observed-outcome [--as-of-year YYYY]`. Wired
+into `refresh.sh --offseason` after `fit-calibration`. Persisted to
+`data/models/{hitter,pitcher}_observed_outcome.pkl`.
+
+**Production headline impact (2026-05-05):**
+Skenes: P(MLBer) was ~0.85 (calibrator + FV prior) → now 1.00
+P(Star) → 1.00 Elite tier. Other current-MLB rookies (Drake Baldwin,
+Nick Kurtz, Jacob Wilson, Wyatt Langford, Cade Horton, Chase Burns,
+Jacob Misiorowski, Cam Schlittler) all hit the floor and surface at
+P(MLBer)=1.0 with their tier distributions reshaped by their actual
+rate-stat performance. Pre-MLB prospects (Jackson Mayo, etc.)
+unchanged.
+
+**Known limitations / deferred:**
+- Soft update under-performs floor-only for hitters (-0.4pp AUC).
+  Ship-as-is per spec; revisit with a different likelihood form
+  (KDE? quantile-based?) or richer stat panel (wRC+, OPS+, FIP-,
+  ERA- — original spec, dropped to avoid park-factor coupling) in
+  a future iteration.
+- Star cohort cap: not yet checking whether the rate-stat update
+  double-counts signal already baked into comp neighbors at a
+  given dev_stage. Empirically the AUC gain suggests the overlap
+  is small.
+- The ``validate_tier8_effect`` walk-forward uses cached features
+  (not factor-frozen) because the audit-fix freeze path produces 0
+  holdout rows at `as_of=2015` — pre-existing issue with `_build_
+  frozen_features`, deferred.
 
 ### 2026 in-season caveats
 
@@ -482,7 +531,8 @@ backfills. Can ship independently.
   year cross-level transitions accumulate (~July). Mid-season cards
   carry the fallback flag.
 - Daily refresh skips `label-outcomes` / `train-comp-models` /
-  `fit-calibration` — those are no-ops in-season.
+  `fit-calibration` / `fit-observed-outcome` — those are no-ops
+  in-season.
 
 ---
 

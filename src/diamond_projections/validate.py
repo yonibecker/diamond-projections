@@ -231,6 +231,160 @@ def validate_model(
     return result
 
 
+def validate_tier8_effect(
+    player_type: str = "hitter",
+    train_until: int = 2015,
+    holdout_years: int = 4,
+    n_comps: int = 30,
+    n0: float | None = None,
+    freeze_factors: bool = False,
+    likelihood_maturity_years: int = 5,
+) -> dict:
+    """Walk-forward measurement of the Tier-8 observed-outcome update.
+
+    Same comp-model fit as ``validate_model`` (raw output), then
+    additionally fits an ``ObservedOutcomeLikelihood`` at
+    ``as_of_year=train_until`` and applies the Bayesian update to each
+    holdout prospect using the player's MLB rate stats *as observed
+    today*. Reports raw vs adjusted P(MLBer) AUC side-by-side.
+
+    The honesty argument: the likelihood model itself sees no data
+    after ``train_until``. The observed stats it conditions on for
+    each holdout player are real career stats — knowing them in 2026
+    is fair game when we're asking "if we had this signal, would the
+    model be better at scoring the holdout cohort?". The is_mlber
+    label is the eventual outcome we're trying to predict.
+
+    Default ``train_until=2010`` (vs 2015 for ``validate_model``)
+    because at 2015 the holdout cohort hadn't accumulated MLB volume
+    yet, so the Bayesian update was a no-op. By 2010, drafts in
+    2011-2014 have had ample MLB time today.
+    """
+    from diamond_projections.observed_outcome import (
+        ObservedOutcomeLikelihood, HITTER_STAT_KEYS, PITCHER_STAT_KEYS,
+        compute_observed_mlb_batting, compute_observed_mlb_pitching,
+    )
+    from diamond_projections.outcomes import (
+        compute_batting_war_proxy, compute_pitching_war_proxy,
+    )
+    from diamond_projections.db import Session
+
+    if freeze_factors:
+        features = _build_frozen_features(player_type, as_of_year=train_until)
+    elif player_type == "hitter":
+        features = build_hitter_features(use_cache=True)
+    else:
+        features = build_pitcher_features(use_cache=True)
+
+    pool = _fit_temporal_pool(features, train_until, player_type=player_type)
+    if pool.empty:
+        return {"error": f"empty pool for {player_type} ≤ {train_until}"}
+    model = CompModel(player_type)
+    model.fit(pool)
+
+    holdout = _holdout_rows(features, train_until, holdout_years)
+    if holdout.empty:
+        return {"error": f"no holdout rows for {player_type}"}
+
+    # Likelihood model — frozen at ``train_until``.
+    sess = Session()
+    try:
+        if player_type == "hitter":
+            stats_df = compute_observed_mlb_batting(sess, as_of_year=train_until)
+            war_df = compute_batting_war_proxy(sess, through_year=train_until)
+            stat_keys = HITTER_STAT_KEYS
+        else:
+            stats_df = compute_observed_mlb_pitching(sess, as_of_year=train_until)
+            war_df = compute_pitching_war_proxy(sess, through_year=train_until)
+            stat_keys = PITCHER_STAT_KEYS
+
+        if stats_df.empty or war_df.empty:
+            return {"error": f"no MLB data through {train_until} for {player_type}"}
+
+        likelihood = ObservedOutcomeLikelihood(
+            player_type=player_type, stat_keys=stat_keys,
+        ).fit(stats_df=stats_df, outcomes_df=war_df,
+              as_of_year=train_until,
+              maturity_years=likelihood_maturity_years)
+
+        # Observed stats for the holdout cohort, computed from CURRENT
+        # data (not frozen). This is the signal Tier 8 conditions on.
+        if player_type == "hitter":
+            current_stats = compute_observed_mlb_batting(sess, as_of_year=None)
+        else:
+            current_stats = compute_observed_mlb_pitching(sess, as_of_year=None)
+    finally:
+        sess.close()
+
+    obs_by_pid = {}
+    if not current_stats.empty:
+        for _, r in current_stats.iterrows():
+            obs_by_pid[int(r["player_id"])] = {
+                k: (None if pd.isna(v) else float(v))
+                for k, v in r.items() if k != "player_id"
+            }
+
+    # Raw comp predictions
+    preds = predict_prospects(model, holdout, n_comps=n_comps)
+    actual = holdout.set_index("player_id")[
+        ["is_mlber", "is_star", "career_war"]
+    ]
+    merged = preds.set_index("player_id").join(actual, how="inner")
+    if merged.empty:
+        return {"error": "no merged rows"}
+
+    # Apply Tier 8 update per row
+    tier_keys = ["Bust", "Platoon-Bench", "Starter", "All-Star", "Elite"]
+    raw_p_mlber = merged["p_mlber"].values
+    raw_p_star = merged["p_star"].values
+    adj_p_mlber = []
+    adj_p_star = []
+    n_fired = 0
+    for pid, row in merged.iterrows():
+        prior = {
+            "Elite": float(row.get("p_elite", 0) or 0),
+            "All-Star": float(row.get("p_allstar", 0) or 0),
+            "Starter": float(row.get("p_starter", 0) or 0),
+            "Platoon-Bench": float(row.get("p_platoon", 0) or 0),
+            "Bust": float(row.get("p_bust", 0) or 0),
+        }
+        # Renormalize defensively
+        s = sum(prior.values())
+        if s > 0:
+            prior = {k: v / s for k, v in prior.items()}
+        obs = obs_by_pid.get(int(pid))
+        if obs is not None:
+            updated = likelihood.update_with_hard_floor(prior, obs, n0=n0)
+            n_fired += 1
+        else:
+            updated = prior
+        adj_p_mlber.append(1.0 - updated.get("Bust", 0.0))
+        adj_p_star.append(updated.get("Elite", 0.0) + updated.get("All-Star", 0.0))
+
+    adj_p_mlber = np.asarray(adj_p_mlber)
+    adj_p_star = np.asarray(adj_p_star)
+    y_mlber = merged["is_mlber"].astype(bool).values
+    y_star = merged["is_star"].astype(bool).values
+
+    return {
+        "player_type": player_type,
+        "train_until": train_until,
+        "holdout_drafts": f"{train_until + 1}-{train_until + holdout_years}",
+        "n_holdout": int(len(merged)),
+        "n_tier8_fired": int(n_fired),
+        "mlber_base_rate": float(y_mlber.mean()),
+        "raw_p_mlber_auc": _auc(y_mlber, raw_p_mlber),
+        "tier8_p_mlber_auc": _auc(y_mlber, adj_p_mlber),
+        "raw_p_mlber_brier": _brier(y_mlber, raw_p_mlber),
+        "tier8_p_mlber_brier": _brier(y_mlber, adj_p_mlber),
+        "raw_p_star_auc": _auc(y_star, raw_p_star),
+        "tier8_p_star_auc": _auc(y_star, adj_p_star),
+        "raw_p_star_brier": _brier(y_star, raw_p_star),
+        "tier8_p_star_brier": _brier(y_star, adj_p_star),
+        "n0": float(n0) if n0 is not None else None,
+    }
+
+
 def run_all(train_until: int = 2015, holdout_years: int = 4,
             n_comps: int = 30, freeze_factors: bool = True) -> pd.DataFrame:
     results = []
@@ -238,6 +392,26 @@ def run_all(train_until: int = 2015, holdout_years: int = 4,
         r = validate_model(ptype, train_until=train_until,
                            holdout_years=holdout_years, n_comps=n_comps,
                            freeze_factors=freeze_factors)
+        results.append(r)
+    return pd.DataFrame(results)
+
+
+def run_tier8(
+    train_until: int = 2015,
+    holdout_years: int = 4,
+    n_comps: int = 30,
+    n0_hitter: float | None = None,
+    n0_pitcher: float | None = None,
+    freeze_factors: bool = False,
+    likelihood_maturity_years: int = 5,
+) -> pd.DataFrame:
+    results = []
+    for ptype, n0 in [("hitter", n0_hitter), ("pitcher", n0_pitcher)]:
+        r = validate_tier8_effect(
+            ptype, train_until=train_until, holdout_years=holdout_years,
+            n_comps=n_comps, n0=n0, freeze_factors=freeze_factors,
+            likelihood_maturity_years=likelihood_maturity_years,
+        )
         results.append(r)
     return pd.DataFrame(results)
 

@@ -819,6 +819,25 @@ def generate_cards(player: str | None, player_id: int | None,
         # AFTER the GBM blend so both ensemble and calibration are live.
         calibrator = load_calibrator(ptype)
 
+        # Tier-8 observed-outcome likelihood (Bayesian update for
+        # in-MLB prospects). Sits AFTER the calibrator so it operates
+        # on calibrated probabilities. ``observed_stats_by_pid`` is the
+        # per-player MLB rate-stat cache, pre-fetched once per type.
+        from diamond_projections.observed_outcome import (
+            _observed_bat_cache, _observed_pit_cache, load_likelihood,
+        )
+        likelihood = load_likelihood(ptype)
+        observed_stats_by_pid: dict[int, dict] = {}
+        if likelihood is not None:
+            obs_df = (_observed_bat_cache(session) if ptype == "hitter"
+                      else _observed_pit_cache(session))
+            if not obs_df.empty:
+                for _, r in obs_df.iterrows():
+                    observed_stats_by_pid[int(r["player_id"])] = {
+                        k: (None if pd.isna(v) else float(v))
+                        for k, v in r.items() if k != "player_id"
+                    }
+
         # Render each card
         for _, row in latest.iterrows():
             pid = int(row["player_id"])
@@ -860,10 +879,10 @@ def generate_cards(player: str | None, player_id: int | None,
                     tp = {k: v / s for k, v in tp.items()}
                 proj["tier_probs"] = tp
 
-            # Apply calibration LAST (after any GBM blend). Isotonic
-            # calibrator re-anchors P(MLBer) and P(Star) against the
-            # empirical rates in the 2011–2015 holdout, then rescales
-            # the tier distribution to match.
+            # Apply calibration after any GBM blend. Isotonic calibrator
+            # re-anchors P(MLBer) and P(Star) against the empirical rates
+            # in the 2011–2015 holdout, then rescales the tier
+            # distribution to match.
             if calibrator is not None:
                 level_rank_now = row.get("highest_level_rank")
                 proj["tier_probs"] = calibrator.transform_tier_probs(
@@ -872,18 +891,28 @@ def generate_cards(player: str | None, player_id: int | None,
                     fg_fv=row.get("fg_fv"),
                     dev_stage=row.get("dev_stage"),
                 )
-                proj["p_mlber"] = 1.0 - proj["tier_probs"]["Bust"]
-                proj["p_star"] = (
-                    proj["tier_probs"]["Elite"]
-                    + proj["tier_probs"]["All-Star"]
+            # Tier-8 observed-outcome update goes LAST so it operates on
+            # the already-calibrated (and FV-prior-blended) probabilities.
+            obs_stats = observed_stats_by_pid.get(pid) if likelihood else None
+            if likelihood is not None and obs_stats is not None:
+                proj["tier_probs"] = likelihood.update_with_hard_floor(
+                    proj["tier_probs"], obs_stats,
                 )
+            proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
+            proj["p_star"] = (
+                proj["tier_probs"].get("Elite", 0.0)
+                + proj["tier_probs"].get("All-Star", 0.0)
+            )
             hl, hl_tier = headline(proj["tier_probs"])
             # Odds history
             history = build_odds_history(model, feat_df, pid, n_comps=n_comps)
             # Calibrate each stage in the history so the trajectory
             # bars stay consistent with the calibrated headline. Use
             # the per-stage level_rank so earlier stages (lower level)
-            # can get a different (more aggressive) shrinkage.
+            # can get a different (more aggressive) shrinkage. Tier-8
+            # is applied ONLY at the latest stage — earlier stages
+            # reflect "what we'd have predicted at that point in time"
+            # and weren't subject to today's MLB rate-stat evidence.
             if calibrator is not None:
                 _TIER_KEY = {
                     "Elite": "p_elite", "All-Star": "p_allstar",
@@ -899,6 +928,7 @@ def generate_cards(player: str | None, player_id: int | None,
                 }
                 # FV is a player-level attribute, constant across stages.
                 fg_fv = row.get("fg_fv")
+                latest_stage = row.get("dev_stage")
                 cal_history = []
                 for entry in history:
                     entry_probs = {
@@ -912,6 +942,11 @@ def generate_cards(player: str | None, player_id: int | None,
                         fg_fv=fg_fv,
                         dev_stage=entry.get("dev_stage"),
                     )
+                    if (likelihood is not None and obs_stats is not None
+                            and entry.get("dev_stage") == latest_stage):
+                        cal_probs = likelihood.update_with_hard_floor(
+                            cal_probs, obs_stats,
+                        )
                     new_entry = dict(entry)
                     for t, k in _TIER_KEY.items():
                         new_entry[k] = cal_probs[t]
@@ -1869,6 +1904,34 @@ def fit_calibration(train_until: int, holdout_years: int, n_comps: int):
                              holdout_years=holdout_years, n_comps=n_comps)
         path = save_calibrator(cal, ptype)
         click.echo(f"Saved {ptype} calibrator: {path}")
+
+
+@cli.command("fit-observed-outcome")
+@click.option("--as-of-year", type=int, default=None,
+              help="Freeze stats at this year (default: current year).")
+@click.option("--maturity-years", type=int, default=10,
+              help="Players whose first MLB year is later than "
+                   "as_of_year - maturity_years are excluded (their "
+                   "tier label is still shifting).")
+def fit_observed_outcome(as_of_year: int | None, maturity_years: int):
+    """Fit Tier-8 per-tier observed-outcome likelihoods."""
+    from diamond_projections.db import Session
+    from diamond_projections.observed_outcome import (
+        fit_observed_outcome_models, save_likelihood,
+    )
+    sess = Session()
+    try:
+        models = fit_observed_outcome_models(
+            sess, as_of_year=as_of_year, maturity_years=maturity_years,
+        )
+    finally:
+        sess.close()
+    for ptype, lk in models.items():
+        path = save_likelihood(lk, ptype)
+        click.echo(
+            f"Saved {ptype} likelihood: {path} "
+            f"(n_fit={lk.n_fit}, tiers={list(lk.tier_params)})"
+        )
 
 
 @cli.command("value")
