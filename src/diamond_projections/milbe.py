@@ -1343,12 +1343,72 @@ def _solve_factors_wls(
     return factors
 
 
+_KALMAN_PRIOR_STRENGTH = 30  # effective sample size of the prior-year factor
+
+
+def _apply_kalman_blend(
+    factors: dict[tuple[str, int], float],
+    cells: list[tuple[str, int]],
+    cell_transitions: dict[tuple[str, int], int],
+    cell_players: dict[tuple[str, int], int],
+    target_year: int,
+    prior_strength: int = _KALMAN_PRIOR_STRENGTH,
+) -> tuple[dict[tuple[str, int], float], set[tuple[str, int]]]:
+    """Kalman-shrink ``target_year`` factors toward the prior year's
+    same-league factor when the current year has partial sample.
+
+    Tier 6B #11 / Wave 3 (shipped 2026-05-06). Mid-season ``target_year``
+    cells (e.g. 2026 in May) accumulate transitions slowly — the WLS
+    solver returns a noisy point estimate that the existing
+    ``_apply_fallbacks`` would replace wholesale with the prior-year
+    factor. Kalman blending preserves the partial-sample signal:
+
+        w = n / (n + n0)
+        blended = w * fitted_target + (1 - w) * prior_year_factor
+
+    where ``n0 = prior_strength``. As ``n`` grows, the blend slides
+    from the prior toward the fitted target. ``n0 = 30`` was picked
+    so that ~30 in-season transitions is when we start trusting the
+    target year's WLS more than the prior year's anchor.
+
+    Cells with ``n >= MIN_TRANSITIONS_CELL`` are already trusted and
+    untouched. Cells with ``n == 0`` are left for ``_apply_fallbacks``.
+    Domestic + foreign-pro cells alike — there's no league-specific
+    branch because the shrinkage formula is volume-aware.
+    """
+    blended = dict(factors)
+    blended_cells: set[tuple[str, int]] = set()
+    for cell in cells:
+        league, year = cell
+        if year != target_year:
+            continue
+        n = cell_transitions.get(cell, 0)
+        if n == 0:
+            continue  # no data to blend — fallback path will handle
+        # If already trusted under the appropriate threshold, leave alone.
+        min_t = (MIN_TRANSITIONS_CELL_FOREIGN_PRO
+                 if league in FOREIGN_PRO_LEAGUES
+                 else MIN_TRANSITIONS_CELL)
+        if n >= min_t:
+            continue
+        prior_cell = (league, year - 1)
+        prior = factors.get(prior_cell)
+        if prior is None or prior <= 0:
+            continue  # no anchor; fallback handles
+        target = factors.get(cell, 1.0)
+        w = float(n) / (float(n) + float(prior_strength))
+        blended[cell] = w * target + (1.0 - w) * prior
+        blended_cells.add(cell)
+    return blended, blended_cells
+
+
 def _apply_fallbacks(
     factors: dict[tuple[str, int], float],
     cells: list[tuple[str, int]],
     cell_transitions: dict[tuple[str, int], int],
     cell_players: dict[tuple[str, int], int],
     cell_levels: dict[tuple[str, int], str],
+    skip_cells: set[tuple[str, int]] | None = None,
 ) -> tuple[dict[tuple[str, int], float], set[tuple[str, int]]]:
     """Replace sparse-cell factors with safer fallbacks.
 
@@ -1405,7 +1465,14 @@ def _apply_fallbacks(
 
     fallbacks: set[tuple[str, int]] = set()
     adjusted = dict(factors)
+    skip = skip_cells or set()
     for cell in cells:
+        if cell in skip:
+            # Kalman blended this cell already; preserve the blended
+            # value but mark as fallback so the confidence flag stays
+            # honest (intermediate trust — partial sample + prior).
+            fallbacks.add(cell)
+            continue
         nt = cell_transitions.get(cell, 0)
         np_ = cell_players.get(cell, 0)
         league, year = cell
@@ -1564,9 +1631,28 @@ def run_league_season_engine(
         logger.info("[%s] Solving WLS for %d cells...", kind, len(cells))
         factors = _solve_factors_wls(equations, cells)
 
-        # Apply fallbacks
+        # Kalman blend partial-sample current-year cells toward the
+        # prior year's same-league factor. Tier 6B #11. ``as_of_year``
+        # is the implicit target — when None, use the max year seen in
+        # the data. ``_apply_fallbacks`` runs after this so the n=0
+        # cells (which Kalman skipped) still get carry-forward.
+        target_year = (
+            int(as_of_year) if as_of_year is not None
+            else max((y for _, y in cells), default=0)
+        )
+        kalman_cells: set[tuple[str, int]] = set()
+        if target_year:
+            factors, kalman_cells = _apply_kalman_blend(
+                factors, cells, cell_transitions, cell_players,
+                target_year=target_year,
+            )
+
+        # Apply fallbacks (Kalman-blended cells skipped — they keep
+        # their partial-sample blend instead of being overwritten by
+        # carry-forward).
         factors, fallbacks = _apply_fallbacks(
             factors, cells, cell_transitions, cell_players, cell_levels,
+            skip_cells=kalman_cells,
         )
         out[f"{kind}_factors"] = factors
 
