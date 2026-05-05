@@ -195,22 +195,31 @@ calibrator only — raw comp AUCs structurally unchanged.
 
 **Active known limitations** (also on Methodology page):
 
-1. **Foreign-pro pipeline + comp pool fixed.** As of 2026-05-03 the
-   `international_*` schema holds 1,797 seasons (JPCL/JPPL/KBO/
-   CPBL). MiLBe consumes them in the WLS factor fit; features.py
-   aggregates them per (player, dev_stage). The comp pool now also
-   admits foreign-pro vets (Nomo, Iwakuma, Tanaka, Maeda, Senga,
-   Ryu) regardless of `min_draft_year` and a heavy-weight
-   `is_foreign_pro_origin` distance feature (5.0) routes current
-   foreign-pro prospects to those veteran comps. Sasaki and similar
-   no longer collapse to 0% MLBer. **Remaining caveat:** active NPB
-   vets with thin MLB samples still project from their LATEST stage
-   (a few months of MLB rookie struggles), so Sasaki's headline
-   reads ~3% rather than reflecting his peak NPB FIP 1.05. The
-   trajectory view shows the full picture; headline is misleading
-   for NPB vets in their first MLB year. Fix would be either
-   weighting earlier dev-stage rows or surfacing a "thin MLB
-   sample" warning more prominently.
+1. **Foreign-pro pipeline + comp pool fixed; Tier 8 helped established
+   vets.** As of 2026-05-03 the `international_*` schema holds 1,797
+   seasons (JPCL/JPPL/KBO/CPBL). MiLBe consumes them in the WLS
+   factor fit; features.py aggregates them per (player, dev_stage).
+   The comp pool now also admits foreign-pro vets (Nomo, Iwakuma,
+   Tanaka, Maeda, Senga, Ryu) regardless of `min_draft_year` and a
+   heavy-weight `is_foreign_pro_origin` distance feature (5.0)
+   routes current foreign-pro prospects to those veteran comps.
+
+   **Tier 8 effect (2026-05-05 audit):** for NPB vets who've
+   crossed the MLBer floor (≥200 IP / 500 PA, ≥2 WAR), Tier 8
+   correctly puts them at P(MLBer)=1.0. Verified: Yamamoto (Elite),
+   Imanaga (Starter), Senga (Starter), Yoshida (Starter).
+
+   **Remaining caveat:** vets in their FIRST MLB year still
+   project from their latest stage (the partial MLB sample),
+   ignoring their NPB track record. Sasaki: 84 IP MLB total
+   (below floor, below 50-IP soft gate when applied to MLB rate
+   stats that are actively bad), reads P(MLBer)≈0.26 despite
+   peak NPB FIP 1.05 at Draft+2. Sugano: 35 yo, just debuted in
+   MLB 2025 — also reads ~0.01. The deeper fix is dev-stage-aware
+   feature selection: for `is_foreign_pro_origin=True` vets, pick
+   the dev_stage with peak signal (most pro IP/PA) rather than
+   `idxmax(dev_stage_rank)`. Risks breaking the working cases
+   (Yamamoto et al), so deferred to a careful design pass.
 2. **High-end international amateurs** start in bust-dominated
    populations (DSL/FCL). Partly mitigated by a hand-coded FV →
    outcome-rate prior (Tier 5 #2). The deeper calibrator bug that

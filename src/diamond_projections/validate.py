@@ -104,16 +104,40 @@ def _fit_temporal_pool(
 def _holdout_rows(features: pd.DataFrame,
                   train_until: int,
                   holdout_years: int = 4) -> pd.DataFrame:
-    """Rows for players drafted in the window just after train_until."""
+    """Rows for players drafted in the window just after train_until.
+
+    Returns one row per player at their most mature dev stage. Used by
+    the published walk-forward AUC. See ``_holdout_rows_stratified``
+    for the regime that matches production calibration (per-stage rows).
+    """
     mask = (
         (features["effective_draft_year"] > train_until)
         & (features["effective_draft_year"] <= train_until + holdout_years)
         & features["has_outcome"]
     )
     held = features[mask].copy()
-    # One row per player: their most mature dev stage
     idx = held.groupby("player_id")["dev_stage_rank"].idxmax()
     return held.loc[idx]
+
+
+def _holdout_rows_stratified(features: pd.DataFrame,
+                             train_until: int,
+                             holdout_years: int = 4) -> pd.DataFrame:
+    """Holdout with one row per (player_id, dev_stage).
+
+    Production ``TierCalibrator`` (post-Tier-6A) fits on all stages a
+    historical player passed through, not just their most mature one.
+    Validating with ``_holdout_rows`` (idxmax) under-represents
+    early-stage difficulty because Draft+0/+1 rows of eventual MLBers
+    are excluded entirely from the comparison. This stratified variant
+    keeps every stage so the per-stage AUC can be reported.
+    """
+    mask = (
+        (features["effective_draft_year"] > train_until)
+        & (features["effective_draft_year"] <= train_until + holdout_years)
+        & features["has_outcome"]
+    )
+    return features[mask].copy()
 
 
 def _build_frozen_features(
@@ -229,6 +253,88 @@ def validate_model(
         )),
     }
     return result
+
+
+def validate_model_stratified(
+    player_type: str = "hitter",
+    train_until: int = 2015,
+    holdout_years: int = 4,
+    n_comps: int = 30,
+    freeze_factors: bool = False,
+) -> dict:
+    """Per-stage walk-forward validation.
+
+    Mirrors ``validate_model`` but evaluates AUC at each ``dev_stage``
+    of the holdout cohort separately. The published headline AUC uses
+    one row per player (their most mature stage) which over-weights
+    AAA/MLB-stage prospects who already have rich signal. Stratified
+    AUC shows the model's actual difficulty curve across stages —
+    Draft+0 prospects with thin pro samples should (and do) score
+    lower than AAA-stage ones. The production calibrator is fit on
+    stratified holdout, so this is the validation regime that matches
+    deployment.
+    """
+    if freeze_factors:
+        features = _build_frozen_features(player_type, as_of_year=train_until)
+    elif player_type == "hitter":
+        features = build_hitter_features(use_cache=True)
+    else:
+        features = build_pitcher_features(use_cache=True)
+
+    pool = _fit_temporal_pool(features, train_until, player_type=player_type)
+    if pool.empty:
+        return {"error": f"empty pool for {player_type}"}
+    model = CompModel(player_type)
+    model.fit(pool)
+
+    # All stages of the holdout cohort, not just idxmax.
+    holdout = _holdout_rows_stratified(features, train_until, holdout_years)
+    if holdout.empty:
+        return {"error": f"no holdout rows for {player_type}"}
+
+    preds = predict_prospects(model, holdout, n_comps=n_comps)
+    actual = holdout[
+        ["player_id", "dev_stage", "is_mlber", "is_star", "career_war"]
+    ]
+    merged = preds.merge(
+        actual, on=["player_id", "dev_stage"], how="inner",
+        suffixes=("", "_actual"),
+    )
+    if merged.empty:
+        return {"error": "no merged rows"}
+
+    # Per-stage AUC + the pooled (idxmax-equivalent) reference.
+    by_stage: dict[str, dict] = {}
+    for stage, sub in merged.groupby("dev_stage"):
+        y_mlber = sub["is_mlber"].astype(bool).values
+        y_star = sub["is_star"].astype(bool).values
+        by_stage[str(stage)] = {
+            "n": int(len(sub)),
+            "mlber_rate": float(y_mlber.mean()) if len(y_mlber) else float("nan"),
+            "p_mlber_auc": _auc(y_mlber, sub["p_mlber"].values),
+            "p_star_auc": _auc(y_star, sub["p_star"].values),
+            "p_mlber_brier": _brier(y_mlber, sub["p_mlber"].values),
+            "career_war_rmse": _rmse(
+                sub["career_war"].values, sub["projected_career_war"].values,
+            ),
+        }
+
+    # Pooled-stratified AUC (across all stages, treating each row
+    # independently). This is what the production calibrator effectively
+    # sees during fit. Different from the idxmax-per-player published AUC.
+    y_mlber = merged["is_mlber"].astype(bool).values
+    y_star = merged["is_star"].astype(bool).values
+    return {
+        "player_type": player_type,
+        "train_until": train_until,
+        "holdout_drafts": f"{train_until + 1}-{train_until + holdout_years}",
+        "n_pool": int(len(pool)),
+        "n_holdout_stratified": int(len(merged)),
+        "n_unique_players": int(merged["player_id"].nunique()),
+        "p_mlber_auc_pooled": _auc(y_mlber, merged["p_mlber"].values),
+        "p_star_auc_pooled": _auc(y_star, merged["p_star"].values),
+        "by_stage": by_stage,
+    }
 
 
 def validate_tier8_effect(

@@ -5,7 +5,8 @@ Generated: 2026-05-05
 ## Raw comp output (no calibration, no Tier 8)
 
 These are the structurally-invariant numbers — they don't move when
-the calibrator or Tier-8 likelihood change.
+the calibrator or Tier-8 likelihood change. One row per player at
+their most mature dev stage (`idxmax(dev_stage_rank)`).
 
 | metric | hitter | pitcher |
 |---|---|---|
@@ -20,6 +21,53 @@ the calibrator or Tier-8 likelihood change.
 | P(Star) Brier | 0.068 | 0.049 |
 | Career WAR RMSE | 5.628 | 3.042 |
 | Career WAR MAE | 3.387 | 1.805 |
+
+## Stage-stratified walk-forward (matches production calibrator)
+
+The headline AUC above uses one row per player at their most mature
+dev stage, which over-weights AAA/MLB-stage prospects already rich
+with signal. The production ``TierCalibrator`` (post-Tier-6A) is fit
+on EVERY stage a player passed through. This per-stage breakdown is
+the validation regime that matches deployment. Run via
+``validate_model_stratified``; produced 2026-05-05.
+
+**Hitter** (pool 7785, 2088 stratified rows / 458 unique players):
+
+| stage | n | MLBer rate | P(MLBer) AUC | P(Star) AUC | Brier |
+|---|---|---|---|---|---|
+| Draft+0  | 315 | 0.33 | 0.588 | 0.628 | 0.254 |
+| Draft+1  | 319 | 0.32 | 0.629 | 0.767 | 0.232 |
+| Draft+2  | 329 | 0.34 | 0.670 | 0.750 | 0.220 |
+| Draft+3  | 339 | 0.33 | 0.793 | 0.862 | 0.194 |
+| Draft+4  | 345 | 0.34 | 0.858 | 0.900 | 0.170 |
+| Draft+5+ | 441 | 0.31 | 0.932 | 0.940 | 0.132 |
+| **pooled** | 2088 | 0.33 | **0.775** | **0.828** | — |
+
+**Pitcher** (pool 8857, 2304 stratified rows / 570 unique players):
+
+| stage | n | MLBer rate | P(MLBer) AUC | P(Star) AUC | Brier |
+|---|---|---|---|---|---|
+| Draft+0  | 242 | 0.13 | 0.468 | 0.479 | 0.245 |
+| Draft+1  | 373 | 0.19 | 0.538 | 0.503 | 0.272 |
+| Draft+2  | 368 | 0.19 | 0.622 | 0.527 | 0.266 |
+| Draft+3  | 387 | 0.19 | 0.714 | 0.646 | 0.251 |
+| Draft+4  | 388 | 0.18 | 0.841 | 0.705 | 0.278 |
+| Draft+5+ | 546 | 0.17 | 0.847 | 0.890 | 0.325 |
+| **pooled** | 2304 | 0.18 | **0.700** | **0.694** | — |
+
+Two findings worth flagging:
+
+1. **Pitcher Draft+0 AUC is below 0.5** — pre-pro pitcher projection
+   from the comp model is literally worse than random. The headline
+   0.887 was masking this with the rich Draft+5+ signal. Consequence
+   for any future amateur draft / Draft+0 features (e.g. mock-draft
+   tooling): expect minimal model headroom; lean on scouting grades
+   and signing bonus, not pro-stat-derived signal that doesn't exist
+   yet at Draft+0.
+
+2. **Hitter Draft+0 AUC of 0.59** is also weak; signal grows
+   monotonically through Draft+5+ (0.93). The published 0.88 single
+   number is largely the Draft+5+ contribution.
 
 ## Tier 8 effect (raw comp + observed-outcome adjustment)
 

@@ -42,7 +42,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import select
 
-from diamond_projections.config import MODEL_DIR
+from diamond_projections.config import CACHE_DIR, MODEL_DIR
 from diamond_projections.metrics import BattingLine, PitchingLine, calc_fip, calc_woba
 from diamond_projections.model import TIERS, tier_from_outcome
 from diamond_projections.models import BattingStats, PitchingStats, Season
@@ -108,12 +108,49 @@ PITCHER_STAT_KEYS = ("war_per_ip", "fip", "k_pct", "bb_pct")
 
 
 # ---------------------------------------------------------------------------
+# Disk cache for the observed-stats DataFrames. ``compute_observed_mlb_*``
+# scans every MLB season for every player; on a 50K-player DB that's
+# ~75s. Persisting the result to parquet drops cold-start time for
+# Streamlit / generate-cards back near pre-Tier-8 levels. Cache key is
+# the same DB-state hash used by features.py so a refresh that changes
+# stats invalidates both caches together.
+# ---------------------------------------------------------------------------
+
+def _observed_cache_version() -> str:
+    """Reuse the features.py cache hash — same DB state changes
+    invalidate both. Imported lazily to avoid circular-import risk."""
+    from diamond_projections.features import _cache_version
+    return _cache_version()
+
+
+def _observed_cache_path(name: str, as_of_year: int | None) -> Path:
+    suffix = "" if as_of_year is None else f"_asof{as_of_year}"
+    return CACHE_DIR / f"observed_{name}{suffix}_{_observed_cache_version()}.parquet"
+
+
+def _load_observed_cache(name: str, as_of_year: int | None) -> pd.DataFrame | None:
+    path = _observed_cache_path(name, as_of_year)
+    if path.exists():
+        logger.info("Loading cached observed_%s from %s", name, path)
+        return pd.read_parquet(path)
+    return None
+
+
+def _save_observed_cache(df: pd.DataFrame, name: str, as_of_year: int | None) -> None:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    path = _observed_cache_path(name, as_of_year)
+    df.to_parquet(path, index=False)
+    logger.info("Cached observed_%s to %s (%d rows)", name, path, len(df))
+
+
+# ---------------------------------------------------------------------------
 # MLB-only stat extraction
 # ---------------------------------------------------------------------------
 
 def compute_observed_mlb_batting(
     session,
     as_of_year: int | None = None,
+    use_cache: bool = True,
 ) -> pd.DataFrame:
     """Per-player MLB-only career rate stats for hitters.
 
@@ -121,7 +158,15 @@ def compute_observed_mlb_batting(
     stats Tier 8 uses (wOBA, K%, ISO) on top of WAR / PA / peak_war.
     Filtered to ``Season.level == 'MLB'``; if ``as_of_year`` is given,
     seasons strictly after that year are excluded.
+
+    Result is cached to ``data/cache/observed_batting_*.parquet`` keyed
+    by DB-state hash + ``as_of_year``. Pass ``use_cache=False`` to
+    force recomputation (used by refresh hooks).
     """
+    if use_cache:
+        cached = _load_observed_cache("batting", as_of_year)
+        if cached is not None:
+            return cached
     stmt = (
         select(
             Season.player_id, Season.year,
@@ -191,15 +236,27 @@ def compute_observed_mlb_batting(
     out["mlb_war"] = out["career_war"].fillna(0.0).astype(float)
     out["mlb_peak_war"] = out["peak_war"].fillna(0.0).astype(float)
     out["war_per_pa"] = out["mlb_war"] / out["mlb_pa"].replace(0, np.nan)
-    return out[["player_id", "mlb_pa", "mlb_war", "mlb_peak_war",
-                "war_per_pa", "woba", "k_pct", "iso"]]
+    out = out[["player_id", "mlb_pa", "mlb_war", "mlb_peak_war",
+               "war_per_pa", "woba", "k_pct", "iso"]]
+    if use_cache:
+        _save_observed_cache(out, "batting", as_of_year)
+    return out
 
 
 def compute_observed_mlb_pitching(
     session,
     as_of_year: int | None = None,
+    use_cache: bool = True,
 ) -> pd.DataFrame:
-    """Per-player MLB-only career rate stats for pitchers."""
+    """Per-player MLB-only career rate stats for pitchers.
+
+    Cached to ``data/cache/observed_pitching_*.parquet`` keyed by
+    DB-state hash + ``as_of_year``.
+    """
+    if use_cache:
+        cached = _load_observed_cache("pitching", as_of_year)
+        if cached is not None:
+            return cached
     stmt = (
         select(
             Season.player_id, Season.year,
@@ -263,8 +320,11 @@ def compute_observed_mlb_pitching(
     out["mlb_war"] = out["career_war"].fillna(0.0).astype(float)
     out["mlb_peak_war"] = out["peak_war"].fillna(0.0).astype(float)
     out["war_per_ip"] = out["mlb_war"] / out["mlb_ip"].replace(0, np.nan)
-    return out[["player_id", "mlb_ip", "mlb_war", "mlb_peak_war",
-                "war_per_ip", "fip", "k_pct", "bb_pct"]]
+    out = out[["player_id", "mlb_ip", "mlb_war", "mlb_peak_war",
+               "war_per_ip", "fip", "k_pct", "bb_pct"]]
+    if use_cache:
+        _save_observed_cache(out, "pitching", as_of_year)
+    return out
 
 
 # ---------------------------------------------------------------------------
