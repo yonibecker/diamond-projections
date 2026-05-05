@@ -1803,6 +1803,56 @@ def backfill_bonuses_cmd(years: str, max_round: int, rate_limit_s: float):
             click.echo(f"    {y} r{rd} p{pk}: {name}")
 
 
+@cli.command("backfill-fv")
+@click.option("--years", type=str, default="2017-2018",
+              help="Year range, e.g. '2017-2018' or single '2018'. "
+                   "FG archive only serves 2017+ on this URL pattern.")
+@click.option("--rate-limit-s", type=float, default=2.5,
+              help="Seconds between FG board fetches (>=2.0 enforced "
+                   "by spec).")
+@click.option("--in-season", is_flag=True,
+              help="Fetch the in-season (mid-year) update instead of "
+                   "the preseason board.")
+def backfill_fv_cmd(years: str, rate_limit_s: float, in_season: bool):
+    """Scrape archived FanGraphs prospect boards and populate
+    ScoutingGrades for HISTORICAL prospects (graduated / washed-out
+    cohorts) without an existing row. Idempotent — never mutates
+    existing rows."""
+    from diamond_projections.fv_backfill import backfill
+
+    if "-" in years:
+        lo, hi = years.split("-", 1)
+        year_range = list(range(int(lo), int(hi) + 1))
+    else:
+        year_range = [int(years)]
+
+    if rate_limit_s < 2.0:
+        click.echo(f"rate-limit-s={rate_limit_s} < 2s; bumping to 2.0")
+        rate_limit_s = 2.0
+
+    click.echo(f"FV backfill scope: years={year_range} "
+               f"in_season={in_season} rate_limit_s={rate_limit_s}")
+
+    report = backfill(
+        years=year_range, rate_limit_s=rate_limit_s, in_season=in_season,
+    )
+
+    click.echo()
+    click.echo(f"Total fetched prospects: {report.fetched_prospects}")
+    click.echo(f"Matched to Player rows:  {report.matched_players}")
+    click.echo(f"INSERTED scouting_grades rows: {report.inserted_rows}")
+    click.echo(f"Skipped (player already had row): {report.skipped_already_present}")
+    click.echo(f"Skipped (no Player match): {len(report.skipped_unmatched)}")
+    click.echo(f"Skipped (ambiguous): {len(report.skipped_ambiguous)}")
+    click.echo()
+    click.echo("Per-year breakdown:")
+    for y, stats in sorted(report.by_year.items()):
+        click.echo(f"  {y}: fetched={stats['fetched']:>4} "
+                   f"matched={stats['matched']:>4} "
+                   f"inserted={stats['inserted']:>4} "
+                   f"already_present={stats['already_present']:>4}")
+
+
 @cli.command("ingest-international")
 @click.option("--leagues", type=str, default="JPPL,JPCL,KBO,CPBL,LMB",
               help="Comma-separated BR league codes. JPPL+JPCL=NPB.")
@@ -1810,8 +1860,13 @@ def backfill_bonuses_cmd(years: str, max_round: int, rate_limit_s: float):
               help="Seconds between BR requests (search + fetch).")
 @click.option("--limit", type=int, default=None,
               help="Cap candidate count (testing / partial runs).")
+@click.option("--name-seeds-file", type=str, default=None,
+              help="Path to a newline-separated file of player names to "
+                   "ingest in addition to country-based candidates "
+                   "(useful for non-Mexican LMB veterans).")
 def ingest_international_cmd(leagues: str, rate_limit_s: float,
-                             limit: int | None):
+                             limit: int | None,
+                             name_seeds_file: str | None):
     """Scrape NPB / KBO / CPBL / LMB stats from Baseball Reference register
     pages and populate the international_* schema. Idempotent."""
     from diamond_projections.international_ingest import ingest
@@ -1821,8 +1876,18 @@ def ingest_international_cmd(leagues: str, rate_limit_s: float,
     if limit:
         click.echo(f"  capped at {limit} candidates (test mode)")
 
+    name_seeds: list[str] | None = None
+    if name_seeds_file:
+        with open(name_seeds_file) as f:
+            name_seeds = [
+                line.strip() for line in f
+                if line.strip() and not line.strip().startswith("#")
+            ]
+        click.echo(f"  + {len(name_seeds)} name-seed candidates "
+                   f"from {name_seeds_file}")
+
     report = ingest(leagues=leagues_list, rate_limit_s=rate_limit_s,
-                    limit=limit)
+                    limit=limit, name_seeds=name_seeds)
 
     click.echo()
     click.echo(f"Candidates: {report.candidates}")

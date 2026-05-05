@@ -42,7 +42,7 @@ import time
 from dataclasses import dataclass
 from typing import Iterable
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session as SessionType
 
 from diamond_projections.db import Session
@@ -52,6 +52,7 @@ from diamond_projections.models import (
     InternationalPitchingStats,
     InternationalSeason,
     Player,
+    Season,
 )
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,18 @@ TARGET_LEAGUES: dict[str, dict[str, str]] = {
              "country": "Taiwan", "level_equiv": "A+/AA"},
     "LMB":  {"name": "Liga Mexicana de Béisbol",
              "country": "Mexico", "level_equiv": "A+/AA"},
+}
+
+# BR uses different short codes on register pages than what we want
+# stored in ``international_leagues.league_code``. Liga Mexicana de
+# Béisbol (the summer LMB) appears as ``MEX``; the Mexican Pacific
+# winter league (``MXPW``) and Caribbean Series (``CARS``) are
+# different competitions and explicitly excluded. Map BR-side → our
+# canonical internal code:
+_BR_LEAGUE_CODE_MAP: dict[str, str] = {
+    "MEX": "LMB",
+    # Identity mappings (BR codes that already match our internal codes):
+    "JPPL": "JPPL", "JPCL": "JPCL", "KBO": "KBO", "CPBL": "CPBL",
 }
 
 
@@ -254,8 +267,11 @@ class IntlSeasonRow:
 
 def _parse_pitching_row(row: str) -> IntlSeasonRow | None:
     """Build an IntlSeasonRow from a `standard_pitching` <tr>."""
-    lg = _cell(row, "lg_ID")
-    if not lg or lg not in TARGET_LEAGUES:
+    lg_raw = _cell(row, "lg_ID")
+    if not lg_raw:
+        return None
+    lg = _BR_LEAGUE_CODE_MAP.get(lg_raw)
+    if lg is None or lg not in TARGET_LEAGUES:
         return None
     year = _to_int(_cell(row, "year_ID"))
     if year is None:
@@ -283,8 +299,11 @@ def _parse_pitching_row(row: str) -> IntlSeasonRow | None:
 
 def _parse_batting_row(row: str) -> IntlSeasonRow | None:
     """Build an IntlSeasonRow from a `standard_batting` <tr>."""
-    lg = _cell(row, "lg_ID")
-    if not lg or lg not in TARGET_LEAGUES:
+    lg_raw = _cell(row, "lg_ID")
+    if not lg_raw:
+        return None
+    lg = _BR_LEAGUE_CODE_MAP.get(lg_raw)
+    if lg is None or lg not in TARGET_LEAGUES:
         return None
     year = _to_int(_cell(row, "year_ID"))
     if year is None:
@@ -489,7 +508,16 @@ class IngestReport:
 def _candidate_players(session: SessionType,
                        leagues: set[str]) -> list[Player]:
     """Players in our DB likely to have foreign-pro stints in the
-    target leagues. Filter by country and absence of MLB draft year."""
+    target leagues. Filter by country and absence of MLB draft year.
+
+    For LMB specifically: Mexico is a baseball-developing country with
+    ~2k players in our DB, most of whom are pre-MLB academy / DSL
+    types whose register pages won't carry LMB rows. Restrict to
+    Mexican-born players who reached MLB, AAA, or AA at some point
+    — that's the cohort with realistic LMB exposure (Soria, Loaiza,
+    Yovani Gallardo, Luis Mendoza, etc.). Other-country LMB veterans
+    (Romo, etc.) are picked up via ``name_seeds``.
+    """
     countries = set()
     if leagues & {"JPPL", "JPCL"}:
         countries.add("Japan")
@@ -497,26 +525,64 @@ def _candidate_players(session: SessionType,
         countries |= {"South Korea", "Republic of Korea", "Korea"}
     if "CPBL" in leagues:
         countries.add("Taiwan")
-    if "LMB" in leagues:
-        countries.add("Mexico")
 
-    if not countries:
-        return []
-    return list(session.execute(
-        select(Player).where(Player.country.in_(countries))
-    ).scalars().all())
+    out: list[Player] = []
+    if countries:
+        out.extend(session.execute(
+            select(Player).where(Player.country.in_(countries))
+        ).scalars().all())
+
+    if "LMB" in leagues:
+        # Mexican-country players with at least one US-affiliate
+        # MLB/AAA/AA/A+ stint. The MLB Stats API surfaces LMB itself
+        # as ``level=AAA, league=Mexican League`` (~9k rows); we
+        # exclude those because we want players who reached the US
+        # affiliate ladder, not LMB-only careers. ~280 players as
+        # of 2026-05-05.
+        mex_q = (
+            select(Player)
+            .join(Season, Season.player_id == Player.id)
+            .where(Player.country == "Mexico")
+            .where(or_(
+                Season.level == "MLB",
+                and_(
+                    Season.level.in_(["AAA", "AA", "A+"]),
+                    or_(Season.league != "Mexican League",
+                        Season.league.is_(None)),
+                ),
+            ))
+            .distinct()
+        )
+        mex_players = session.execute(mex_q).scalars().all()
+        seen = {p.id for p in out}
+        for p in mex_players:
+            if p.id not in seen:
+                out.append(p)
+                seen.add(p.id)
+
+    return out
 
 
 def ingest(
     leagues: Iterable[str] = ("JPPL", "JPCL", "KBO", "CPBL", "LMB"),
     rate_limit_s: float = _DEFAULT_RATE_LIMIT_S,
     limit: int | None = None,
+    name_seeds: Iterable[str] | None = None,
 ) -> IngestReport:
     """Ingest foreign-pro seasons for every candidate player.
 
     ``leagues`` filters the league codes considered; pages are
     fetched once per player regardless. ``limit`` caps the candidate
     count for testing / partial runs.
+
+    ``name_seeds`` is an optional list of player names to ingest in
+    addition to the country-based candidates — primarily used for
+    LMB to capture non-Mexican MLB veterans (Sergio Romo, Bartolo
+    Colon late-career, etc.) whose register pages carry MEX-coded
+    rows. Each seed name is resolved via ``resolve_register_id``
+    and matched to a ``Player`` row by ``name_full`` (case-
+    insensitive). Names that don't match any DB player are skipped
+    with a warning.
     """
     leagues_set = set(leagues)
     report = IngestReport()
@@ -529,6 +595,23 @@ def ingest(
         session.commit()
 
         candidates = _candidate_players(session, leagues_set)
+
+        if name_seeds:
+            seen_ids = {p.id for p in candidates}
+            for name in name_seeds:
+                player = session.execute(
+                    select(Player).where(
+                        Player.name_full.ilike(name)
+                    )
+                ).scalars().first()
+                if player is None:
+                    logger.warning("seed name not in DB, skipping: %s", name)
+                    continue
+                if player.id in seen_ids:
+                    continue
+                candidates.append(player)
+                seen_ids.add(player.id)
+
         if limit is not None:
             candidates = candidates[:limit]
         report.candidates = len(candidates)

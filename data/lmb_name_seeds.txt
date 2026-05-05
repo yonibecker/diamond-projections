@@ -1,0 +1,58 @@
+# LMB-touching players not captured by the country=Mexico filter.
+# Mostly US/Cuban/Dominican/Venezuelan MLB veterans who finished
+# careers in Liga Mexicana de Béisbol. Curated 2026-05-05.
+#
+# Format: one name per line, matched by case-insensitive name_full
+# against the players table. Lines beginning with # are ignored.
+
+# Cuban defectors who played LMB after MLB
+Yunieski Gurriel
+Yulieski Gurriel
+Lourdes Gurriel
+Alfredo Despaigne
+Yasmany Tomas
+Henry Urrutia
+
+# US-born MLB pitchers with documented LMB stints
+Sergio Romo
+Daniel Bard
+Russell Branyan
+Jeff Samardzija
+Jake Peavy
+Bartolo Colon
+Fernando Rodney
+Joba Chamberlain
+Jose Lima
+
+# Dominican MLB veterans → LMB
+Octavio Dotel
+Ronny Cedeno
+Endy Chavez
+Felipe Lopez
+Joaquin Benoit
+Ervin Santana
+Bartolo Colon
+
+# Venezuelan MLB veterans who finished in LMB
+Henry Blanco
+Ramon Hernandez
+Magglio Ordonez
+Bobby Abreu
+Carlos Lee
+Carlos Zambrano
+Vicente Padilla
+Luis Sojo
+
+# Misc journeyman MLB types with multi-year LMB stints
+Jorge Cantu
+Quintin Berry
+Joe Inglett
+Yamaico Navarro
+Jhoulys Chacin
+Hector Sanchez
+Christian Villanueva
+Jesus Aguilar
+Manny Banuelos
+Edgar Olmos
+Carlos Peña
+Jose Canseco
