@@ -772,6 +772,20 @@ YEAR_GAP_WEIGHT = {0: 1.0, 1: 0.4}
 MIN_TRANSITIONS_CELL = 15
 MIN_PLAYERS_CELL = 10
 
+# Foreign-pro thresholds — Wave 3 #2 (2026-05-06). NPB / KBO / CPBL /
+# LMB transitions to MLB are inherently rare (3-5 marquee NPB→MLB
+# signings per year at peak), so the domestic 15-transition threshold
+# can never be met. The result was every foreign-pro cell falling back
+# to a level-equivalence prior, producing identical factors across
+# JPCL / JPPL / KBO regardless of league strength. Lowering to 3
+# transitions / 3 players for foreign-pro leagues lets the WLS solver
+# fit factors directly from the real Darvish/Tanaka/Yamamoto/Senga/
+# Ryu/Maeda transitions (43 JPCL, 47 JPPL, 23 KBO, 15 CPBL, 2 LMB
+# players with both InternationalSeason and MLB Season rows in the DB
+# as of 2026-05-06).
+MIN_TRANSITIONS_CELL_FOREIGN_PRO = 3
+MIN_PLAYERS_CELL_FOREIGN_PRO = 3
+
 
 def _load_international_batting_as_seasons(
     session, as_of_year: int | None = None,
@@ -1344,19 +1358,28 @@ def _apply_fallbacks(
       3. Mean factor at the same level across recent years
       4. 1.0 as final fallback
     """
+    def _thresholds_for(league: str) -> tuple[int, int]:
+        """Foreign-pro leagues use looser thresholds because real
+        transitions are rare (3-5 NPB→MLB signings/year)."""
+        if league in FOREIGN_PRO_LEAGUES:
+            return (MIN_TRANSITIONS_CELL_FOREIGN_PRO,
+                    MIN_PLAYERS_CELL_FOREIGN_PRO)
+        return (MIN_TRANSITIONS_CELL, MIN_PLAYERS_CELL)
+
     # Trusted factors = cells that met the threshold
     trusted_by_league: dict[str, dict[int, float]] = {}
     trusted_by_level: dict[str, list[tuple[int, float]]] = {}
     for cell, f in factors.items():
-        if cell_transitions.get(cell, 0) < MIN_TRANSITIONS_CELL:
+        league, _ = cell
+        min_t, min_p = _thresholds_for(league)
+        if cell_transitions.get(cell, 0) < min_t:
             continue
-        if cell_players.get(cell, 0) < MIN_PLAYERS_CELL:
+        if cell_players.get(cell, 0) < min_p:
             continue
-        league, year = cell
-        trusted_by_league.setdefault(league, {})[year] = f
+        trusted_by_league.setdefault(league, {})[cell[1]] = f
         lvl = cell_levels.get(cell)
         if lvl:
-            trusted_by_level.setdefault(lvl, []).append((year, f))
+            trusted_by_level.setdefault(lvl, []).append((cell[1], f))
 
     def _nearest_same_league(league: str, year: int) -> float | None:
         years_avail = trusted_by_league.get(league)
@@ -1385,9 +1408,10 @@ def _apply_fallbacks(
     for cell in cells:
         nt = cell_transitions.get(cell, 0)
         np_ = cell_players.get(cell, 0)
-        if nt >= MIN_TRANSITIONS_CELL and np_ >= MIN_PLAYERS_CELL:
-            continue
         league, year = cell
+        min_t, min_p = _thresholds_for(league)
+        if nt >= min_t and np_ >= min_p:
+            continue
         lvl = cell_levels.get(cell)
         replacement = _nearest_same_league(league, year)
         if replacement is None and lvl:

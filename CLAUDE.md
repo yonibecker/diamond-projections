@@ -319,6 +319,7 @@ Status (2026-05-02): ship-today scope landed.
 | 6D — Top-100 alignment | #20 wire foreign-pro into `milbe.py` + features (data flows; comp-pool mismatch deferred), #22 add `signing_bonus_log` to comp distance | ✅ shipped 2026-05-03 |
 | 6D | #19 FG FV backfill | ✅ shipped 2026-05-05 (1264 historical FV rows, 2010-2023 cohorts) |
 | 6D | #21 Replace FV prior with learned per-bucket calibrator | ✅ shipped 2026-05-06 (Wave 3 #1 — Platt curves on (FV → is_mlber/is_star), per player_type, fit at calibrator-fit time on the merged holdout cohort) |
+| Wave 3 #2 | Foreign-pro factors now FITTED in MiLBe network. Lowered MIN_TRANSITIONS_CELL from 15 → 3 for foreign-pro leagues only (domestic threshold unchanged). JPCL / JPPL / KBO / CPBL years with ≥3 NPB-MLB transitions now produce real factors instead of level-equivalence fallback. Yoshida P(Star) jumped 0.137 → 0.657 with new factors. | ✅ shipped 2026-05-06 |
 
 Walk-forward AUC implications: Tier 6A changes hit the calibrator
 only — published 0.871 / 0.887 / 0.938 / 0.919 AUCs are structurally
