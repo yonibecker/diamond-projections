@@ -317,7 +317,8 @@ Status (2026-05-02): ship-today scope landed.
 | 6C — Cards | #14 headline tightening (drop "Possible X" when Bust ≥ 0.65; append " · risky" to Probable X), #15 three new badges (No FV grade, Foreign-pro veteran, MLB-only sample), #16 comp tier-balance one-liner, #18 reverse tier order on Bust headlines | ✅ |
 | 6C | #17 calibration-plateau warning | obsoleted by #1 + #3 |
 | 6D — Top-100 alignment | #20 wire foreign-pro into `milbe.py` + features (data flows; comp-pool mismatch deferred), #22 add `signing_bonus_log` to comp distance | ✅ shipped 2026-05-03 |
-| 6D | #19 FG FV backfill, #21 replace FV prior with learned per-bucket calibrator | pending |
+| 6D | #19 FG FV backfill | ✅ shipped 2026-05-05 (1264 historical FV rows, 2010-2023 cohorts) |
+| 6D | #21 Replace FV prior with learned per-bucket calibrator | ✅ shipped 2026-05-06 (Wave 3 #1 — Platt curves on (FV → is_mlber/is_star), per player_type, fit at calibrator-fit time on the merged holdout cohort) |
 
 Walk-forward AUC implications: Tier 6A changes hit the calibrator
 only — published 0.871 / 0.887 / 0.938 / 0.919 AUCs are structurally

@@ -217,6 +217,12 @@ class TierCalibrator:
         # Conditional: per-bucket curves
         self.mlber_by_bucket: dict[int, _PlattCalibrator] = {}
         self.star_by_bucket: dict[int, _PlattCalibrator] = {}
+        # Learned FV→outcome Platts (Wave 3 #1, shipped 2026-05-06).
+        # Replace the hand-coded _FV_PRIOR_TABLE when fit. None when
+        # backwards-loading an older pickle that predates this field.
+        self.fv_mlber: _PlattCalibrator | None = None
+        self.fv_star: _PlattCalibrator | None = None
+        self.fv_n_fit: int = 0
 
     def _bucket(self, level_rank: float | None) -> int:
         """Bucket the condition feature.
@@ -248,9 +254,12 @@ class TierCalibrator:
         # populates the conditional buckets only with players who
         # *stalled* at that level, so bucket=2 (Rookie/A) becomes a
         # ~0% MLBer pool by construction.
+        actuals_cols = ["player_id", "dev_stage", "is_mlber", "is_star",
+                        self.condition_feature]
+        if "fg_fv" in actuals.columns:
+            actuals_cols.append("fg_fv")
         merged = predictions.merge(
-            actuals[["player_id", "dev_stage", "is_mlber", "is_star",
-                     self.condition_feature]],
+            actuals[actuals_cols],
             on=["player_id", "dev_stage"],
             how="inner",
         )
@@ -303,6 +312,61 @@ class TierCalibrator:
             float(merged["is_star"].mean()),
         )
 
+        # Learned FV → outcome Platts (Wave 3 #1). Trained on the
+        # subset of merged rows with non-null fg_fv. Replaces the
+        # hand-coded _FV_PRIOR_TABLE at inference. Falls back to the
+        # hand-coded values when no learned model is fit (thin sample).
+        if "fg_fv" in merged.columns:
+            fv_rows = merged[merged["fg_fv"].notna()].copy()
+            # Use one row per player — the FV grade is per-player, not
+            # per-stage, so stratified rows would double-count outcomes.
+            fv_rows = fv_rows.drop_duplicates(subset=["player_id"])
+            n_fv = len(fv_rows)
+            if n_fv >= 50:  # Platt is 2-param; <50 is too thin to bother
+                self.fv_mlber = _PlattCalibrator()
+                self.fv_mlber.fit(
+                    fv_rows["fg_fv"].values.astype(float),
+                    fv_rows["is_mlber"].astype(float).values,
+                )
+                self.fv_star = _PlattCalibrator()
+                self.fv_star.fit(
+                    fv_rows["fg_fv"].values.astype(float),
+                    fv_rows["is_star"].astype(float).values,
+                )
+                self.fv_n_fit = n_fv
+                logger.info(
+                    "Learned FV prior: %d players (mlber=%.2f, star=%.2f)",
+                    n_fv,
+                    float(fv_rows["is_mlber"].mean()),
+                    float(fv_rows["is_star"].mean()),
+                )
+            else:
+                logger.info(
+                    "FV prior fit skipped: only %d players with fg_fv "
+                    "(need ≥50). Using hand-coded fallback.", n_fv,
+                )
+
+    def _fv_prior_value(
+        self, fv: float | int | None,
+    ) -> tuple[float, float] | None:
+        """Return ``(P(MLBer), P(Star))`` prior for an FV grade.
+
+        Prefers the learned Platt curves when available; falls back to
+        the hand-coded ``_FV_PRIOR_TABLE`` otherwise. Returns ``None``
+        when ``fv`` is missing.
+        """
+        if fv is None or pd.isna(fv):
+            return None
+        # Learned curves are present only on calibrators fit post-Wave 3 #1.
+        # ``getattr`` is defensive against pickles that predate the field.
+        fv_mlber = getattr(self, "fv_mlber", None)
+        fv_star = getattr(self, "fv_star", None)
+        if fv_mlber is not None and fv_star is not None:
+            arr = np.array([float(fv)])
+            return (float(fv_mlber.predict(arr)[0]),
+                    float(fv_star.predict(arr)[0]))
+        return _fv_prior(fv)
+
     def transform_mlber(self, p: float, level_rank: float | None = None) -> float:
         if self.conditional and self.mlber_by_bucket and level_rank is not None:
             bucket = self._bucket(level_rank)
@@ -354,7 +418,12 @@ class TierCalibrator:
         # the right reference point — the prior shifts away from the
         # population-base-rate calibration toward an FV-conditional
         # mean). Only fires for prospects who carry an FV grade.
-        prior = _fv_prior(fg_fv) if _fv_prior_enabled() else None
+        #
+        # Wave 3 #1 (2026-05-06): if a learned FV Platt was fit at
+        # calibrator-fit time, use it instead of the hand-coded table.
+        # The hand-coded fallback covers the case where no learned
+        # model is present (older pickle, or thin holdout).
+        prior = self._fv_prior_value(fg_fv) if _fv_prior_enabled() else None
         if prior is not None and dev_stage is not None:
             w = _FV_PRIOR_WEIGHT_BY_STAGE.get(dev_stage, 0.0)
             if w > 0:

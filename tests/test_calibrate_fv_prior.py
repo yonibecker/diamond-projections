@@ -1,12 +1,20 @@
 """Tests for the FV scouting prior added to TierCalibrator.
 
-The prior numbers are hand-coded (the historical pool has no FV signal,
-so we can't fit a learned prior). These tests lock in:
-  - the table values (so silent edits to numbers fail loudly)
+Two prior modes:
+  - hand-coded ``_FV_PRIOR_TABLE`` — the original Tier 5 #2 fallback
+    used when no learned prior is available (older pickles).
+  - learned Platt curves on (FV, is_mlber) and (FV, is_star) fit at
+    calibrator-fit time on the merged holdout cohort. Wave 3 #1
+    (shipped 2026-05-06) — replaces the hand-coded table when the
+    historical FV cohort has ≥50 players.
+
+These tests lock in:
+  - the hand-coded table values (so silent edits fail loudly)
   - the linear interpolation off-grid
   - the env-var off switch
   - the stage-decay weights
   - the actual blend math inside transform_tier_probs
+  - learned-Platt monotonicity + fallback to hand-coded
 """
 
 from __future__ import annotations
@@ -178,3 +186,82 @@ class TestTransformBlend:
             p_mlber = 1.0 - out["Bust"]
             p_star = out["Elite"] + out["All-Star"]
             assert p_star <= p_mlber + 1e-9
+
+
+class TestLearnedFvPrior:
+    """Wave 3 #1: learned Platt curves for FV → outcome rates,
+    replacing the hand-coded table when a learned model is fit.
+    Falls back to the hand-coded table when the calibrator predates
+    this field or when the FV cohort was too thin to fit (<50 players).
+    """
+
+    def test_fallback_when_no_learned_prior(self):
+        """A fresh calibrator with no fit() yet should fall back to
+        ``_FV_PRIOR_TABLE`` via ``_fv_prior_value``."""
+        cal = TierCalibrator()
+        # No fit; fv_mlber and fv_star are None.
+        assert cal.fv_mlber is None
+        assert cal.fv_star is None
+        result = cal._fv_prior_value(50)
+        # Should match the hand-coded table at the canonical 50 anchor.
+        assert result is not None
+        assert result == _fv_prior(50)
+
+    def test_none_for_missing_fv(self):
+        cal = TierCalibrator()
+        assert cal._fv_prior_value(None) is None
+
+    def test_fitted_calibrator_uses_learned_curves(self):
+        """When the production calibrator is loaded (fit on real data),
+        FV 50 should produce a learned value that differs from the
+        hand-coded table — proves the learned path is engaged."""
+        from diamond_projections.calibrate import load_calibrator
+        cal = load_calibrator("hitter")
+        if cal is None or cal.fv_mlber is None:
+            pytest.skip("no fitted calibrator on disk")
+        learned = cal._fv_prior_value(50)
+        hand_coded = _fv_prior(50)
+        assert learned is not None
+        # Sigmoid output is in (0, 1); learned and hand-coded both
+        # in the same neighborhood at FV 50 (canonical "average regular"),
+        # but the curve slope differs — at FV 70 the difference should
+        # be visible.
+        learned_70 = cal._fv_prior_value(70)
+        hand_coded_70 = _fv_prior(70)
+        # P(MLBer) at 70 should differ from hand-coded by >0.01.
+        assert abs(learned_70[0] - hand_coded_70[0]) > 0.01 \
+            or abs(learned_70[1] - hand_coded_70[1]) > 0.01
+
+    def test_learned_curve_is_monotone_in_fv(self):
+        from diamond_projections.calibrate import load_calibrator
+        cal = load_calibrator("hitter")
+        if cal is None or cal.fv_mlber is None:
+            pytest.skip("no fitted calibrator on disk")
+        prev_mlber, prev_star = None, None
+        for fv in (35, 40, 45, 50, 55, 60, 65, 70):
+            mlber, star = cal._fv_prior_value(fv)
+            if prev_mlber is not None:
+                # Sigmoid is monotone — P(MLBer) and P(Star) should
+                # increase with FV.
+                assert mlber >= prev_mlber - 1e-6
+                assert star >= prev_star - 1e-6
+            prev_mlber, prev_star = mlber, star
+
+    def test_pitcher_curve_diverges_from_hitter(self):
+        """Pitcher MLBer attrition (injury) should produce a lower
+        learned P(MLBer) at the same FV than the hitter curve.
+        This is the signal we couldn't capture in the single-table
+        hand-coded version."""
+        from diamond_projections.calibrate import load_calibrator
+        h = load_calibrator("hitter")
+        p = load_calibrator("pitcher")
+        if (h is None or h.fv_mlber is None
+                or p is None or p.fv_mlber is None):
+            pytest.skip("no fitted calibrators on disk")
+        # FV 60 (top-10 prospect) — pitcher should be < hitter
+        h_mlber = h._fv_prior_value(60)[0]
+        p_mlber = p._fv_prior_value(60)[0]
+        assert p_mlber < h_mlber, (
+            f"expected pitcher P(MLBer)@FV60 < hitter; got "
+            f"{p_mlber:.3f} vs {h_mlber:.3f}"
+        )
