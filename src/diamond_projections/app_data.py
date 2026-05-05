@@ -154,11 +154,111 @@ def load_team_parent_map(force_refresh: bool = False) -> dict[str, str]:
     return mapping
 
 
+# For foreign-pro vets in their first MLB year(s), the highest
+# dev_stage row is typically a thin MLB sample (e.g., Sasaki at 28 IP)
+# whose translated rate stats are dominated by small-sample noise. The
+# comp model's neighbors at this profile look like flameout MLB
+# rookies, dragging the projection toward Bust despite a NPB peak that
+# was Elite. Walk back to the most recent stage with substantial
+# volume so the headline reflects the player's real signal instead of
+# their first-MLB-year struggles. CLAUDE.md limitation #1 fix
+# (2026-05-06).
+#
+# Thresholds tuned so Yamamoto / Imanaga / Senga / Yoshida (MLB IP /
+# PA in the hundreds-to-thousands) keep their MLB stage, while Sasaki
+# (28 IP at latest, 56 IP at prior) walks back past two thin MLB
+# stages to his most recent NPB stage at 111 IP. 100 IP for pitchers
+# is roughly half a starter season — enough that small-sample
+# sequencing noise has averaged out.
+_FOREIGN_PRO_THIN_STAGE_MIN_IP = 100.0
+_FOREIGN_PRO_THIN_STAGE_MIN_PA = 400
+
+
+def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
+    """Pick a single feature row for one player to feed into the comp
+    model. Default is the highest ``dev_stage_rank`` row. For
+    ``is_foreign_pro_origin`` players whose latest stage has thin
+    sample, walks back to the most recent stage with substantive
+    volume — same fallback rule as ``_latest_per_player`` (the bulk
+    path), surfaced as a helper so single-player call sites
+    (``project_one``, ``build_card_payload``, ``cli.generate_cards``)
+    apply the same logic. CLAUDE.md limitation #1 fix.
+    """
+    if player_feat.empty:
+        raise ValueError("empty player_feat")
+    is_pitcher = "milbe_fip" in player_feat.columns
+    vol_col = "total_ip" if is_pitcher else "total_pa"
+    min_thr = (_FOREIGN_PRO_THIN_STAGE_MIN_IP if is_pitcher
+               else _FOREIGN_PRO_THIN_STAGE_MIN_PA)
+    sorted_g = player_feat.sort_values("dev_stage_rank", ascending=False)
+    latest = sorted_g.iloc[0]
+    is_fp = bool(float(latest.get("is_foreign_pro_origin", 0) or 0) > 0)
+    latest_vol = float(latest.get(vol_col, 0) or 0)
+    if not is_fp or latest_vol >= min_thr:
+        return latest
+    for _, r in sorted_g.iloc[1:].iterrows():
+        if (r.get(vol_col, 0) or 0) >= min_thr:
+            return r
+    return latest  # all stages thin — keep default
+
+
 def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
+    """Pick one feature row per player for projection.
+
+    Default rule: the row at the highest ``dev_stage_rank`` (their
+    most mature stage). Modified for ``is_foreign_pro_origin == True``
+    players whose latest stage has thin MLB sample (<50 IP / <200 PA):
+    walk back to the most recent stage with substantive volume so the
+    headline doesn't get hijacked by first-MLB-year small-sample noise.
+    Domestic prospects are unchanged — their Draft+5+ stage is a
+    catch-all that aggregates their full pro career, so volume is
+    rarely thin there.
+    """
     if feat.empty:
         return feat
+
+    is_pitcher = "milbe_fip" in feat.columns
+    vol_col = "total_ip" if is_pitcher else "total_pa"
+    min_thr = (_FOREIGN_PRO_THIN_STAGE_MIN_IP if is_pitcher
+               else _FOREIGN_PRO_THIN_STAGE_MIN_PA)
+
+    # Bulk path: idxmax of dev_stage_rank gives the default selection.
     idx = feat.groupby("player_id")["dev_stage_rank"].idxmax()
-    return feat.loc[idx]
+    default = feat.loc[idx]
+
+    # Identify foreign-pro vets whose default-selected stage is thin.
+    if "is_foreign_pro_origin" not in default.columns:
+        return default
+    fp_thin_mask = (
+        (default["is_foreign_pro_origin"].fillna(0).astype(float) > 0)
+        & (default[vol_col].fillna(0).astype(float) < min_thr)
+    )
+    if not fp_thin_mask.any():
+        return default
+
+    # Per-player fallback: walk back to the highest-stage row with
+    # sufficient volume; if none exists, keep the default.
+    fp_pids = set(default.loc[fp_thin_mask, "player_id"].tolist())
+    rows = []
+    for pid, g in feat[feat["player_id"].isin(fp_pids)].groupby("player_id"):
+        sorted_g = g.sort_values("dev_stage_rank", ascending=False)
+        chosen = None
+        for _, r in sorted_g.iloc[1:].iterrows():  # skip absolute latest (already known thin)
+            if (r.get(vol_col, 0) or 0) >= min_thr:
+                chosen = r
+                break
+        if chosen is None:
+            chosen = sorted_g.iloc[0]  # all stages thin — keep default
+        rows.append(chosen)
+
+    if not rows:
+        return default
+
+    # Replace the thin foreign-pro rows in `default` with the chosen
+    # earlier-stage rows.
+    fp_replacement = pd.DataFrame(rows)
+    keep = default[~default["player_id"].isin(fp_pids)]
+    return pd.concat([keep, fp_replacement], ignore_index=True)
 
 
 def load_player_meta() -> pd.DataFrame:
@@ -714,7 +814,7 @@ def project_one(player_id: int, player_type: str, n_comps: int = 30) -> dict | N
     feats = load_player_trajectory(int(player_id), player_type)
     if feats.empty:
         return None
-    row = feats.iloc[-1]
+    row = _pick_projection_row(feats)
     model: CompModel | None = load_comp_model(player_type)
     if model is None:
         raise RuntimeError("Comp models missing — run `diamond train-comp-models` first.")
@@ -865,7 +965,7 @@ def build_card_payload(
     rows = feats[feats["player_id"] == int(player_id)]
     if rows.empty:
         return None
-    row = rows.sort_values("dev_stage_rank", ascending=False).iloc[0]
+    row = _pick_projection_row(rows)
 
     model = load_comp_model(player_type)
     if model is None:

@@ -209,17 +209,26 @@ calibrator only — raw comp AUCs structurally unchanged.
    correctly puts them at P(MLBer)=1.0. Verified: Yamamoto (Elite),
    Imanaga (Starter), Senga (Starter), Yoshida (Starter).
 
-   **Remaining caveat:** vets in their FIRST MLB year still
-   project from their latest stage (the partial MLB sample),
-   ignoring their NPB track record. Sasaki: 84 IP MLB total
-   (below floor, below 50-IP soft gate when applied to MLB rate
-   stats that are actively bad), reads P(MLBer)≈0.26 despite
-   peak NPB FIP 1.05 at Draft+2. Sugano: 35 yo, just debuted in
-   MLB 2025 — also reads ~0.01. The deeper fix is dev-stage-aware
-   feature selection: for `is_foreign_pro_origin=True` vets, pick
-   the dev_stage with peak signal (most pro IP/PA) rather than
-   `idxmax(dev_stage_rank)`. Risks breaking the working cases
-   (Yamamoto et al), so deferred to a careful design pass.
+   **Stage-selection partial fix (2026-05-06):** for
+   `is_foreign_pro_origin=True` players whose latest stage has
+   <100 IP / <400 PA volume, walk back to the most recent stage
+   with substantive sample. Sasaki now selects Draft+3 (NPB
+   peak, 111 IP, milbe_fip 2.81) instead of Draft+5+ (28 MLB IP).
+   Yamamoto / Imanaga / Senga / Yoshida all stay on Draft+5+
+   (650-2200 vol, well above threshold) — working cases preserved.
+
+   **Remaining caveat:** Sasaki's calibrated P(MLBer) still reads
+   ~0.002 even from his correct NPB stage. Cause: the per-bucket
+   calibrator (level_rank=6, AAA-equivalent) was fit on a
+   holdout dominated by domestic AAA prospects (whose MLB-rate
+   is much lower than NPB-vet MLB-rate). His top-30 comp
+   neighbors ARE all NPB vets (Senga, Tazawa, Otsuka, Wei-Yin
+   Chen, etc., 50% MLBer), but the AAA-bucket Platt over-
+   shrinks because foreign-pro vets are out-of-distribution for
+   that bucket. **Real fix:** add a foreign-pro-conditional
+   calibrator bucket, OR skip per-bucket calibration for
+   foreign-pro NPB-stage projections. Deferred — needs a careful
+   design pass to not regress domestic AAA prospects.
 2. **High-end international amateurs** start in bust-dominated
    populations (DSL/FCL). Partly mitigated by a hand-coded FV →
    outcome-rate prior (Tier 5 #2). The deeper calibrator bug that

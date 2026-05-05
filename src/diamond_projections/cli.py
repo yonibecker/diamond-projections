@@ -1853,6 +1853,48 @@ def backfill_fv_cmd(years: str, rate_limit_s: float, in_season: bool):
                    f"already_present={stats['already_present']:>4}")
 
 
+@cli.command("ingest-amateur-class")
+@click.option("--year", type=int, default=2026,
+              help="Draft year — fetches the FG <year>-mlb-draft board.")
+@click.option("--rate-limit-s", type=float, default=2.5,
+              help="Seconds between FG fetches (>=2.0 enforced).")
+def ingest_amateur_class_cmd(year: int, rate_limit_s: float):
+    """Scrape the FanGraphs amateur-draft board and populate Player +
+    ScoutingGrades for the upcoming draft class. Foundation for the
+    predraft.py mock-draft tool."""
+    from diamond_projections.amateur_ingest import ingest_amateur_class
+
+    if rate_limit_s < 2.0:
+        click.echo(f"rate-limit-s={rate_limit_s} < 2s; bumping to 2.0")
+        rate_limit_s = 2.0
+
+    click.echo(f"Ingesting FG {year}-mlb-draft board "
+               f"(rate_limit_s={rate_limit_s})")
+    report = ingest_amateur_class(year=year, rate_limit_s=rate_limit_s)
+
+    click.echo()
+    click.echo(f"Fetched prospects: {report.fetched_prospects}")
+    click.echo(f"  Players created: {report.players_created}")
+    click.echo(f"  Players updated: {report.players_updated}")
+    click.echo(f"  Players matched existing (real MLB ID): "
+               f"{report.players_matched_existing}")
+    click.echo(f"  ScoutingGrades created: {report.grades_created}")
+    click.echo(f"  ScoutingGrades updated: {report.grades_updated}")
+    if report.skipped_no_id or report.skipped_no_name:
+        click.echo(f"  Skipped: no_id={report.skipped_no_id} "
+                   f"no_name={report.skipped_no_name}")
+    click.echo()
+    click.echo("Top 10 by FV:")
+    for rank, fv, name, pos in report.top_by_fv:
+        click.echo(f"  #{rank:>3} FV={fv}  {name:30s}  {pos}")
+    click.echo()
+    click.echo(f"Position dist: {report.position_dist}")
+    click.echo(f"School type dist: {report.school_type_dist}")
+    click.echo(f"Country dist: {report.country_dist}")
+    click.echo(f"Missing DOB: {report.no_dob_count}, "
+               f"missing Height: {report.no_height_count}")
+
+
 @cli.command("ingest-international")
 @click.option("--leagues", type=str, default="JPPL,JPCL,KBO,CPBL,LMB",
               help="Comma-separated BR league codes. JPPL+JPCL=NPB.")
