@@ -311,7 +311,7 @@ Status (2026-05-02): ship-today scope landed.
 | Sub-tier | Items | Status |
 |---|---|---|
 | 6A — Calibrator | #1 stage-stratified holdout (selection-bias fix), #2 one-bucket-per-rank + min-size 30→15, #3 Platt scaling replaces isotonic, #5 maturity buffer drafts ≤2014 | ✅ |
-| 6A | #4 Bust-specific calibration head | deferred (diagnostic / optional) |
+| 6A | #4 Bust-specific calibration head | deferred (diagnostic / optional) — examined 2026-05-05; raw P(Bust) ≡ 1 − raw P(MLBer), so an independent Platt fit only differs in curve shape, not information content. Per-bucket conditional calibration already captures the asymmetry that matters. Skip unless P(Bust) Brier specifically becomes a complaint. |
 | 6B — Refresh | #6 `ingest-stats --start/--end` flags, #7 `target_year` skip-existing bypass, #8 launchd install + load, #9 sidebar drift warning, #10 `has_current_year_qualifying_sample` flag + "Pre-July sample" badge, #12 `gameLogs` API primitive, #13 Statcast 2026 wired into `refresh.sh --daily` | ✅ |
 | 6B | #11 2025→2026 factor blending (Kalman shrinkage) | deferred (low impact until ~July) |
 | 6C — Cards | #14 headline tightening (drop "Possible X" when Bust ≥ 0.65; append " · risky" to Probable X), #15 three new badges (No FV grade, Foreign-pro veteran, MLB-only sample), #16 comp tier-balance one-liner, #18 reverse tier order on Bust headlines | ✅ |
