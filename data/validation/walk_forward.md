@@ -36,10 +36,16 @@ through today; the comp model and likelihood see no data after 2015.
 | Tier 8 fired (any vol) | — | 453/458 | — | 568/570 |
 | n_floor (P=1 cases) | — | 138 | — | 97 |
 
-(The "raw" column here uses cached features rather than as-of-2015
-frozen factors, which is why the AUC differs from the structurally-
-invariant 0.883 / 0.887 above. The lift from Tier 8 — +0.05 hitter,
-+0.14 pitcher — is the headline.)
+(Two caveats on these numbers. First: this "raw" column uses cached
+features rather than as-of-2015 frozen factors, so the baseline AUC
+differs from the structurally-invariant 0.883 / 0.887 above — the
+audit-fix freeze path produces 0 holdout rows at as_of=2015, deferred.
+Second: the prior here is the RAW comp output, not the calibrated +
+FV-prior'd output that production feeds into Tier 8. The hard-floor
+lift translates directly — Bust→0 regardless of prior shape — but
+the soft-update lift could differ on a calibrated prior. The Tier 8
+*direction* and *floor magnitude* are the headline; soft-update
+contribution is small either way.)
 
 Most of the lift comes from the hard floor: any prospect with ≥500
 PA / 200 IP AND ≥2 WAR gets P(MLBer) = 1. The soft Bayesian update

@@ -428,8 +428,19 @@ class ObservedOutcomeLikelihood:
         samples toward the prior. Tiers without a fitted likelihood
         (insufficient samples at fit time) keep their prior weight.
         Computed in log space for numerical stability.
+
+        Defensive: NaN-in-prior, empty prior, or all-zero prior → return
+        a copy of the prior unchanged. The caller's downstream tier
+        normalization stays well-defined.
         """
         if n <= 0:
+            return dict(prior_tier_probs)
+        if not prior_tier_probs:
+            return {}
+        if any(
+            isinstance(v, float) and math.isnan(v)
+            for v in prior_tier_probs.values()
+        ):
             return dict(prior_tier_probs)
         w = float(n) / (float(n) + float(n0))
 
@@ -458,10 +469,13 @@ class ObservedOutcomeLikelihood:
             else:
                 log_post[tier] = math.log(prior) + w * (ll - max_ll)
 
-        max_log = max(v for v in log_post.values() if v > -math.inf)
+        finite_logs = [v for v in log_post.values() if v > -math.inf]
+        if not finite_logs:
+            return dict(prior_tier_probs)
+        max_log = max(finite_logs)
         unnormalized = {t: math.exp(v - max_log) for t, v in log_post.items()}
         s = sum(unnormalized.values())
-        if s <= 0:
+        if not (s > 0 and math.isfinite(s)):
             return dict(prior_tier_probs)
         return {t: v / s for t, v in unnormalized.items()}
 
@@ -517,6 +531,14 @@ class ObservedOutcomeLikelihood:
             if mlber_mass > 0:
                 post = {t: (0.0 if t == "Bust" else v / mlber_mass)
                         for t, v in post.items()}
+            else:
+                # Pathological prior: 100% mass on Bust (or empty/NaN).
+                # Floor still says "they ARE an MLBer" — fall back to a
+                # uniform distribution over the four MLBer tiers since
+                # we have no signal for which subtier.
+                non_bust = [t for t in TIERS if t != "Bust"]
+                w_each = 1.0 / len(non_bust) if non_bust else 0.0
+                post = {t: (0.0 if t == "Bust" else w_each) for t in TIERS}
         return post
 
 

@@ -250,6 +250,50 @@ class TestHardFloor:
 # Shrinkage behavior
 # ---------------------------------------------------------------------------
 
+class TestDegenerateInputs:
+    """Defensive handling for pathological priors. Found in audit
+    2026-05-05; without these guards the floor returned 100% Bust on a
+    100%-Bust prior (p_mlber=0) instead of forcing p_mlber=1, NaN
+    inputs propagated, and empty priors crashed in posterior()."""
+
+    def test_floor_fires_against_100pct_bust_prior(self):
+        """A pathological 100% Bust prior + a player who clearly hit
+        the floor: post must zero Bust and distribute mass over the
+        four MLBer tiers (uniform fallback since the prior gives no
+        signal on the subtier)."""
+        lk = _hand_built_hitter_likelihood()
+        prior = {"Elite": 0.0, "All-Star": 0.0, "Starter": 0.0,
+                 "Platoon-Bench": 0.0, "Bust": 1.0}
+        stats = {"mlb_pa": 600, "mlb_war": 3.0, "war_per_pa": 0.005,
+                 "woba": 0.32, "k_pct": 0.20, "iso": 0.15}
+        post = lk.update_with_hard_floor(prior, stats)
+        assert post["Bust"] == 0.0
+        assert pytest.approx(1.0 - post["Bust"], abs=1e-9) == 1.0
+        # Uniform over MLBer tiers
+        for tier in ("Elite", "All-Star", "Starter", "Platoon-Bench"):
+            assert pytest.approx(post[tier], abs=1e-9) == 0.25
+
+    def test_nan_in_prior_returns_unchanged(self):
+        """NaN in the prior must not propagate; pass through verbatim."""
+        lk = _hand_built_hitter_likelihood()
+        prior = {"Elite": float("nan"), "All-Star": 0.0, "Starter": 0.5,
+                 "Platoon-Bench": 0.3, "Bust": 0.2}
+        stats = {"mlb_pa": 450, "mlb_war": 1.5, "war_per_pa": 0.003,
+                 "woba": 0.30, "k_pct": 0.20, "iso": 0.15}
+        post = lk.update_with_hard_floor(prior, stats)
+        assert math.isnan(post["Elite"])
+        # Other entries must equal the prior — we passed through.
+        assert post["Starter"] == 0.5
+        assert post["Bust"] == 0.2
+
+    def test_empty_prior_does_not_crash(self):
+        lk = _hand_built_hitter_likelihood()
+        stats = {"mlb_pa": 450, "mlb_war": 1.5, "war_per_pa": 0.003,
+                 "woba": 0.30, "k_pct": 0.20, "iso": 0.15}
+        # No floor fires here (war < 2), so the path is just posterior.
+        assert lk.update_with_hard_floor({}, stats) == {}
+
+
 class TestShrinkage:
     def test_n0_higher_means_smaller_update(self):
         lk = _hand_built_hitter_likelihood()
