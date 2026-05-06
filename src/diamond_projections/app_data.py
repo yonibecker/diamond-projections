@@ -186,19 +186,25 @@ def load_mlb_pipeline_top100(year: int = 2026) -> pd.DataFrame:
     return df
 
 
-try:
-    import streamlit as _st_top100  # local alias avoids name collision
+def load_mlb_pipeline_top100_cached(year: int = 2026) -> pd.DataFrame:
+    """1-hour Streamlit-cached wrapper around ``load_mlb_pipeline_top100``.
 
-    @_st_top100.cache_data(
+    Defined unconditionally at module top-level (so re-imports always
+    bind the name), then conditionally wrapped with ``st.cache_data``
+    just below. The fallback path runs uncached, which is fine for
+    CLI / test usage; in the Streamlit app the wrapped version is
+    what gets called and the live response is cached for an hour.
+    """
+    return load_mlb_pipeline_top100(year)
+
+
+try:
+    import streamlit as _st_for_top100
+    load_mlb_pipeline_top100_cached = _st_for_top100.cache_data(
         show_spinner="Fetching MLB Pipeline Top 100…", ttl=3600,
-    )
-    def load_mlb_pipeline_top100_cached(year: int = 2026) -> pd.DataFrame:
-        """One-hour-TTL Streamlit cache around ``load_mlb_pipeline_top100``."""
-        return load_mlb_pipeline_top100(year)
+    )(load_mlb_pipeline_top100_cached)
 except ImportError:
-    def load_mlb_pipeline_top100_cached(year: int = 2026) -> pd.DataFrame:
-        """No-cache fallback when streamlit isn't installed."""
-        return load_mlb_pipeline_top100(year)
+    pass
 
 
 # For foreign-pro vets in their first MLB year(s), the highest
