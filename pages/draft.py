@@ -1,0 +1,256 @@
+"""Draft — 2026 MLB amateur draft mock + amateur rankings.
+
+Three sections:
+  * Mock first round — BPA assignment by projected career WAR
+  * Top-N amateur rankings — overall + by position
+  * Consensus deltas — where our model diverges from FG's draft board
+
+Source: ``predraft.py`` projects each amateur on the FG 2026 draft
+board (51 prospects in the early-cycle release, deeper as FG updates
+through spring). The model is fit on Draft+0 historical cohorts
+(drafts 2005-2018) using FV / tool grades / school-type / bio.
+
+Caveats surfaced on the page:
+  * Pitcher Draft+0 AUC = 0.47 (worse than random) per the
+    stage-stratified walk-forward; pre-pro pitcher signal is
+    structurally weak.
+  * FG's early-cycle 2026 board is shallow (51 prospects, top FV 55
+    = Roch Cholowsky); deeper consensus comparison waits on the
+    full board release later in spring.
+"""
+
+from __future__ import annotations
+
+import pandas as pd
+import streamlit as st
+
+from diamond_projections.predraft import predict_amateur_class
+
+# 2026 MLB Draft order — first round, top 10 from MLB Draft Lottery
+# (announced December 2025). Picks 11-30 are reverse 2025 standings.
+# Update this with the official MLB.com order when available; the
+# default is a reasonable approximation built from publicly-known
+# 2025 standings + the lottery winner.
+DRAFT_ORDER_2026 = [
+    "Pirates", "Rockies", "Marlins", "Angels", "Athletics",
+    "Nationals", "White Sox", "Rangers", "Tigers", "Red Sox",
+    "Reds", "Mets", "Padres", "Orioles", "Giants",
+    "Twins", "Cubs", "Cardinals", "Diamondbacks", "Yankees",
+    "Astros", "Mariners", "Rays", "Brewers", "Royals",
+    "Blue Jays", "Phillies", "Guardians", "Braves", "Dodgers",
+]
+
+
+@st.cache_data(show_spinner="Projecting amateur class…")
+def _amateur_projections(draft_year: int = 2026) -> pd.DataFrame:
+    df = predict_amateur_class(draft_year=draft_year)
+    if df.empty:
+        return df
+    # Derive position group for filtering
+    pos_to_group = {
+        "C":  "C",  "1B": "INF",  "2B": "INF",  "3B": "INF",  "SS": "INF",
+        "DH": "INF", "OF": "OF",  "LF": "OF",  "CF": "OF",  "RF": "OF",
+        "P":  "P",  "SP": "P",   "RP": "P",   "SIRP": "P",
+    }
+    df["position_group"] = df["primary_position"].map(pos_to_group).fillna("OTHER")
+    return df
+
+
+def _consensus_delta(df: pd.DataFrame) -> pd.DataFrame:
+    """Add a `consensus_delta` column = (FG ovr_rank − our model rank).
+    Positive: we like the player MORE than FG. Negative: less.
+    """
+    df = df.copy()
+    df["our_rank"] = (-df["projected_career_war"]).rank(method="min").astype(int)
+    df["consensus_delta"] = df["ovr_rank"].fillna(999).astype(int) - df["our_rank"]
+    return df
+
+
+# ---------------------------------------------------------------------------
+# Page
+# ---------------------------------------------------------------------------
+st.title("2026 MLB Draft — Mock + Rankings")
+st.caption(
+    "Pre-draft projections for the 2026 amateur class. Source: FanGraphs "
+    "draft board; model: ``PreDraftModel`` (Draft+0 comp k-NN, fit on "
+    "drafts 2005-2018)."
+)
+
+df_raw = _amateur_projections(2026)
+if df_raw.empty:
+    st.warning(
+        "No 2026 amateur projections available. Run "
+        "`diamond ingest-amateur-class --year 2026` to scrape the FG board, "
+        "then `diamond fit-predraft` to train the model."
+    )
+    st.stop()
+
+df = _consensus_delta(df_raw)
+
+# Caveats banner
+st.info(
+    f"**{len(df)} prospects projected** from FG's early-cycle 2026 draft "
+    "board (deeper as FG updates through spring). "
+    "**Pre-draft pitcher AUC is 0.47** per stage-stratified walk-forward — "
+    "signal is structurally weak at Draft+0; lean on FV + tools + bonus, "
+    "not the model alone."
+)
+
+# ---------------------------------------------------------------------------
+# Section 1 — Mock first round
+# ---------------------------------------------------------------------------
+st.header("Mock First Round (BPA)")
+st.caption(
+    "Best-player-available assignment by projected career WAR. Team needs "
+    "are NOT modeled — actual GMs blend BPA with positional + bonus-pool "
+    "considerations. Use this as a 'pure-talent' baseline."
+)
+
+sorted_df = df.sort_values("projected_career_war", ascending=False).reset_index(drop=True)
+n_picks = min(len(DRAFT_ORDER_2026), len(sorted_df))
+mock_rows = []
+for i in range(n_picks):
+    pick = sorted_df.iloc[i]
+    mock_rows.append({
+        "Pick":        f"1.{i+1:02d}",
+        "Team":        DRAFT_ORDER_2026[i],
+        "Player":      pick["name"],
+        "Pos":         pick["primary_position"],
+        "School":      pick["school_type"],
+        "FG Rank":     int(pick["ovr_rank"]) if pd.notna(pick["ovr_rank"]) else "—",
+        "FG FV":       int(pick["fg_fv"]) if pd.notna(pick["fg_fv"]) else "—",
+        "P(MLBer)":    f"{pick['p_mlber']:.0%}",
+        "P(Star)":     f"{pick['p_star']:.0%}",
+        "Proj WAR":    f"{pick['projected_career_war']:.1f}",
+        "Headline":    pick["role_tier"],
+    })
+mock_df = pd.DataFrame(mock_rows)
+st.dataframe(mock_df, use_container_width=True, hide_index=True, height=600)
+
+# ---------------------------------------------------------------------------
+# Section 2 — Rankings (overall + by position)
+# ---------------------------------------------------------------------------
+st.header("Amateur Rankings")
+tab_overall, tab_pos = st.tabs(["Overall", "By Position"])
+
+with tab_overall:
+    n_show = st.slider("Top N", 10, max(10, len(df)), min(50, len(df)),
+                        key="overall_n")
+    show = df.sort_values("projected_career_war", ascending=False).head(n_show)
+    st.dataframe(
+        show[[
+            "name", "primary_position", "school_type", "fg_fv", "ovr_rank",
+            "our_rank", "p_mlber", "p_star",
+            "projected_career_war", "projected_peak_war", "role_tier",
+        ]].rename(columns={
+            "name": "Player", "primary_position": "Pos", "school_type": "School",
+            "fg_fv": "FV", "ovr_rank": "FG Rank", "our_rank": "Our Rank",
+            "p_mlber": "P(MLBer)", "p_star": "P(Star)",
+            "projected_career_war": "Proj Career WAR",
+            "projected_peak_war": "Proj Peak WAR",
+            "role_tier": "Tier",
+        }),
+        use_container_width=True, hide_index=True, height=600,
+    )
+
+with tab_pos:
+    pos_groups = sorted(df["position_group"].unique().tolist())
+    cols = st.columns(len(pos_groups))
+    for col, grp in zip(cols, pos_groups):
+        with col:
+            st.subheader(grp)
+            sub = (df[df["position_group"] == grp]
+                   .sort_values("projected_career_war", ascending=False)
+                   .head(15))
+            st.dataframe(
+                sub[["name", "primary_position", "fg_fv",
+                     "p_mlber", "p_star", "projected_career_war"]]
+                .rename(columns={
+                    "name": "Player", "primary_position": "Pos",
+                    "fg_fv": "FV", "p_mlber": "P(MLBer)", "p_star": "P(Star)",
+                    "projected_career_war": "WAR",
+                }),
+                use_container_width=True, hide_index=True, height=400,
+            )
+
+# ---------------------------------------------------------------------------
+# Section 3 — Consensus deltas
+# ---------------------------------------------------------------------------
+st.header("Where We Differ from FG")
+st.caption(
+    "Big positive `Δ`: we rank the player higher than FG (we like them more). "
+    "Big negative: we rank them lower. Threshold: ≥10 spots in either "
+    "direction. Players outside FG's top-300 list are flagged as `—`."
+)
+
+threshold = 10
+divergent = df[df["consensus_delta"].abs() >= threshold].copy()
+divergent = divergent.sort_values("consensus_delta", ascending=False)
+divergent_display = divergent[[
+    "name", "primary_position", "school_type", "fg_fv", "ovr_rank",
+    "our_rank", "consensus_delta", "p_mlber", "projected_career_war",
+]].rename(columns={
+    "name": "Player", "primary_position": "Pos", "school_type": "School",
+    "fg_fv": "FV", "ovr_rank": "FG Rank", "our_rank": "Our Rank",
+    "consensus_delta": "Δ (FG−Us)", "p_mlber": "P(MLBer)",
+    "projected_career_war": "Proj WAR",
+})
+
+if len(divergent) == 0:
+    st.success("No prospects differ by ≥10 spots — model and FG agree.")
+else:
+    cols_a, cols_b = st.columns(2)
+    with cols_a:
+        st.subheader(f"We like more (top {threshold}+)")
+        higher = divergent[divergent["consensus_delta"] > 0].head(15)
+        st.dataframe(
+            divergent_display.loc[higher.index],
+            use_container_width=True, hide_index=True,
+        )
+    with cols_b:
+        st.subheader(f"We like less (drop {threshold}+)")
+        lower = divergent[divergent["consensus_delta"] < 0].head(15)
+        st.dataframe(
+            divergent_display.loc[lower.index],
+            use_container_width=True, hide_index=True,
+        )
+
+with st.expander("How disagreements happen"):
+    st.markdown("""
+**Why we diverge from FG.** The model's k-NN comp pool is fit on
+drafts 2005-2018 with full Draft+0 features (FV, tool grades,
+height/weight, school type). When the model ranks a prospect
+higher than FG, it's typically because:
+
+* **Tool-grade clusters look strong** — even at FV 47, a HS hitter
+  with a 60 raw + 60 game-power profile maps to historical comps
+  that turned into Starters more often than the FG board's top
+  cohort suggests for that overall FV.
+* **School-type signal** — 4YR college bats project more reliably
+  than HS at the same FV; the model rewards that.
+
+When we rank LOWER than FG:
+
+* **Thin tool grades** — FG might bake in-person scouting reports
+  (in-game power, ceiling) that don't show up in the FV table the
+  model sees.
+* **Pitcher Draft+0 AUC is 0.47** — for any pitcher disagreement,
+  trust FG more than the model. The pre-draft pitcher signal is
+  structurally weak.
+
+The headline `Δ` is a *prompt for further reading*, not an oracle.
+""")
+
+with st.expander("Notes on the mock draft order"):
+    st.markdown("""
+The order shown is a reasonable approximation of the 2026 MLB Draft
+first round based on publicly-known 2025 standings + the December
+2025 MLB Draft Lottery results. It is **not** authoritative — when
+the official order is published, update `DRAFT_ORDER_2026` in
+`pages/draft.py`.
+
+**Best-player-available** assumption: each pick goes to the highest
+projected career WAR among un-picked prospects. Real drafts blend
+BPA with team needs, bonus-pool slot value, and signability; the
+mock here is intentionally pure-talent.
+""")

@@ -85,8 +85,10 @@ rankings     = st.Page("pages/rankings.py",
                        title="Rankings",     icon="📊")
 organizations = st.Page("pages/organizations.py",
                         title="Organizations", icon="🏟️")
+draft        = st.Page("pages/draft.py",
+                       title="Draft",        icon="📋")
 methodology  = st.Page("pages/methodology.py",
                        title="Methodology",  icon="📐")
 
-pg = st.navigation([welcome, rankings, organizations, methodology])
+pg = st.navigation([welcome, rankings, organizations, draft, methodology])
 pg.run()
