@@ -290,6 +290,49 @@ def validate_model(
     star_pt, star_lo, star_hi = _bootstrap_auc_ci(
         y_star, merged["p_star"].values,
     )
+
+    # Position-stratified breakdown — useful for surfacing whether
+    # specific position groups (catcher, MI, SP, RP) are predicted
+    # better/worse than the headline. Hitters use the C/MI/CI/OF
+    # split; pitchers use SP (is_starter≥0.5) vs RP. Falls back to
+    # an empty dict if the columns aren't present in the holdout.
+    by_position: dict[str, dict] = {}
+    if player_type == "hitter" and "position_group" in holdout.columns:
+        pos_lookup = holdout.set_index("player_id")["position_group"]
+        merged_pos = merged.copy()
+        merged_pos["position_group"] = merged_pos.index.map(pos_lookup)
+        for grp_name, grp in merged_pos.groupby("position_group", dropna=True):
+            if len(grp) < 20:
+                continue
+            yt_m = grp["is_mlber"].astype(bool).values
+            yt_s = grp["is_star"].astype(bool).values
+            by_position[str(grp_name)] = {
+                "n": int(len(grp)),
+                "mlber_rate": float(yt_m.mean()),
+                "p_mlber_auc": _auc(yt_m, grp["p_mlber"].values),
+                "p_star_auc": _auc(yt_s, grp["p_star"].values),
+            }
+    elif player_type == "pitcher" and "is_starter" in holdout.columns:
+        starter_lookup = holdout.set_index("player_id")["is_starter"]
+        merged_pos = merged.copy()
+        merged_pos["sp_rp"] = merged_pos.index.map(
+            lambda pid: "SP"
+            if (pd.notna(starter_lookup.get(pid))
+                and float(starter_lookup.get(pid, 0)) >= 0.5)
+            else "RP"
+        )
+        for grp_name, grp in merged_pos.groupby("sp_rp"):
+            if len(grp) < 20:
+                continue
+            yt_m = grp["is_mlber"].astype(bool).values
+            yt_s = grp["is_star"].astype(bool).values
+            by_position[str(grp_name)] = {
+                "n": int(len(grp)),
+                "mlber_rate": float(yt_m.mean()),
+                "p_mlber_auc": _auc(yt_m, grp["p_mlber"].values),
+                "p_star_auc": _auc(yt_s, grp["p_star"].values),
+            }
+
     return {
         "player_type": player_type,
         "as_of_year": as_of_year,
@@ -310,6 +353,7 @@ def validate_model(
         "career_war_mae": float(np.mean(
             np.abs(merged["projected_career_war"].values - y_war)
         )),
+        "by_position": by_position,
     }
 
 
@@ -749,6 +793,52 @@ def write_report(
                 f"**{res['p_mlber_auc_pooled']:.3f}** | "
                 f"**{res['p_star_auc_pooled']:.3f}** |"
             )
+            lines.append("")
+
+    # Position-stratified breakdown — only the headline (idxmax) regime
+    # carries this dict (the stratified regime collapses across stages
+    # which is orthogonal to position). Surfaces where the model is
+    # better/worse by position group: catchers, MIs, SP, RP, etc.
+    has_pos_data = (
+        len(headline) == 2
+        and (headline.iloc[0].get("by_position", {}) or {})
+    )
+    if has_pos_data:
+        lines += [
+            "",
+            "## Position-stratified",
+            "",
+            "P(MLBer) and P(Star) AUC broken down by position group. "
+            "Hitters split C / MI / CI / OF; pitchers split SP / RP. "
+            "Buckets with fewer than 20 holdout rows are dropped to "
+            "avoid noise. Useful for catching cases where one position "
+            "(e.g., catcher Star prediction) lags the headline AUC.",
+            "",
+        ]
+        for ptype in ("hitter", "pitcher"):
+            row = headline[headline["player_type"] == ptype]
+            if row.empty:
+                continue
+            row = row.iloc[0]
+            by_pos = row.get("by_position", {}) or {}
+            if not by_pos:
+                continue
+            lines += [
+                f"**{ptype.title()}**:",
+                "",
+                "| position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |",
+                "|---|---|---|---|---|",
+            ]
+            order = (["C", "MI", "CI", "OF"] if ptype == "hitter"
+                     else ["SP", "RP"])
+            for pos in order:
+                if pos not in by_pos:
+                    continue
+                s = by_pos[pos]
+                lines.append(
+                    f"| {pos} | {s['n']} | {s['p_mlber_auc']:.3f} | "
+                    f"{s['p_star_auc']:.3f} | {s['mlber_rate']:.3f} |"
+                )
             lines.append("")
 
     if tier8 is not None and len(tier8) == 2:

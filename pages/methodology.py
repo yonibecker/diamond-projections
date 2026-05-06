@@ -128,7 +128,7 @@ doesn't produce directly).
 probabilities are *relative*: a prospect whose 30-comp pool has 8
 Elite outcomes scores higher than one with 2, but 8/30 ≈ 27% is not
 the empirical MLBer rate for that profile. We learn a Platt curve
-per `level_rank` bucket on the 2011-2014 holdout cohort:
+per `level_rank` bucket on the 2014-2018 holdout cohort:
 """
 )
 st.latex(
@@ -291,8 +291,12 @@ Outputs:
   with an optional "tier-conditional" path used by some headlines.
 - **P(MLBer) = 1 − P(Bust)**, **P(Star) = P(Elite) + P(All-Star)**.
 
-The pool excludes two-way prospects (Ohtani-types ≥200 PA + ≥50 IP) so
+The pool excludes two-way prospects (Ohtani-types ≥1000 PA + ≥200 IP) so
 their combined-WAR outcomes don't contaminate either side's comps.
+Only Shohei Ohtani matches in the historical pool — the looser
+(200 PA / 50 IP) threshold previously caught any NL pitcher with
+substantial career batting (Greinke 654 PA, Kershaw 847 PA) and
+incorrectly excluded them from the pitcher comp pool.
 """
 )
 
@@ -306,7 +310,7 @@ rate for that profile. We learn the mapping from raw comp scores to
 empirical outcomes on a held-out cohort:
 
 - **Stage-stratified holdout** (CLAUDE.md Tier 6A #1). For every
-  historical player drafted in 2011-2014, we take *every* dev_stage
+  historical player drafted in 2014-2018, we take *every* dev_stage
   row they passed through — not just their final stage — and label
   each by their eventual `is_mlber` / `is_star`. A prospect who
   reached MLB contributes is_mlber=1 rows at Rookie, A, A+, AA, MLB;
@@ -344,10 +348,15 @@ st.markdown("#### 4. Tier thresholds, on a long-tail-aware basis")
 st.markdown(
     """
 - **MLBer**: 500 PA + 2 fWAR (or 200 IP + 2 fWAR for pitchers).
-- **Star**: top ~15% career fWAR/PA rate among players who debuted at
-  least 10 years before the through-year. Capping the cohort to
-  matured careers keeps young hot starts from artificially raising the
-  bar.
+- **Star (volume-only, post-overhaul)**:
+  - Hitters: career fWAR ≥ 20.
+  - Pitchers: career fWAR ≥ 15.
+
+  Earlier rate-based definition (top 15% career fWAR/PA rate)
+  over-rewarded short-burst relievers (Aroldis Chapman 6.0 WAR/200IP)
+  while filtering out high-volume aces (Halladay 4.06 rate, 36 WAR
+  career). Volume-only makes the Star set MiLB-predictable —
+  pitcher raw P(Star) AUC jumped 0.642 → 0.814 after the switch.
 - **Era-adjusted replacement level.** Replacement runs scale with
   league wOBA (batting) and league FIP (pitching), so the WAR proxy
   doesn't drift across run-environments.
@@ -361,8 +370,15 @@ good seasons.
 st.markdown("### Honest walk-forward performance")
 st.markdown(
     """
-Trained on drafts ≤ 2015 (with a 10-year maturity buffer); tested on
-drafts 2016-2019. The test pool excludes any player whose career is
+Honest Design A walk-forward — pool members matured by ``as_of_year=2018``,
+holdout drafts 2014-2018, all features and MiLBe factors frozen at
+2018. No future leakage from the holdout cohort or post-cutoff
+seasons into the pool. Multi-cohort robustness (as_of=2015/2018/2020)
+with 95% bootstrap CIs in
+``data/validation/multi_year_walk_forward.md``: pitcher P(Star) AUC
+≥ 0.80 across every cohort.
+
+The test pool excludes any player whose career is
 still actively developing.
 """
 )

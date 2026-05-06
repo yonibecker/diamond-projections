@@ -16,9 +16,9 @@ One row per holdout player at their most mature dev stage.
 | Holdout size | 518 | 659 |
 | MLBer base rate | 0.346 | 0.196 |
 | Star base rate | 0.064 | 0.020 |
-| P(MLBer) AUC | 0.700 | 0.688 |
+| P(MLBer) AUC [95% CI] | 0.700  [0.652, 0.748] | 0.688  [0.636, 0.732] |
 | P(MLBer) Brier | 0.214 | 0.240 |
-| P(Star) AUC | 0.911 | 0.814 |
+| P(Star) AUC [95% CI] | 0.911  [0.858, 0.953] | 0.814  [0.607, 0.927] |
 | P(Star) Brier | 0.058 | 0.032 |
 | Career WAR RMSE | 6.706 | 3.673 |
 | Career WAR MAE | 4.943 | 2.716 |
@@ -48,6 +48,27 @@ Production ``TierCalibrator`` is fit on every stage a historical player passed t
 | Draft+3 | 262 | 0.678 | 0.803 |
 | Draft+4 | 135 | 0.797 | 0.809 |
 | **pooled** | 1675 | **0.651** | **0.787** |
+
+
+## Position-stratified
+
+P(MLBer) and P(Star) AUC broken down by position group. Hitters split C / MI / CI / OF; pitchers split SP / RP. Buckets with fewer than 20 holdout rows are dropped to avoid noise. Useful for catching cases where one position (e.g., catcher Star prediction) lags the headline AUC.
+
+**Hitter**:
+
+| position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
+|---|---|---|---|---|
+| C | 69 | 0.686 | 0.926 | 0.203 |
+| MI | 105 | 0.788 | 0.948 | 0.238 |
+| CI | 116 | 0.646 | 0.934 | 0.405 |
+| OF | 228 | 0.663 | 0.888 | 0.408 |
+
+**Pitcher**:
+
+| position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
+|---|---|---|---|---|
+| SP | 376 | 0.632 | 0.825 | 0.237 |
+| RP | 283 | 0.731 | 0.815 | 0.141 |
 
 ## Tier 8 effect
 
