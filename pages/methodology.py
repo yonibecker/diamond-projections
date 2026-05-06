@@ -25,6 +25,220 @@ between hockey leagues and forecast NHL outcomes. We do the same for
 baseball — translating performance across MiLB levels and selected
 international leagues onto a common MLB scale, then using a
 nearest-neighbors comp model to forecast each prospect's MLB outcome.
+"""
+)
+
+# ---------------------------------------------------------------------------
+# Pipeline diagram + math walkthrough
+# ---------------------------------------------------------------------------
+st.markdown("### How a prospect flows through the model")
+
+_pipeline_img = (
+    Path(__file__).parent.parent
+    / "data" / "images" / "methodology" / "pipeline.png"
+)
+if _pipeline_img.exists():
+    st.image(str(_pipeline_img), use_container_width=True)
+else:
+    st.warning(f"Pipeline diagram not found at {_pipeline_img}. "
+               "Run `python scripts/render_methodology_diagram.py`.")
+
+st.markdown(
+    """
+The pipeline runs **left to right** at projection time. Each step takes
+the previous step's output and refines it:
+
+**Step 1 — Prospect input.** Per-season minor-league stats, position,
+height/weight, scouting grades (FanGraphs FV + 20-80 tools), draft
+round / pick / signing bonus, country, plus Statcast at MLB-level
+when available.
+
+**Step 2 — MiLBe translation.** Every (league, year) cell gets a
+multiplier that puts that league's wOBA / FIP / K%–BB% on the MLB
+scale. The multipliers are fit jointly via a **network of player
+transitions** (when a player plays in two leagues in adjacent years,
+the ratio of their performance constrains the two leagues' factors).
+
+For wOBA in league j at year t, the translated stat is:
+"""
+)
+st.latex(
+    r"\text{milbe\_woba}_{i, j, t} = \text{wOBA}_{i, j, t} "
+    r"\cdot f^{\text{batting}}_{j, t}"
+)
+st.markdown(
+    """
+Pitcher analog uses two factors per cell — $f^{\\text{FIP}}$ and
+$f^{\\text{K-BB}}$. The factors $f$ are fit by weighted least squares
+(WLS) over all transition equations
+$\\log f_a - \\log f_b = \\log(\\text{stat}_a / \\text{stat}_b)$.
+For the foreign-pro leagues (NPB / KBO / CPBL / LMB), the threshold
+to fit a real factor is lowered to 3 transitions / 3 players (vs 15
+domestically) since cross-league signings are rare. Cells with no
+transitions fall back to level-equivalence priors with Kalman
+shrinkage toward the prior year.
+
+**Step 3 — Comp model (k-nearest neighbors).** For each prospect at
+each developmental stage (Draft+0 / Draft+1 / … / Draft+5+), we find
+the 30 most similar historical prospects in standardized feature
+space:
+"""
+)
+st.latex(
+    r"d(p, q) = \sqrt{\sum_{k} w_k \cdot "
+    r"\left(\frac{x_{p,k} - x_{q,k}}{\sigma_k}\right)^2}"
+)
+st.markdown(
+    """
+where $w_k$ is the feature's weight (e.g. 5.0 for `is_foreign_pro_origin`,
+2.0 for `milbe_woba`, lower for height/weight) and $\\sigma_k$ is the
+feature's standard deviation across the historical pool. Comps are
+then weighted by $\\text{sim}^2 = e^{-2 \\cdot d / \\bar{d}}$ and
+contribute their tier outcomes:
+"""
+)
+st.latex(
+    r"\tilde{P}(\text{tier}) = \frac{\sum_{c \in N_{30}(p)} "
+    r"\text{sim}(p, c)^2 \cdot \mathbb{1}[\text{tier}_c = \text{tier}]}"
+    r"{\sum_{c \in N_{30}(p)} \text{sim}(p, c)^2}"
+)
+st.markdown(
+    """
+Projected career and peak WAR are computed the same way (weighted
+mean of comp careers).
+
+**Step 4 — GBM blend.** A gradient-boosted baseline trained on the
+same features outputs a calibrated direct $P(\\text{MLBer})$ and
+$P(\\text{Star})$ scalars. We blend with the comp output:
+"""
+)
+st.latex(
+    r"P_{\text{blend}} = w_{\text{comp}} \cdot P_{\text{comp}} + "
+    r"(1 - w_{\text{comp}}) \cdot P_{\text{GBM}}, \quad "
+    r"w_{\text{comp}} = 0.4"
+)
+st.markdown(
+    """
+The 60/40 weight toward GBM was chosen by walk-forward grid search
+— it captures non-linear interactions the comp model misses, but
+the comp model contributes the *tier distribution* (which the GBM
+doesn't produce directly).
+
+**Step 5 — Calibrator (per-bucket Platt scaling).** Raw comp/GBM
+probabilities are *relative*: a prospect whose 30-comp pool has 8
+Elite outcomes scores higher than one with 2, but 8/30 ≈ 27% is not
+the empirical MLBer rate for that profile. We learn a Platt curve
+per `level_rank` bucket on the 2011-2014 holdout cohort:
+"""
+)
+st.latex(
+    r"P_{\text{cal}} = \sigma(\alpha_b \cdot P_{\text{blend}} + \beta_b)"
+)
+st.markdown(
+    """
+where $\\sigma$ is the logistic function and $b$ is the prospect's
+highest-level bucket (Rookie / A / A+ / AA / AAA / MLB). One Platt
+curve per bucket so an AA prospect's calibration is anchored to
+historical AA rates, not lumped with A+.
+
+**Step 6 — FV prior blend.** When the prospect carries a FanGraphs
+FV grade, we blend a learned FV → outcome-rate prior into the
+calibrated probability with a stage-decay weight:
+"""
+)
+st.latex(
+    r"P_{\text{cal+FV}} = (1 - \lambda_s) \cdot P_{\text{cal}} + "
+    r"\lambda_s \cdot P_{\text{FV}}(\text{fg\_fv})"
+)
+st.markdown(
+    """
+where $\\lambda_s$ runs from 0.45 at Draft+0 to 0.0 at Draft+5+ —
+the prior dominates when there's no pro signal, fades out as
+pro stats accumulate. $P_{\\text{FV}}$ is itself a learned Platt
+curve fit on `(FV → is_mlber)` per player_type (Wave 3 #1).
+
+**Step 7 — Tier 8: observed-outcome adjustment.** For prospects who
+have already accumulated MLB plate appearances or innings, we apply
+a Bayesian update against per-tier rate-stat likelihoods (Gaussian
+Naive Bayes on WAR/PA, wOBA, K%, ISO for hitters; WAR/IP, FIP, K%,
+BB% for pitchers):
+"""
+)
+st.latex(
+    r"P_{\text{post}}(\text{tier}) \propto "
+    r"P_{\text{prior}}(\text{tier}) \cdot "
+    r"\mathcal{L}(\text{observed stats} \mid \text{tier})^w, \quad "
+    r"w = \frac{n}{n + n_0}"
+)
+st.markdown(
+    """
+where $n$ is observed MLB volume (PA or IP) and $n_0$ is a
+shrinkage strength so a 50-IP hot start can't dominate the prior.
+The soft update only fires above ≥400 PA / 50 IP — small-sample
+rate stats are too noisy below that.
+
+**Hard floor.** A prospect who's crossed the unambiguous-MLBer
+threshold:
+"""
+)
+st.latex(
+    r"P(\text{MLBer}) = 1 \quad \text{if} \quad "
+    r"\text{mlb\_pa} \geq 500 \text{ (or } \text{mlb\_ip} \geq 200) "
+    r"\text{ AND } \text{mlb\_war} \geq 2"
+)
+st.markdown(
+    """
+…has $P(\\text{Bust})$ zeroed and probability mass redistributed
+across the four MLBer tiers. **They ARE an MLBer.**
+
+**Output.** Per-tier probability vector, headline $P(\\text{MLBer})$
+and $P(\\text{Star})$, projected career WAR + peak WAR, and the top
+30 historical comps with similarity scores.
+
+---
+
+### Worked example: tracing one prospect
+
+Take **Yoshinobu Yamamoto** (RHP, signed by Dodgers from Orix Buffaloes
+in late 2023). Here's how each step transforms his data in 2026:
+
+1. **Input.** ~1100 NPB innings (2017-2023, JPPL) + ~660 MLB innings
+   (2024-2026), height 5'10", country = Japan, no FG FV grade.
+2. **MiLBe.** His JPPL years' FIP gets multiplied by the JPPL→MLB
+   factor (~1.13 — fitted from observed Darvish/Tanaka/Maeda
+   transitions, post Wave 3 #2). Effective career milbe_FIP $\\approx$
+   3.07 across his Draft+5+ stage.
+3. **Comp model.** Top 30 nearest neighbors include Senga, Tanaka,
+   Darvish, Maeda, Imanaga, Wei-Yin Chen. Tier mix: ~50% Starter or
+   higher.
+4. **GBM blend.** $P_{\\text{comp}} = 0.66, P_{\\text{GBM}} = 0.71$,
+   $P_{\\text{blend}} = 0.4 \\cdot 0.66 + 0.6 \\cdot 0.71 = 0.69$.
+5. **Calibrator.** Bucket = MLB (rank 6). Platt curve maps $0.69
+   \\to 0.94$.
+6. **FV prior.** No FV grade → no blend. $P = 0.94$ unchanged.
+7. **Tier 8.** mlb_ip = 660, mlb_war = 12.6. Hard floor fires:
+   $P(\\text{MLBer}) = 1.0$. Soft update reshapes the four MLBer
+   tiers using his observed FIP, K%, BB%, lifting Elite mass to
+   ~0.89.
+
+**Final headline:** P(MLBer) = 100%, P(Star) = 89%, role tier = Elite.
+
+A different prospect (Roki Sasaki, 2025 Dodgers signing, ~84 MLB IP
+struggling) would be routed through the **foreign-pro NPB-stage
+bypass** (because his NPB stage gives a more honest signal than 84
+IP of MLB rookie struggles). The bypass skips steps 4 and 5 and
+applies only the Tier 8 hard floor — which doesn't fire (he hasn't
+crossed 200 IP). Result: $P(\\text{MLBer}) \\approx 0.48$ — the raw
+comp output from his peak NPB year, with NPB-vet neighbors. See
+CLAUDE.md limitation #1 for why this is the right routing.
+
+---
+"""
+)
+
+st.markdown(
+    """
+### The three pieces in detail
 
 Three pieces stack on top of each other:
 """

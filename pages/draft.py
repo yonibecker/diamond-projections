@@ -109,6 +109,55 @@ st.info(
 )
 
 # ---------------------------------------------------------------------------
+# Disclaimer — prospects we cannot project
+# ---------------------------------------------------------------------------
+with st.expander("⚠️ Who's NOT in this list — read first"):
+    st.markdown(
+        """
+The model can only project prospects whose data is in the database.
+Several populations of 2026 amateurs are **missing or under-represented**:
+
+* **Prospects not yet on FG's draft board.** FG publishes ~50 prospects
+  in their early-cycle release (this is what's currently scraped) and
+  expands to ~200-300 later in spring. Marquee 2026 names like Ethan
+  Holliday, Jojo Parker, Jamie Arnold, Kayson Cunningham, and Seth
+  Hernandez are absent from this list because FG hadn't ranked them at
+  scrape time. *Once FG publishes the full board, re-run
+  `diamond ingest-amateur-class --year 2026` to pick them up.*
+
+* **International amateurs** (J-1 / J-2 IFA signees, Asia-amateur
+  draftees). FG separates these onto an `international-players` board
+  that the current scraper does not consume. Notable 2026-eligible
+  internationals (e.g., top Cuban / DR / Venezuelan amateur signees)
+  are not projected here.
+
+* **HS pitchers with thin scouting reports.** FG often lists HS
+  pitchers with only 2-3 tool grades (FB and CB) populated. The model
+  uses what's available but the projection has wider uncertainty
+  bands than for college players with deeper grade coverage.
+
+* **Pitchers in general at Draft+0.** Per the
+  stage-stratified walk-forward, **pre-pro pitcher P(MLBer) AUC is
+  0.47 — worse than random**. The model's pre-draft pitcher signal is
+  structurally weak. *Use scouting consensus (FG / MLB Pipeline / BA)
+  as your primary guide for pitchers; the model can't beat them at
+  Draft+0.*
+
+**Possible cohort impurity.** The amateur scraper matches FG entries
+to existing Player rows by name. Cross-cohort name collisions can
+slip pro prospects (e.g. Andrew Painter, drafted 2021) into the
+amateur pool. These show up labeled with their *prior* draft year,
+not 2026. We're working on a date-of-birth tie-break to fix this
+(known limitation #4 in CLAUDE.md).
+
+**What this means for the mock draft.** The first round shown below
+is a mock of *what we'd do given the prospects we can see*. A real
+2026 draft will include ~250 prospects we can't project; treat this
+as a model overlay on FG's board, not a ground-truth simulation.
+"""
+    )
+
+# ---------------------------------------------------------------------------
 # Section 1 — Mock first round
 # ---------------------------------------------------------------------------
 st.header("Mock First Round (BPA)")
