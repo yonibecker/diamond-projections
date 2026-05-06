@@ -366,6 +366,125 @@ whose stuff jumps from velocity gains in the bullpen).
 
 ---
 
+## Potential improvements (post-overhaul scan, 2026-05-06)
+
+A targeted scan of the project after the overhaul + Step 8/9 pitcher
+improvements + Round-2 follow-ups, looking for data gaps, dead code,
+documentation drift, and remaining model headroom. Items are grouped
+by expected impact / effort — not in priority order within a group.
+
+### High-impact (worth tackling next)
+
+- **Injury data ingestion.** ``player_injuries`` schema exists with
+  zero rows. TJ surgery / shoulder issues / lat strains are arguably
+  the dominant pitcher-attrition driver. FanGraphs publishes injury
+  logs back to ~2010; Baseball Prospectus has the IL ledger. ~4-8h
+  to build a robust scraper + wire into the comp distance. Expected
+  +0.02-0.05 on pitcher raw P(MLBer) and P(Star) AUC. The single
+  largest "real signal we're not using."
+- **MiLB Statcast (2023+).** Statcast rolled out to all MiLB levels
+  in 2023. Savant has the data on player pages but the ``minor=true``
+  CSV endpoint silently returns MLB data — would need StatsAPI-style
+  ingestion by sportId (11=AAA, 12=AA, 13=A+, 14=A, 16=Rookie). 2-4
+  years of MiLB Statcast + a bilateral-gated comp-distance feature
+  would step-change pitch-quality matching for current pitcher
+  prospects. Step 5's enable was MLB-only and didn't move walk-
+  forward at as_of=2018; this would.
+- **Pitcher Statcast 2020+ gap.** ``statcast_pitching`` only has
+  2016-2019 rows. Hitter side has 2016-2026 properly. The pitcher
+  fetcher is silently missing 6 years of MLB data. Inspect
+  ``statcast_loader.fetch_savant_pitching_leaderboard`` — likely
+  Savant changed column names post-2019.
+- **Methodology page is stale.** Lines 131 / 294 still reference
+  the pre-overhaul "2011-2014 holdout cohort" and the looser
+  "200 PA + 50 IP" two-way threshold. Update to reflect Design A
+  (2014-2018 holdout), volume-only Star definitions, the 1000/200
+  two-way threshold, and the multi-year robustness numbers.
+
+### Medium-impact
+
+- **Pre-2005 MLB season backfill (Nomo-class).** Per task #11, some
+  pre-2005 MLB careers are incomplete (Nomo only has 2 of 12 MLB
+  seasons in DB). Affects outcome labels for ~10-30 marquee names
+  who span the 1995-2010 pool. Backfill via Baseball Reference player
+  pages. ~30-60 min, low risk.
+- **``signing_bonus`` coverage.** Only 44.8% of post-2005 drafts have
+  a signing bonus. Step 1d / Tier 6D #22 weighted ``signing_bonus_log``
+  heavily at Draft+0/+1, so missing bonuses fall back to median-
+  imputation, which is a real signal loss. ``bonus_backfill.py`` was
+  Wave 2's tool; could extend coverage.
+- **Foreign-pro calibrator revisit.** The current FP bypass is a
+  known approximation. With volume-floor labels and the 1995+ pool,
+  the FP-specific historical cohort might now support a learned
+  per-bucket Platt that beats the bypass. Needs a held-out FP
+  validation cohort to test — currently zero FP players in the
+  2014-2018 holdout, so the test set has to be constructed
+  manually (e.g., backtesting projections for Yamamoto / Senga /
+  Imanaga at their NPB peaks against their actual MLB outcomes).
+- **Per-position calibrator.** Calibrator is keyed on
+  ``(level_rank, fv_tier)`` only. Adding ``position_group``
+  (C/MI/CI/OF) for hitters would let catchers be calibrated against
+  the catcher-specific MLBer rate (positionally adjusted) rather
+  than the global hitter rate. Stage 3's tier threshold work was
+  pool-side; this would be calibrator-side. ~1-2h.
+- **Position-stratified walk-forward report.** The current report
+  has stage-stratified AUC; adding position-stratified would let
+  us see which position groups the model is best/worst at. Would
+  surface whether the catcher Star prediction has improved post-
+  Step 3 or still lags. ~30 min.
+
+### Low-impact / cleanup
+
+- **``players.position_group`` is 99.7% NULL** (56 of 18,869 drafted
+  post-2005). Features.py recomputes it at runtime from
+  ``Season.position``, so the players-table column is dead. Either
+  backfill from current data or drop the column.
+- **``park_factors`` DB table is empty.** ``park_factor()`` uses a
+  hardcoded module-level dict (``MLB_PARK_FACTOR`` /
+  ``MILB_PARK_FACTOR``). Either populate the table from a real
+  per-year park factor source (BR has them) and switch the
+  function to query DB, or drop the schema. Current state is
+  just confusing — schema implies DB-backed factors that aren't
+  there.
+- **``statcast_pitching.stuff_plus`` and ``command_plus`` columns**
+  exist with 0% population. Either ingest (FanGraphs paid) or drop
+  the columns.
+- **``injury_loader.py``** is wired only to a CLI command; with
+  ``player_injuries`` empty, it's effectively dead. Either wire to
+  an actual ingest source or remove with a "TODO: injuries" stub.
+- **Tests for orphan modules.** ``api_client``, ``comps``,
+  ``history``, ``ensemble``, ``intl_loader`` lack dedicated test
+  files. Smoke tests cover the integration paths but not unit
+  semantics. Low priority — no observed bugs in these modules.
+- **Sample-size comp-distance asymmetry.** ``sample_pa_log`` /
+  ``sample_ip_log`` is a symmetric distance — comps with FEWER PA
+  than the prospect get penalized just as much as comps with MORE
+  PA. Could make it asymmetric (penalize "comp has less data than
+  prospect" more than the reverse, since the comp's outcome label
+  is less trustworthy in the low-data direction). Marginal.
+
+### Won't-do (data unavailable or marginal)
+
+- **DRS at AAA / catcher framing** — requires FanGraphs+ paid feed.
+- **Stuff+ at MiLB** — paid feed.
+- **Pitch-shape clustering** — marginal beyond existing per-stat
+  Statcast bonus.
+- **Year-aware Season.org backfill** — needs PDP-shuffle history
+  scraping (CLAUDE.md Wave 6 #3); current coverage 71% is good
+  enough for the org-rollup use case.
+
+### How these were found
+
+- Schema sparsity scan via raw SQL on every nullable column.
+- ``grep`` for "deferred" / "TODO" / "FIXME" markers in code +
+  CLAUDE.md.
+- Cross-reference of source files against test files to identify
+  modules without unit coverage.
+- Manual inspection of methodology page against current model
+  state (walk-forward year, two-way thresholds, Star definition).
+
+---
+
 ## Audit History (Tiers 1-6, complete except deferrals)
 
 A 2026-04-22 methodology audit surfaced correctness, accuracy, and
