@@ -22,6 +22,8 @@ from diamond_projections.app_data import (
     ROOKIE_PA_LIMIT,
     STRICT_PROSPECT_IP_LIMIT,
     STRICT_PROSPECT_PA_LIMIT,
+    YOUNG_IP_LIMIT,
+    YOUNG_PA_LIMIT,
     build_prospects_table,
     name_lookup,
     project_one,
@@ -30,15 +32,18 @@ from diamond_projections.app_data import (
 from diamond_projections.config import MODEL_VERSION
 
 # Sidebar prospect-scope radio modes. Stored verbatim in session_state
-# so the labels are also the persistence keys.
-_SCOPE_ALL = "All players"
+# so the labels are also the persistence keys. The "All players" mode
+# was dropped in 2026-05-06 — the prospects database now hard-caps at
+# YOUNG_PA / YOUNG_IP so established MLBers (Trout / Judge / Soto)
+# never enter the projection set. Comp pool is unaffected.
 _SCOPE_ROOKIE = f"Rookie-eligible (≤{ROOKIE_PA_LIMIT} PA / ≤{ROOKIE_IP_LIMIT} IP)"
 _SCOPE_STRICT = (
     f"Actual prospects (≤{STRICT_PROSPECT_PA_LIMIT} PA / "
     f"≤{STRICT_PROSPECT_IP_LIMIT} IP)"
 )
+_SCOPE_YOUNG = f"Young player (≤{YOUNG_PA_LIMIT} PA / ≤{YOUNG_IP_LIMIT} IP)"
 _SCOPE_CUSTOM = "Custom thresholds"
-_SCOPE_OPTIONS = [_SCOPE_ALL, _SCOPE_ROOKIE, _SCOPE_STRICT, _SCOPE_CUSTOM]
+_SCOPE_OPTIONS = [_SCOPE_ROOKIE, _SCOPE_STRICT, _SCOPE_YOUNG, _SCOPE_CUSTOM]
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +72,7 @@ def _card_path(player_id: int, player_type: str) -> str | None:
 # Constants
 # ---------------------------------------------------------------------------
 _DEFAULT_COLS = [
-    "rank", "name", "player_type", "position_group", "org", "latest_level",
+    "rank", "name", "display_position", "org", "latest_level",
     "latest_age", "dev_stage", "year",
     "p_mlber", "p_star", "p_elite", "headline",
     "projected_career_war", "projected_peak_war", "upside",
@@ -200,8 +205,10 @@ def _build_picker_labels(df: pd.DataFrame) -> tuple[list[str], dict[str, int], d
     for _, r in sorted_df.iterrows():
         pid = int(r["player_id"])
         org = r.get("org") or "–"
-        ptype = r.get("player_type", "")
-        label = f"{r['name']}  ·  {ptype}  ·  {org}"
+        # Show actual position (LHP/RHP for pitchers, specific position
+        # for hitters) instead of the generic "hitter"/"pitcher" type.
+        pos = r.get("display_position") or r.get("position_group") or ""
+        label = f"{r['name']}  ·  {pos}  ·  {org}"
         labels.append(label)
         label_to_pid[label] = pid
         pid_to_label[pid] = label
@@ -241,14 +248,20 @@ def _sidebar_filters(
         index=_SCOPE_OPTIONS.index(_SCOPE_ROOKIE),
         key="f_prospect_scope",
         help=(
-            "**Rookie-eligible** uses the MLB rule (>130 PA / >50 IP ends "
-            "rookie status). Players with brief debuts who haven't crossed "
-            "the bar still count. **Actual prospects** is stricter — "
-            "anyone with more than a brief callup (>50 PA / >20 IP) drops "
-            "off. **Custom** lets you set your own PA/IP thresholds.\n\n"
-            "Note: the official rule also caps rookies at 45 days on the "
-            "active roster; we don't track service days, so this is a "
-            "PA/IP-only proxy."
+            "**Rookie-eligible** uses the MLB rule (>130 PA / >50 IP "
+            "ends rookie status). Players with brief debuts who haven't "
+            "crossed the bar still count. **Actual prospects** is "
+            "stricter — anyone with more than a brief callup (>50 PA / "
+            ">20 IP) drops off. **Young player** is the broadest "
+            "supported scope (≤500 PA / ≤200 IP — first full MLB "
+            "season-ish, still has 3+ years of team control). **Custom** "
+            "lets you pick your own PA/IP thresholds.\n\n"
+            "Established MLBers (>500 PA / >200 IP) are excluded from "
+            "the prospects database at build time and don't appear in "
+            "any scope.\n\n"
+            "Note: the official rookie rule also caps rookies at 45 days "
+            "on the active roster; we don't track service days, so this "
+            "is a PA/IP-only proxy."
         ),
     )
     if scope == _SCOPE_CUSTOM:
@@ -359,6 +372,12 @@ def _sidebar_filters(
         mask &= df["is_rookie_eligible"].fillna(False).astype(bool)
     elif scope == _SCOPE_STRICT:
         mask &= df["is_strict_prospect"].fillna(False).astype(bool)
+    elif scope == _SCOPE_YOUNG:
+        # No-op: prospects table is already capped at YOUNG_PA/IP
+        # at build time, so every row is is_young_player=True. Kept
+        # as an explicit option in case the underlying cap is ever
+        # widened.
+        pass
     elif scope == _SCOPE_CUSTOM:
         # Hitters dropped if mlb_pa > pa_thresh; pitchers if mlb_ip > ip_thresh
         h_mask = (df["player_type"] == "hitter") & (df["mlb_pa"] > pa_thresh)
@@ -449,9 +468,9 @@ def _render_top_card_viewer(
     rank_part = f"rank #{int(r['rank'])} (filtered)"
     if overall is not None and not pd.isna(overall) and int(overall) != int(r["rank"]):
         rank_part += f"  ·  #{int(overall)} overall"
+    pos_disp = r.get("display_position") or r.get("position_group") or "–"
     st.caption(
-        f"{player_type.capitalize()}  ·  "
-        f"{r.get('position_group') or '–'}  ·  "
+        f"{pos_disp}  ·  "
         f"{r.get('latest_age') or '?'}yo  ·  "
         f"{r.get('org') or '–'}  ·  "
         f"{r.get('latest_level') or '–'}  ·  "
@@ -652,9 +671,10 @@ def _render_compare(player_ids: list[int], current_df: pd.DataFrame) -> None:
                 f"<small style='color:#94A3B8'>#{int(r['rank'])}</small>",
                 unsafe_allow_html=True,
             )
+            pos_disp = (r.get("display_position")
+                        or r.get("position_group") or "–")
             st.caption(
-                f"{r['player_type'].capitalize()}  ·  "
-                f"{r.get('position_group') or '–'}  ·  "
+                f"{pos_disp}  ·  "
                 f"{r.get('latest_age') or '?'}yo  ·  "
                 f"{r.get('org') or '–'}  ·  "
                 f"{r.get('latest_level') or '–'}"

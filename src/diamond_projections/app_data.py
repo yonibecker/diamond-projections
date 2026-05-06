@@ -65,6 +65,17 @@ ROOKIE_IP_LIMIT = 50
 STRICT_PROSPECT_PA_LIMIT = 50
 STRICT_PROSPECT_IP_LIMIT = 20
 
+# "Young player" cap — captures players in their first full MLB season
+# but still excludes established MLBers. Roughly: completed first
+# season-ish, still has 3+ years of team control. Captures Skenes,
+# Langford, Schwellenbach class; excludes Trout / Judge / Soto. This
+# is the OUTER bound on the prospects table — players past this cap
+# don't enter the pre-built prospects projection at all (database-
+# level exclusion, not just a filter — keeps the displayed prospects
+# focused on actually-developing players).
+YOUNG_PA_LIMIT = 500
+YOUNG_IP_LIMIT = 200
+
 
 def load_mlb_service() -> pd.DataFrame:
     """Per-player MLB-career service: total PAs (hitters) + IPs (pitchers).
@@ -777,8 +788,41 @@ def build_prospects_table(
 
     h_lat = _latest_per_player(hitters)
     h_lat = h_lat[h_lat["year"] >= cutoff]
+    # Pitchers who took incidental ABs (NL pitcher batting era) get a
+    # hitter feature row built off those ABs. They aren't real hitter
+    # prospects — drop the row when the latest stage's primary position
+    # is "P". Catches Corbin Burnes / Aaron Nola / Adam Wainwright-class
+    # players who have 50-200 PA from pitcher hitting and would otherwise
+    # rank as hitter prospects with display_position = "P".
+    if "position" in h_lat.columns:
+        h_lat = h_lat[
+            h_lat["position"].fillna("").astype(str).str.upper() != "P"
+        ]
     p_lat = _latest_per_player(pitchers)
     p_lat = p_lat[p_lat["year"] >= cutoff]
+    # Mirror: drop pitcher feature rows where the player's actual
+    # primary position is a hitter slot. (Rare — a position player
+    # who threw 1 emergency inning would otherwise show up as a
+    # "pitcher prospect".)
+    if "position" in p_lat.columns:
+        p_lat = p_lat[
+            p_lat["position"].fillna("P").astype(str).str.upper().isin(
+                ["P", "RHP", "LHP", "SP", "RP", ""]
+            )
+        ]
+    # Final dedup — if a player still appears in both (true two-way
+    # below the 1000/200 threshold, e.g., college two-way prospects),
+    # pick the side with more volume.
+    overlap = set(h_lat["player_id"]) & set(p_lat["player_id"])
+    if overlap:
+        for pid in list(overlap):
+            h_vol = h_lat[h_lat["player_id"] == pid]["total_pa"].sum() if "total_pa" in h_lat.columns else 0
+            p_vol = p_lat[p_lat["player_id"] == pid]["total_ip"].sum() if "total_ip" in p_lat.columns else 0
+            # 1 IP ~ 4.3 PA; treat 1 IP ~ 3 PA for volume comparison.
+            if h_vol >= p_vol * 3:
+                p_lat = p_lat[p_lat["player_id"] != pid]
+            else:
+                h_lat = h_lat[h_lat["player_id"] != pid]
 
     from diamond_projections.calibrate import load_calibrator
     from diamond_projections.ensemble import load_gbm
@@ -818,6 +862,16 @@ def build_prospects_table(
     h_obs_map = _obs_map(h_obs_df)
     p_obs_map = _obs_map(p_obs_df)
 
+    # Throws lookup for LHP / RHP labels on pitchers.
+    sess = Session()
+    try:
+        throws_rows = sess.execute(
+            select(Player.id, Player.throws)
+        ).all()
+    finally:
+        sess.close()
+    throws_map = {int(pid): (t or "R") for pid, t in throws_rows}
+
     parts: list[pd.DataFrame] = []
     if not h_lat.empty:
         # Use the calibrated pipeline so the table's headline / probabilities
@@ -828,8 +882,16 @@ def build_prospects_table(
             likelihood=h_likelihood, observed_stats_by_pid=h_obs_map,
         )
         h_pred["player_type"] = "hitter"
+        # Hitter display position: actual primary position from the
+        # latest dev-stage row (C / SS / 2B / etc). Falls back to the
+        # broader position_group ("OF") when ``position`` is None.
+        h_lat = h_lat.copy()
+        h_lat["display_position"] = h_lat["position"].where(
+            h_lat["position"].notna(), h_lat["position_group"]
+        )
         h_pred = h_pred.merge(
-            h_lat[["player_id", "position_group"]], on="player_id", how="left"
+            h_lat[["player_id", "position_group", "display_position"]],
+            on="player_id", how="left",
         )
         parts.append(h_pred)
     if not p_lat.empty:
@@ -838,12 +900,21 @@ def build_prospects_table(
             likelihood=p_likelihood, observed_stats_by_pid=p_obs_map,
         )
         p_pred["player_type"] = "pitcher"
+        # Pitcher display position: LHP / RHP based on Player.throws.
+        # The SP / RP split is preserved in ``position_group`` for
+        # filtering; the display field is just LHP/RHP since the
+        # SP/RP designation is implied by the rankings sidebar's
+        # position-group filter and shown there explicitly.
         sp_rp = p_lat[["player_id", "is_starter"]].copy()
         sp_rp["position_group"] = sp_rp["is_starter"].apply(
             lambda v: "SP" if pd.notna(v) and float(v) >= 0.5 else "RP"
         )
+        sp_rp["display_position"] = sp_rp["player_id"].apply(
+            lambda pid: "LHP" if throws_map.get(int(pid), "R") == "L" else "RHP"
+        )
         p_pred = p_pred.merge(
-            sp_rp[["player_id", "position_group"]], on="player_id", how="left"
+            sp_rp[["player_id", "position_group", "display_position"]],
+            on="player_id", how="left",
         )
         parts.append(p_pred)
 
@@ -905,6 +976,16 @@ def build_prospects_table(
         (is_hitter & (df["mlb_pa"] <= STRICT_PROSPECT_PA_LIMIT))
         | (is_pitcher & (df["mlb_ip"] <= STRICT_PROSPECT_IP_LIMIT))
     )
+    df["is_young_player"] = (
+        (is_hitter & (df["mlb_pa"] <= YOUNG_PA_LIMIT))
+        | (is_pitcher & (df["mlb_ip"] <= YOUNG_IP_LIMIT))
+    )
+
+    # Outer cap — established MLBers (career PA > YOUNG_PA_LIMIT or
+    # IP > YOUNG_IP_LIMIT) don't enter the prospects database at all.
+    # The comp pool is unaffected (Trout / Judge / Scherzer / Kershaw
+    # are still in the historical pool — that's where they belong).
+    df = df[df["is_young_player"]].copy()
 
     df = df.sort_values("upside", ascending=False).reset_index(drop=True)
     df.insert(0, "rank", df.index + 1)
@@ -1279,10 +1360,17 @@ def build_card_payload(
     sg = bundle["scouting"]
     debut = bundle["debut"]
 
+    # For pitchers, surface "LHP" / "RHP" on the card instead of the
+    # generic "P" from primary_position. Hitters already get a specific
+    # position (SS / 2B / etc.) via primary_position.
+    if player_type == "pitcher":
+        card_pos = "LHP" if (pl.throws or "R") == "L" else "RHP"
+    else:
+        card_pos = meta.get("position") or pl.primary_position or "?"
     player_data = {
         "name": pl.name_full,
         "mlb_id": pl.mlb_id,
-        "position": meta.get("position") or pl.primary_position or "?",
+        "position": card_pos,
         "age": meta.get("age") or "?",
         "org": meta.get("org", ""),
         "team": meta.get("team", ""),

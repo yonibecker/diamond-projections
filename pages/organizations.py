@@ -16,21 +16,24 @@ from diamond_projections.app_data import (
     ROOKIE_PA_LIMIT,
     STRICT_PROSPECT_IP_LIMIT,
     STRICT_PROSPECT_PA_LIMIT,
+    YOUNG_IP_LIMIT,
+    YOUNG_PA_LIMIT,
     build_prospects_table,
     mlb_org_names,
 )
 from diamond_projections.config import MODEL_VERSION
 
 # Sidebar prospect-scope radio modes — kept verbatim in sync with the
-# Rankings page so the two pages share one mental model.
-_SCOPE_ALL = "All players"
+# Rankings page so the two pages share one mental model. "All players"
+# was dropped 2026-05-06 — prospects DB is hard-capped at YOUNG_PA/IP.
 _SCOPE_ROOKIE = f"Rookie-eligible (≤{ROOKIE_PA_LIMIT} PA / ≤{ROOKIE_IP_LIMIT} IP)"
 _SCOPE_STRICT = (
     f"Actual prospects (≤{STRICT_PROSPECT_PA_LIMIT} PA / "
     f"≤{STRICT_PROSPECT_IP_LIMIT} IP)"
 )
+_SCOPE_YOUNG = f"Young player (≤{YOUNG_PA_LIMIT} PA / ≤{YOUNG_IP_LIMIT} IP)"
 _SCOPE_CUSTOM = "Custom thresholds"
-_SCOPE_OPTIONS = [_SCOPE_ALL, _SCOPE_ROOKIE, _SCOPE_STRICT, _SCOPE_CUSTOM]
+_SCOPE_OPTIONS = [_SCOPE_ROOKIE, _SCOPE_STRICT, _SCOPE_YOUNG, _SCOPE_CUSTOM]
 
 
 from diamond_projections.app_data import load_prospects_cached as _load_prospects  # noqa: E402
@@ -177,6 +180,11 @@ def _sidebar(df: pd.DataFrame) -> pd.DataFrame:
         mask &= df["is_rookie_eligible"].fillna(False).astype(bool)
     elif scope == _SCOPE_STRICT:
         mask &= df["is_strict_prospect"].fillna(False).astype(bool)
+    elif scope == _SCOPE_YOUNG:
+        # No-op: prospects DB is already capped at YOUNG_PA/IP at build
+        # time. Kept as an explicit option so the filter labels stay
+        # in sync with the Rankings page.
+        pass
     elif scope == _SCOPE_CUSTOM:
         h_mask = (df["player_type"] == "hitter") & (df["mlb_pa"] > pa_thresh)
         p_mask = (df["player_type"] == "pitcher") & (df["mlb_ip"] > ip_thresh)
