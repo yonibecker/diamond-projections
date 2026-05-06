@@ -725,12 +725,22 @@ runbook on each subsequent `--offseason` refresh (one-line:
 
 ### Wave 6 — small loop-closers
 
-- 🟡 **Backfill `Season.org`** in the DB itself. Currently a runtime
-  workaround in `app_data.load_team_parent_map`. Bigger than it looks —
-  affiliations shift year over year (e.g. Astros' Texas League
-  affiliate was Corpus Christi 2010-2024, before that Round Rock
-  Express). Needs year-aware affiliation history; defer until ingestion
-  has a clean source.
+- ✅ **Season.org backfill (V1, 2026-05-06).** `scripts/backfill_
+  season_org.py` populates `Season.org` from team names: MLB-level
+  rows get `org=team`, minor-league rows get the parent via
+  `team_parent_map.json` plus a curated 60-name manual override set
+  for pre-2021 PDP-era affiliates (Bowie Baysox → Orioles, Tennessee
+  Smokies → Cubs, etc.). 200,453 of 280,375 Season rows (71%)
+  populated. Remaining 28% is Mexican League / defunct minor leagues
+  / empty team strings — left NULL (the runtime workaround in
+  `app_data.load_team_parent_map` continues to handle the surfacing
+  fallback). **NOT year-aware** — affiliations that shifted (Astros'
+  Texas League: Round Rock 2010, Corpus Christi 2024) get the
+  current-snapshot stamp regardless of year. Stress test cohort:
+  Round Rock 2010 era rows are tagged "Texas Rangers" (since that's
+  who Round Rock affiliated with in the override map's reference
+  era), even though Astros owned Round Rock 2000-2010. A year-aware
+  fix needs PDP-shuffle history scraping; deferred.
 
 ### Yearly rhythm (recurring)
 
