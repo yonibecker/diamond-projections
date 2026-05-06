@@ -100,3 +100,31 @@ class TestBuildCardPayload:
         from diamond_projections.app_data import build_card_payload
         # Player ID 0 should never exist
         assert build_card_payload(0, "hitter") is None
+
+
+class TestMlbPipelineTop100:
+    """Live network test for the MLB Pipeline Top 100 feed. The feed is
+    the Top-100 page's only external dependency; pin the schema so a
+    silent breaking change at MLB.com surfaces here instead of as a
+    blank page in production."""
+
+    def test_returns_full_top100(self):
+        from diamond_projections.app_data import load_mlb_pipeline_top100
+        df = load_mlb_pipeline_top100(2026)
+        if df.empty:
+            pytest.skip(
+                "MLB Pipeline returned an empty Top 100 — likely the "
+                "structured selection hasn't published yet for 2026"
+            )
+        assert len(df) >= 50, (
+            f"got only {len(df)} prospects — pre-2026-cycle response "
+            "would still have >=50; if it's truly partial, MLB.com "
+            "likely changed the slug"
+        )
+        required = {"rank", "mlb_id", "name", "position",
+                    "birth_date", "eta"}
+        assert required <= set(df.columns)
+        assert df["rank"].is_monotonic_increasing
+        assert df["mlb_id"].is_unique
+        # MLB IDs are real (not synthetic ≥9_000_000) — these are pros.
+        assert (df["mlb_id"] < 9_000_000).all()

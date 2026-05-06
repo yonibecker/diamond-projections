@@ -609,11 +609,11 @@ unchanged.
 
 ## Phase 6: Streamlit App (shipped 2026-04-30)
 
-`app.py` is the entry point; `st.navigation` defines four pages:
+`app.py` is the entry point; `st.navigation` defines six pages:
 **Welcome** (default — quick stats, page overview, "how to read"),
-**Rankings**, **Organizations**, **Methodology**. Data layer:
-`src/diamond_projections/app_data.py`; reads `data/diamond.db` via
-SQLAlchemy ORM.
+**Rankings**, **Top 100**, **Organizations**, **Draft**,
+**Methodology**. Data layer: `src/diamond_projections/app_data.py`;
+reads `data/diamond.db` via SQLAlchemy ORM.
 
 **Rankings.** Two-row layout: top is a card viewer (player selectbox →
 rendered PNG card on left, interactive widgets that mirror the card on
@@ -621,6 +621,16 @@ right). Bottom is a sortable, multi-row-selectable prospects table.
 Selecting one row updates the card; selecting 2-4 opens a side-by-side
 compare panel above the table. Sidebar holds all filters. Selection
 persists across filter changes via `?player=ID&player=ID...`.
+
+**Top 100.** Side-by-side comparison of MLB Pipeline's official Top
+100 prospects list vs. our model's Top 100 (rookie-eligible re-rank
+by `upside`). MLB list fetched live from the same `data-graph.mlb.com`
+GraphQL endpoint as `pipeline_ingest` (slug `sel-pr-<year>-top100`),
+1-hour Streamlit cache, no DB persistence. Four views: side-by-side
+ranks, scatter plot (MLB rank × our rank, diagonal = perfect
+agreement), disagreement leaderboards (top 15 each direction),
+combined sortable table. Headline metrics include overlap count,
+exclusive-to-each-list counts, and Spearman ρ on the overlap.
 
 **Organizations.** League-wide farm-system table at the top (restricted
 to the 30 MLB orgs via `app_data.load_team_parent_map()`'s 232-team

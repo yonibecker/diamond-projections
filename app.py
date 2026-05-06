@@ -83,6 +83,8 @@ welcome      = st.Page("pages/welcome.py",
                        title="Welcome",      icon="👋", default=True)
 rankings     = st.Page("pages/rankings.py",
                        title="Rankings",     icon="📊")
+top100       = st.Page("pages/top100.py",
+                       title="Top 100",      icon="💯")
 organizations = st.Page("pages/organizations.py",
                         title="Organizations", icon="🏟️")
 draft        = st.Page("pages/draft.py",
@@ -90,5 +92,6 @@ draft        = st.Page("pages/draft.py",
 methodology  = st.Page("pages/methodology.py",
                        title="Methodology",  icon="📐")
 
-pg = st.navigation([welcome, rankings, organizations, draft, methodology])
+pg = st.navigation([welcome, rankings, top100,
+                    organizations, draft, methodology])
 pg.run()

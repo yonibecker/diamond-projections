@@ -143,17 +143,20 @@ query Q($slug: String!, $limit: Int) {
 """.strip()
 
 
-def _fetch_pipeline_draft(year: int, limit: int = 250,
-                          timeout_s: float = 30.0) -> list[dict]:
-    """POST the GraphQL query for ``year``'s draft selection.
+def _fetch_pipeline_selection(slug: str, limit: int = 250,
+                              timeout_s: float = 30.0) -> list[dict]:
+    """POST the GraphQL query for an arbitrary ranking selection.
 
     Returns the raw `getPlayerRankingsFromSelection` array (list of
     dicts with `rank` + `playerEntity`). Empty list means MLB Pipeline
-    hasn't yet published the structured ranking for ``year`` — they
+    hasn't yet published the structured ranking for ``slug`` — they
     sometimes publish to the prose article first and the GraphQL
     selection lags by a few weeks.
+
+    Known slug forms:
+      - ``sel-pr-<year>-draft``   draft class (amateur prospects)
+      - ``sel-pr-<year>-top100``  Top-100 prospects list (pro minor leaguers)
     """
-    slug = _SELECTION_SLUG_TEMPLATE.format(year=year)
     payload = json.dumps({
         "query": _GRAPHQL_QUERY,
         "variables": {"slug": slug, "limit": limit},
@@ -214,12 +217,42 @@ def _fetch_pipeline_draft(year: int, limit: int = 250,
             last_err = e
             wait = 2 ** (attempt + 1)
             logger.warning(
-                "Pipeline draft %d fetch attempt %d failed (%s); "
-                "retrying in %ds", year, attempt + 1, e, wait,
+                "Pipeline slug=%s fetch attempt %d failed (%s); "
+                "retrying in %ds", slug, attempt + 1, e, wait,
             )
             time.sleep(wait)
     assert last_err is not None
     raise last_err
+
+
+def _fetch_pipeline_draft(year: int, limit: int = 250,
+                          timeout_s: float = 30.0) -> list[dict]:
+    """Convenience wrapper for the draft-class slug
+    (``sel-pr-<year>-draft``)."""
+    return _fetch_pipeline_selection(
+        _SELECTION_SLUG_TEMPLATE.format(year=year),
+        limit=limit, timeout_s=timeout_s,
+    )
+
+
+def fetch_mlb_pipeline_top100(
+    year: int, limit: int = 150, timeout_s: float = 30.0,
+) -> list[dict]:
+    """Fetch MLB Pipeline's official Top-100 prospects list (pro
+    minor-leaguers, not draft amateurs).
+
+    Returns the raw ``getPlayerRankingsFromSelection`` array. Each
+    entry has ``rank`` and ``playerEntity.player.id`` (the real MLB
+    ID — these are pros, not synthetic-id amateurs). Used by the
+    Streamlit Top-100 comparison page; no DB persistence today.
+
+    The structured selection lives at slug ``sel-pr-<year>-top100``.
+    Verified empirically 2026-05-05 against the page at
+    ``https://www.mlb.com/prospects/<year>``.
+    """
+    return _fetch_pipeline_selection(
+        f"sel-pr-{year}-top100", limit=limit, timeout_s=timeout_s,
+    )
 
 
 # ---------------------------------------------------------------------------

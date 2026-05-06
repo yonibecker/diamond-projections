@@ -154,6 +154,53 @@ def load_team_parent_map(force_refresh: bool = False) -> dict[str, str]:
     return mapping
 
 
+def load_mlb_pipeline_top100(year: int = 2026) -> pd.DataFrame:
+    """MLB Pipeline's official Top-100 prospects list as a DataFrame.
+
+    Columns: ``rank`` (1-100), ``mlb_id``, ``name``, ``position``,
+    ``birth_date``, ``eta``. No DB persistence — fetched live from
+    MLB.com's GraphQL endpoint and used by the Top-100 comparison
+    page. The list is updated weekly-ish; the Streamlit-cached wrapper
+    in ``load_mlb_pipeline_top100_cached`` holds the response for an
+    hour to keep page loads snappy.
+    """
+    from diamond_projections.pipeline_ingest import fetch_mlb_pipeline_top100
+    arr = fetch_mlb_pipeline_top100(year)
+    rows = []
+    for e in arr:
+        pe = e.get("playerEntity") or {}
+        p = (pe.get("player") or {})
+        if not p.get("id"):
+            continue
+        rows.append({
+            "rank": e.get("rank"),
+            "mlb_id": int(p["id"]),
+            "name": p.get("fullName") or "",
+            "position": (pe.get("position") or "").strip() or None,
+            "birth_date": p.get("birthDate"),
+            "eta": pe.get("eta"),
+        })
+    df = pd.DataFrame(rows)
+    if not df.empty:
+        df = df.sort_values("rank").reset_index(drop=True)
+    return df
+
+
+try:
+    import streamlit as _st_top100  # local alias avoids name collision
+
+    @_st_top100.cache_data(
+        show_spinner="Fetching MLB Pipeline Top 100…", ttl=3600,
+    )
+    def load_mlb_pipeline_top100_cached(year: int = 2026) -> pd.DataFrame:
+        """One-hour-TTL Streamlit cache around ``load_mlb_pipeline_top100``."""
+        return load_mlb_pipeline_top100(year)
+except ImportError:
+    def load_mlb_pipeline_top100_cached(year: int = 2026) -> pd.DataFrame:
+        """No-cache fallback when streamlit isn't installed."""
+        return load_mlb_pipeline_top100(year)
+
+
 # For foreign-pro vets in their first MLB year(s), the highest
 # dev_stage row is typically a thin MLB sample (e.g., Sasaki at 28 IP)
 # whose translated rate stats are dominated by small-sample noise. The
