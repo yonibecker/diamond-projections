@@ -853,7 +853,22 @@ def generate_cards(player: str | None, player_id: int | None,
             # hitter ~0.3, pitcher ~0.4; single value of 0.4 is a
             # reasonable compromise. GBM lifts hitter P(MLBer) AUC
             # from 0.93 → 0.96, pitcher from 0.89 → 0.90.
-            if gbm is not None:
+            #
+            # Foreign-pro bypass mirrors app_data._calibrated_project
+            # (commit 6fd70a7): when is_foreign_pro_origin and the
+            # selected row is at AAA-equiv (NPB) or below, skip GBM +
+            # calibrator + soft Tier 8. They were fit on populations
+            # that don't represent foreign-pro NPB-stage cases. Only
+            # the Tier 8 hard floor fires.
+            is_foreign_pro = bool(
+                float(row.get("is_foreign_pro_origin", 0) or 0) > 0
+            )
+            level_rank_now = row.get("highest_level_rank")
+            skip_gbm_and_cal = is_foreign_pro and (
+                level_rank_now is None or float(level_rank_now) <= 5
+            )
+
+            if gbm is not None and not skip_gbm_and_cal:
                 from diamond_projections.ensemble import predict_ensemble
                 proj = predict_ensemble(model, gbm, row,
                                         n_comps=n_comps, comp_weight=0.4)
@@ -883,8 +898,7 @@ def generate_cards(player: str | None, player_id: int | None,
             # re-anchors P(MLBer) and P(Star) against the empirical rates
             # in the 2011–2015 holdout, then rescales the tier
             # distribution to match.
-            if calibrator is not None:
-                level_rank_now = row.get("highest_level_rank")
+            if calibrator is not None and not skip_gbm_and_cal:
                 proj["tier_probs"] = calibrator.transform_tier_probs(
                     proj["tier_probs"],
                     level_rank=level_rank_now,
@@ -893,11 +907,20 @@ def generate_cards(player: str | None, player_id: int | None,
                 )
             # Tier-8 observed-outcome update goes LAST so it operates on
             # the already-calibrated (and FV-prior-blended) probabilities.
+            # In the foreign-pro bypass case, only the hard floor fires.
             obs_stats = observed_stats_by_pid.get(pid) if likelihood else None
             if likelihood is not None and obs_stats is not None:
-                proj["tier_probs"] = likelihood.update_with_hard_floor(
-                    proj["tier_probs"], obs_stats,
-                )
+                if skip_gbm_and_cal:
+                    from diamond_projections.app_data import (
+                        _apply_hard_floor_only,
+                    )
+                    proj["tier_probs"] = _apply_hard_floor_only(
+                        likelihood, proj["tier_probs"], obs_stats,
+                    )
+                else:
+                    proj["tier_probs"] = likelihood.update_with_hard_floor(
+                        proj["tier_probs"], obs_stats,
+                    )
             proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
             proj["p_star"] = (
                 proj["tier_probs"].get("Elite", 0.0)

@@ -59,10 +59,22 @@ def _amateur_projections(draft_year: int = 2026) -> pd.DataFrame:
 def _consensus_delta(df: pd.DataFrame) -> pd.DataFrame:
     """Add a `consensus_delta` column = (FG ovr_rank − our model rank).
     Positive: we like the player MORE than FG. Negative: less.
+
+    Audit fix: FG flags non-ranked prospects with batch ovr_rank values
+    in the 600-900 range (Blake Bowen rank=700, Hacopian=901, etc.).
+    Comparing those to our top-N rank produces a misleading +600 delta
+    that is NOT a real "we like them more" signal — FG just didn't
+    rank them precisely. We mark those as `consensus_delta = NaN` so
+    the divergence table doesn't include them.
     """
     df = df.copy()
     df["our_rank"] = (-df["projected_career_war"]).rank(method="min").astype(int)
-    df["consensus_delta"] = df["ovr_rank"].fillna(999).astype(int) - df["our_rank"]
+    # Only treat ovr_rank as an FG ranking if it's in the typical
+    # individually-ranked range. Higher batch values are placeholders
+    # for "honorable mention / not ranked" cohorts.
+    rank_threshold = 100
+    fg_rank = df["ovr_rank"].where(df["ovr_rank"] <= rank_threshold)
+    df["consensus_delta"] = fg_rank - df["our_rank"]
     return df
 
 
@@ -184,8 +196,16 @@ st.caption(
 )
 
 threshold = 10
+# Drop NaN deltas (prospects FG didn't individually rank — rank>100)
 divergent = df[df["consensus_delta"].abs() >= threshold].copy()
 divergent = divergent.sort_values("consensus_delta", ascending=False)
+n_unranked = int(df["consensus_delta"].isna().sum())
+if n_unranked > 0:
+    st.caption(
+        f"({n_unranked} prospects skipped — FG batch-ranked them at "
+        "rank > 100 instead of slotting them individually; the delta "
+        "isn't meaningful for those.)"
+    )
 divergent_display = divergent[[
     "name", "primary_position", "school_type", "fg_fv", "ovr_rank",
     "our_rank", "consensus_delta", "p_mlber", "projected_career_war",

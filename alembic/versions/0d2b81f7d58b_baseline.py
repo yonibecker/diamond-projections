@@ -33,9 +33,16 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    """Create every table from ``diamond_projections.models.Base``."""
+    """Create every table from ``diamond_projections.models.Base``.
+
+    ``checkfirst=True`` (the default for SQLAlchemy ``create_all``)
+    means existing tables are skipped instead of raising
+    ``OperationalError: table X already exists`` on populated DBs.
+    Combined with ``alembic stamp head`` for an existing DB, this
+    upgrade is safely idempotent.
+    """
     from diamond_projections.models import Base
-    Base.metadata.create_all(op.get_bind())
+    Base.metadata.create_all(op.get_bind(), checkfirst=True)
 
 
 def downgrade() -> None:
