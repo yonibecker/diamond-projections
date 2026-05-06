@@ -217,18 +217,31 @@ calibrator only — raw comp AUCs structurally unchanged.
    Yamamoto / Imanaga / Senga / Yoshida all stay on Draft+5+
    (650-2200 vol, well above threshold) — working cases preserved.
 
-   **Remaining caveat:** Sasaki's calibrated P(MLBer) still reads
-   ~0.002 even from his correct NPB stage. Cause: the per-bucket
-   calibrator (level_rank=6, AAA-equivalent) was fit on a
-   holdout dominated by domestic AAA prospects (whose MLB-rate
-   is much lower than NPB-vet MLB-rate). His top-30 comp
-   neighbors ARE all NPB vets (Senga, Tazawa, Otsuka, Wei-Yin
-   Chen, etc., 50% MLBer), but the AAA-bucket Platt over-
-   shrinks because foreign-pro vets are out-of-distribution for
-   that bucket. **Real fix:** add a foreign-pro-conditional
-   calibrator bucket, OR skip per-bucket calibration for
-   foreign-pro NPB-stage projections. Deferred — needs a careful
-   design pass to not regress domestic AAA prospects.
+   **Foreign-pro NPB-stage bypass (2026-05-06).** When a prospect is
+   `is_foreign_pro_origin=True` AND the selected feature row is at
+   AAA-equivalent (NPB) or below (`level_rank ≤ 5`), `_calibrated_
+   project` skips the GBM blend, the per-bucket Platt calibrator,
+   AND the Tier 8 soft Bayesian update. Only the Tier 8 hard floor
+   fires. Rationale: GBM and per-bucket calibrator both trained on
+   populations that under-represent foreign-pro NPB-stage cases;
+   they over-shrink (Sasaki: 0.002 → 0.484 raw comp output after
+   bypass). MLB-stage foreign-pro vets (level_rank=6) go through
+   the full pipeline as designed — Tier 8 floor handles them.
+
+   **Remaining caveats:**
+
+   - Sasaki's 0.484 is still likely conservative for a top NPB
+     pitcher with elite stuff. The principled fix is a foreign-
+     pro-conditional calibrator bucket fit on the historical
+     foreign-pro pool (~46 pitchers, 33 hitters in our pool).
+     Deferred — needs careful design to not regress domestic AAA.
+   - Sugano (35yo NPB ace, MLB rookie 2025) stays at P(MLBer)≈0.01
+     because his Draft+5+ aggregated stage has 1159 IP (above
+     bypass threshold), but those IP are mostly NPB years aggregated
+     under a row labeled `level=MLB`. The volume threshold catches
+     real MLB vets but mis-categorizes him. Could refine by
+     splitting "MLB volume" from "aggregated career volume" — but
+     this is one player, deferred.
 2. **High-end international amateurs** start in bust-dominated
    populations (DSL/FCL). Partly mitigated by a hand-coded FV →
    outcome-rate prior (Tier 5 #2). The deeper calibrator bug that
