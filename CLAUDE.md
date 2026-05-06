@@ -404,11 +404,13 @@ this batch:
   early-stage difficulty. Real fix is non-trivial and merits its
   own piece of work.
 - **#14 intl position / games** populated → requires re-ingesting
-  all 1,797 international rows from BR. Low impact (those fields
-  aren't in the comp distance); deferred.
-- **#19 Alembic baseline migration** is empty; schema relies on
-  `Base.metadata.create_all`. Adding columns won't migrate to a
-  fresh deploy. Real schema-management work; deferred.
+  all 1,813 international rows from BR. Low impact (those fields
+  aren't in the comp distance); deferred to a dedicated agent run.
+- **#19 Alembic baseline migration** ✅ shipped 2026-05-06. Real
+  CREATE TABLE migration via ``Base.metadata.create_all(op.get_bind())``
+  in the upgrade hook (and drop_all on downgrade). Future schema
+  changes can chain from the baseline; ``alembic upgrade head``
+  produces a working DB on a fresh deploy.
 
 ### Tier 7 follow-ups (shipped 2026-05-04)
 
