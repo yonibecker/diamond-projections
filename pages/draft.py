@@ -118,12 +118,21 @@ The model can only project prospects whose data is in the database.
 Several populations of 2026 amateurs are **missing or under-represented**:
 
 * **Prospects not yet on FG's draft board.** FG publishes ~50 prospects
-  in their early-cycle release (this is what's currently scraped) and
-  expands to ~200-300 later in spring. Marquee 2026 names like Ethan
-  Holliday, Jojo Parker, Jamie Arnold, Kayson Cunningham, and Seth
-  Hernandez are absent from this list because FG hadn't ranked them at
-  scrape time. *Once FG publishes the full board, re-run
-  `diamond ingest-amateur-class --year 2026` to pick them up.*
+  in their early-cycle release; MLB Pipeline publishes a 100-deep
+  Top-100. The current scrape combines both sources for ~110 distinct
+  amateurs. FG bumps to ~200-300 later in spring. *Once FG publishes
+  the full board, re-run `diamond ingest-amateur-class --year 2026`
+  to pick up the additional names.*
+
+* **Cross-source rank divergence.** 39 of 100 Pipeline prospects also
+  appear on the FG board. Top-of-board consensus is strong (Cholowsky
+  is #1 on both, Emerson 2-vs-4, Lackey 3-vs-5, Flora 4-vs-3) but
+  divergence widens below pick 20 — Pipeline ranks Coleman Borthwick
+  at #24 vs FG #601, Zion Rose Pipeline #29 vs FG #902. The model
+  weights the rank that's PRESENT for each prospect; when both are
+  present it uses FG (existing precedence rule). Worth noting if a
+  surprising name appears high in our list — they may be Pipeline-
+  ranked only.
 
 * **International amateurs** (J-1 / J-2 IFA signees, Asia-amateur
   draftees). FG separates these onto an `international-players` board
