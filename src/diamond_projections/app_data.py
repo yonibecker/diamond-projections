@@ -911,22 +911,66 @@ def build_prospects_table(
     return df
 
 
+# ---------------------------------------------------------------------------
+# Pre-built table (offline path) — populated by ``cli prebuild-prospects``
+# during the offseason refresh and persisted as a SQLite table inside
+# ``data/diamond.db``. Streamlit Cloud cold-boots from the DB snapshot,
+# so on first page load we read this prebuilt table in ~5s instead of
+# running ``build_prospects_table`` (~3 minutes for 9000 prospects).
+# ---------------------------------------------------------------------------
+_PREBUILT_TABLE = "cached_prospects_table"
+
+
+def save_prebuilt_prospects(df: pd.DataFrame) -> None:
+    """Persist ``df`` into the SQLite DB as ``cached_prospects_table``.
+    Replaces any existing rows. Columns are written as-is (mixed
+    int/float/str/bool); pandas' to_sql handles serialization."""
+    from diamond_projections.db import engine
+    df.to_sql(_PREBUILT_TABLE, engine, if_exists="replace", index=False)
+
+
+def load_prebuilt_prospects() -> pd.DataFrame | None:
+    """Read the prebuilt prospects table if present, else return None.
+    Caller should fall back to ``build_prospects_table`` on None."""
+    from diamond_projections.db import engine
+    from sqlalchemy import inspect
+    try:
+        if not inspect(engine).has_table(_PREBUILT_TABLE):
+            return None
+        df = pd.read_sql(f"SELECT * FROM {_PREBUILT_TABLE}", engine)
+        return df if not df.empty else None
+    except Exception as e:  # noqa: BLE001
+        logger.warning("load_prebuilt_prospects failed: %s", e)
+        return None
+
+
 try:
     import streamlit as _st
 
-    @_st.cache_data(show_spinner="Projecting prospects…")
+    @_st.cache_data(show_spinner="Loading prospects…")
     def load_prospects_cached() -> pd.DataFrame:
-        """Streamlit-cached wrapper around ``build_prospects_table`` so
-        all pages share one cached DataFrame. Per-page
-        ``_load_prospects`` decorators each had their own cache, so
-        navigating Welcome → Rankings → Organizations rebuilt the
-        table 3× until each page's cache warmed independently. Audit
-        fix 2026-05-03."""
+        """Streamlit-cached prospect loader. Tries the prebuilt
+        ``cached_prospects_table`` first (fast); falls back to a live
+        ``build_prospects_table`` call when the prebuilt is missing
+        (dev-only path).
+
+        ``build_prospects_table`` projects every player through the
+        full comp-model + GBM + calibrator + Tier 8 stack and is slow
+        (~3 min for 9000 prospects on a single vCPU). The prebuilt
+        path is populated by ``cli prebuild-prospects`` during the
+        offseason refresh.
+        """
+        prebuilt = load_prebuilt_prospects()
+        if prebuilt is not None:
+            return prebuilt
         return build_prospects_table()
 except ImportError:
     def load_prospects_cached() -> pd.DataFrame:
         """No-cache fallback when streamlit isn't installed
         (CLI / test usage)."""
+        prebuilt = load_prebuilt_prospects()
+        if prebuilt is not None:
+            return prebuilt
         return build_prospects_table()
 
 

@@ -2091,6 +2091,28 @@ def fit_observed_outcome(as_of_year: int | None, maturity_years: int):
         )
 
 
+@cli.command("prebuild-prospects")
+def prebuild_prospects_cmd():
+    """Project every current prospect once and persist the result as
+    a SQLite table for fast app startup.
+
+    On Streamlit Cloud's free tier (1 vCPU), the live
+    ``build_prospects_table`` takes ~2-3 minutes for ~9000 prospects
+    on first page load. Pre-building offline + bundling the result
+    into the DB snapshot drops first-load to ~5 seconds. Run after
+    ``fit-calibration`` and ``fit-observed-outcome`` in the offseason
+    refresh so the parquet reflects the latest models.
+    """
+    from diamond_projections.app_data import (
+        build_prospects_table, save_prebuilt_prospects,
+    )
+    click.echo("Building prospects table (this is the slow part)...")
+    df = build_prospects_table()
+    click.echo(f"  built {len(df)} prospects")
+    save_prebuilt_prospects(df)
+    click.echo(f"Saved cached_prospects_table to data/diamond.db")
+
+
 @cli.command("value")
 @click.argument("player")
 @click.option("--n-comps", type=int, default=30)
