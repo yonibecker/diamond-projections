@@ -369,11 +369,16 @@ def predict_amateur_class(
             .all()
         )
         # Restrict to the year's amateur cohort: synthetic IDs OR
-        # ovr_rank in the typical draft-board range (1-300).
+        # ovr_rank in the typical draft-board range. The board uses
+        # batch-rank placeholders in the 600-900 series for honorable
+        # mentions, so the upper bound is loose (1000) — those rows
+        # still represent 2026 amateurs FG flagged as draft-eligible.
+        # Audit fix A3: previous bound of 300 silently dropped batch-
+        # ranked amateurs (Hacopian rank=901, Bowen 700, etc.).
         rows = [
             (p, sg) for (p, sg) in rows
             if (p.mlb_id is not None and p.mlb_id >= 9_000_000)
-            or (sg.ovr_rank is not None and 1 <= sg.ovr_rank <= 300)
+            or (sg.ovr_rank is not None and 1 <= sg.ovr_rank <= 1000)
         ]
     finally:
         if own:
@@ -420,7 +425,21 @@ def predict_amateur_class(
     df = pd.DataFrame(out_rows)
     if df.empty:
         return df
-    df["role_tier"] = df["tier_probs"].apply(
-        lambda d: max(d, key=d.get) if d else "Bust"
-    )
+
+    # role_tier: max of all tiers — but for Draft+0 prospects, Bust
+    # frequently wins by mass (most amateurs don't make it), which
+    # is misleading when projected career WAR + P(MLBer) say the
+    # prospect is real. Audit fix A7: when P(MLBer) ≥ 0.50, pick
+    # the top NON-BUST tier so a 13-WAR projection isn't labeled
+    # Bust just because the comp pool's base rate is high-Bust.
+    def _role(row):
+        d = row["tier_probs"]
+        if not d:
+            return "Bust"
+        if row["p_mlber"] >= 0.50:
+            non_bust = {t: v for t, v in d.items() if t != "Bust"}
+            if non_bust and max(non_bust.values()) > 0:
+                return max(non_bust, key=non_bust.get)
+        return max(d, key=d.get)
+    df["role_tier"] = df.apply(_role, axis=1)
     return df.sort_values("projected_career_war", ascending=False).reset_index(drop=True)

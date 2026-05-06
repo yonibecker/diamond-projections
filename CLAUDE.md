@@ -256,6 +256,29 @@ calibrator only — raw comp AUCs structurally unchanged.
    helped (commit d2e7908); the structural fix is more dev_stage-aware
    comp-distance penalties for thin-sample profiles.
 
+4. **2026 amateur class — name-match over-permissive.** The amateur
+   ingest agent (commit cb0b48c, `amateur_ingest.py`) matches FG
+   2026-draft-board entries to existing Player rows by name. Name
+   collisions between amateur and pro-prospect cohorts cause some
+   pro prospects (e.g. Andrew Painter — drafted 2021, top Phillies
+   prospect) to slip into the amateur pool. The downstream
+   `predict_amateur_class` filter widens to allow batch-ranked
+   prospects (rank > 300) which makes this worse — went from 47 →
+   54 amateur predictions, with ~3 pro contamination. **Fix
+   options:** (a) strengthen the agent's name-match (date-of-birth
+   tie-break) (b) add a `draft_class_year` column on
+   ScoutingGrades to mark which board year the row came from.
+   Deferred — V1 functional, contamination is small.
+
+5. **predraft.py heavy weights on draft_round/pick/signing_bonus
+   are wasted for amateurs.** Those features are NaN for amateurs
+   (draft hasn't happened) and SimpleImputer fills with median →
+   all amateurs get identical values in those dimensions, so they
+   contribute zero distance variation in the K-NN. The training
+   pool DOES have varying values, so the model learns from them.
+   Net effect: harmless — amateur K-NN effectively skips those
+   dimensions. Documented; deferred.
+
 ---
 
 ## Audit History (Tiers 1-6, complete except deferrals)
