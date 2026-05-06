@@ -362,7 +362,11 @@ def predict_amateur_class(
         # Both flow through the same predraft model. The
         # ``ovr_rank`` field carries the source's published rank (FG's
         # DraftRank or Pipeline's selection rank).
-        recent_cutoff = datetime.utcnow() - timedelta(days=30)
+        # 90-day window: tight enough that prior-year boards (which
+        # repeat annually) don't leak in, loose enough that the cloud's
+        # bootstrapped DB doesn't lose its amateur cohort if the latest
+        # snapshot is a few weeks behind a fresh local ingest.
+        recent_cutoff = datetime.utcnow() - timedelta(days=90)
         rows = (
             session.query(Player, ScoutingGrades)
             .join(ScoutingGrades, ScoutingGrades.player_id == Player.id)

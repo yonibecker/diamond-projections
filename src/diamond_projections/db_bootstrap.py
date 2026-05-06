@@ -174,23 +174,56 @@ def _verify_db_integrity(db_path: Path) -> None:
         )
 
 
+def _on_disk_release_tag(stamp_file: Path) -> str | None:
+    """Return the release tag the on-disk DB was bootstrapped from,
+    or None if the stamp is missing / unparseable. The tag is parsed
+    from the third whitespace-separated token in the stamp:
+    ``YYYY-MM-DD  mode=bootstrap  release=db-YYYY-MM-DD``.
+    """
+    if not stamp_file.exists():
+        return None
+    try:
+        line = stamp_file.read_text().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    for tok in line.split():
+        if tok.startswith("release="):
+            return tok.split("=", 1)[1]
+    return None
+
+
 def ensure_db(db_path: Path | None = None) -> Path:
-    """Make sure ``db_path`` (default: data/diamond.db) exists.
+    """Make sure ``db_path`` (default: data/diamond.db) exists AND
+    matches the latest published release.
 
-    If the file is already on disk, returns immediately — the local-
-    dev fast path. If it's missing, fetches the most recent
-    GitHub-release DB snapshot and decompresses it.
+    Local-dev fast path: a DB already on disk that wasn't bootstrapped
+    from a release (no stamp written by ``ensure_db``) is treated as
+    user-managed and left alone — that's the typical local-dev
+    workflow. Cloud fast path: re-download only when the on-disk
+    snapshot's tag is older than the latest release on GitHub. Streamlit
+    Cloud's container disk persists between redeploys for the same app,
+    so without this check a cloud worker keeps the first snapshot it
+    ever pulled until the container is wiped.
 
-    Returns the path to the DB. Raises ``RuntimeError`` if no token
-    is configured (so the app fails loudly instead of running with
-    an empty DB).
+    Returns the path to the DB. Raises ``RuntimeError`` if a download
+    is needed but no token is configured.
     """
     db_path = db_path or _DEFAULT_DB_PATH
-    if db_path.exists() and db_path.stat().st_size > 0:
+    stamp_file = db_path.parent.parent / "refresh_stamp.txt"
+    on_disk_tag = _on_disk_release_tag(stamp_file)
+
+    # Fast path: DB present + no bootstrap stamp = local-dev DB the
+    # user maintains via ``refresh.sh``. Don't touch it.
+    if (db_path.exists() and db_path.stat().st_size > 0
+            and on_disk_tag is None):
         return db_path
 
     token = _read_token()
     if not token:
+        if db_path.exists() and db_path.stat().st_size > 0:
+            # Have a DB but no token — can't check for updates; serve
+            # what we have. Common in CI / dev without GH auth.
+            return db_path
         raise RuntimeError(
             "data/diamond.db is missing and no GITHUB_TOKEN is set. "
             "Set GITHUB_TOKEN in env or .streamlit/secrets.toml so "
@@ -200,6 +233,32 @@ def ensure_db(db_path: Path | None = None) -> Path:
 
     release = _latest_db_release(token)
     asset_url = _gz_asset_url(release)
-    logger.info("Bootstrapping DB from release %s", release["tag_name"])
+    tag = release["tag_name"]
+    if on_disk_tag == tag and db_path.exists() and db_path.stat().st_size > 0:
+        # Already on the latest release — skip the download.
+        return db_path
+
+    logger.info("Bootstrapping DB from release %s (was %s)",
+                tag, on_disk_tag or "<missing>")
     _download_and_decompress(asset_url, token, db_path)
+
+    # Write a freshness stamp the Streamlit app uses for the
+    # "Data refresh hasn't run yet" sidebar warning. Local refreshes
+    # write the same file via ``scripts/refresh.sh``; on the cloud
+    # this is the only place it ever gets written, since the cloud
+    # container ships without ``data/refresh_stamp.txt``. The leading
+    # date is parsed from the release tag (e.g. ``db-2026-05-05``),
+    # so the warning correctly reflects the SNAPSHOT's age — not the
+    # bootstrap's wall-clock.
+    snapshot_date = tag.removeprefix(_TAG_PREFIX)  # "2026-05-05"
+    try:
+        stamp_file.write_text(
+            f"{snapshot_date}  mode=bootstrap  release={tag}\n"
+        )
+    except OSError as e:
+        # Non-fatal — the app still works, the freshness warning will
+        # just stay on. Worth surfacing in the log so a deploy that
+        # can't write to its own working directory is visible.
+        logger.warning("Could not write refresh stamp at %s: %s",
+                       stamp_file, e)
     return db_path

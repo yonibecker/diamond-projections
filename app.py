@@ -47,21 +47,25 @@ except Exception as exc:  # noqa: BLE001
 
 
 def _refresh_stamp_age_days() -> float | None:
-    """Days since ``data/refresh_stamp.txt`` was last written, or None
-    if the file is missing.
+    """Days since the data was refreshed, parsed from
+    ``data/refresh_stamp.txt``'s leading ``YYYY-MM-DD`` token.
 
-    Tier 6B #9 — surfaces silent-cron failure. The launchd job writes
-    this stamp on every successful refresh; if it falls behind, the
-    daily ingest is broken and we want to know without waiting for a
-    user to notice the cards are stale.
+    Tier 6B #9 — surfaces silent-cron failure. Both the launchd
+    refresh job (``scripts/refresh.sh``) and the cloud bootstrap
+    (``db_bootstrap.ensure_db``) write this stamp; the date in the
+    file reflects the data's age, not the file's mtime. We parse
+    the leading date so a fresh-bootstrap of an old snapshot still
+    surfaces as stale (instead of mtime saying "0 days old").
     """
     stamp = Path(__file__).parent / "data" / "refresh_stamp.txt"
     if not stamp.exists():
         return None
     try:
-        mtime = datetime.fromtimestamp(stamp.stat().st_mtime)
-        return (datetime.now() - mtime).total_seconds() / 86400.0
-    except OSError:
+        first_line = stamp.read_text().splitlines()[0] if stamp.read_text() else ""
+        date_token = first_line.split()[0] if first_line else ""
+        snapshot = datetime.strptime(date_token, "%Y-%m-%d")
+        return (datetime.now() - snapshot).total_seconds() / 86400.0
+    except (OSError, ValueError, IndexError):
         return None
 
 

@@ -112,23 +112,10 @@ def _build_comparison(year: int) -> pd.DataFrame:
     return merged
 
 
-# ---------------------------------------------------------------------------
-# Sidebar
-# ---------------------------------------------------------------------------
-st.sidebar.header("Top 100")
-year = st.sidebar.selectbox(
-    "Board year", options=[2026, 2025, 2024],
-    index=0,
-    help="Which year's MLB Pipeline Top 100 to compare against. Our model "
-         "always projects from the current DB; older years are useful for "
-         "back-testing the comparison.",
-)
-view = st.sidebar.radio(
-    "View",
-    ["Side-by-side", "Scatter plot", "Disagreements", "Combined table"],
-    index=0,
-)
-
+# Hardcoded — only the 2026 official Top 100 is in scope. Prior-year
+# boards aren't useful for the live comparison since the model always
+# projects against the current DB.
+year = 2026
 
 # ---------------------------------------------------------------------------
 # Header
@@ -136,10 +123,10 @@ view = st.sidebar.radio(
 st.title("Top 100 — Diamond vs. MLB Pipeline")
 st.caption(
     f"How our model's Top {_TOP_N} compares to MLB Pipeline's official "
-    f"Top {_TOP_N} (year **{year}**). Both lists are restricted to "
-    "players who were rookie-eligible at the time the rankings were "
-    "computed; we re-rank our prospects after that filter to make the "
-    "two lists directly comparable."
+    f"Top {_TOP_N} for {year}. Both lists are restricted to players who "
+    "were rookie-eligible at the time the rankings were computed; we "
+    "re-rank our prospects after that filter to make the two lists "
+    "directly comparable."
 )
 
 with st.spinner("Building comparison…"):
@@ -200,7 +187,11 @@ def _format_rank(v) -> str:
     return f"#{int(v)}"
 
 
-if view == "Side-by-side":
+tab_side, tab_scatter, tab_diff, tab_combined = st.tabs(
+    ["Side-by-side", "Scatter plot", "Disagreements", "Combined table"],
+)
+
+with tab_side:
     left, right = st.columns(2)
     with left:
         st.subheader(f"MLB Pipeline Top {_TOP_N}")
@@ -251,7 +242,7 @@ if view == "Side-by-side":
             height=720,
         )
 
-elif view == "Scatter plot":
+with tab_scatter:
     import altair as alt
 
     overlap_only = cmp_df[cmp_df["in_both"]].copy()
@@ -266,6 +257,11 @@ elif view == "Scatter plot":
         )
         # Diagonal reference line (1..100, 1..100).
         ref = pd.DataFrame({"x": [1, _TOP_N], "y": [1, _TOP_N]})
+        # Square chart so 1-rank-unit is visually equal on both axes.
+        # Without this the chart stretches to container width and the
+        # points compress into a horizontal band that reads as a
+        # number line.
+        _CHART_SIZE = 600
         scatter = (
             alt.Chart(overlap_only)
             .mark_circle(size=110, opacity=0.7)
@@ -295,11 +291,12 @@ elif view == "Scatter plot":
             .encode(x="x:Q", y="y:Q")
         )
         st.altair_chart(
-            (ref_line + scatter).properties(height=560),
-            use_container_width=True,
+            (ref_line + scatter).properties(
+                width=_CHART_SIZE, height=_CHART_SIZE,
+            ),
         )
 
-elif view == "Disagreements":
+with tab_diff:
     st.caption(
         "Players where the two lists disagree most. **We like more** "
         "than MLB does on the left (positive Δ); **MLB likes more** on "
@@ -349,7 +346,7 @@ elif view == "Disagreements":
         st.dataframe(losers_show, hide_index=True,
                      use_container_width=True, height=560)
 
-else:  # Combined table
+with tab_combined:
     st.caption(
         "All players on either list, with both ranks side-by-side and "
         "the rank delta. Click a column header to sort."

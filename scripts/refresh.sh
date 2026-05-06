@@ -69,6 +69,19 @@ PY="${DIAMOND_PYTHON:-python3}"
       --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" --kind both \
       || echo "ingest-statcast failed (non-fatal); cards will use prior Statcast"
 
+  # 1c. Refresh amateur draft boards (FG + MLB Pipeline). The cloud's
+  #     daily-refresh container ships without ScoutingGrades.updated_at
+  #     freshness signals; without a daily re-scrape, the Draft page's
+  #     90-day cohort window slowly empties as the tracked board ages
+  #     past the cutoff. Both endpoints are cheap (single FG fetch,
+  #     single GraphQL POST) — non-fatal if either is unreachable.
+  echo "--- ingest-amateur-class --year $CURRENT_YEAR"
+  $PY -m diamond_projections.cli ingest-amateur-class --year "$CURRENT_YEAR" \
+      || echo "ingest-amateur-class failed (non-fatal); FG ranks won't refresh"
+  echo "--- ingest-pipeline-class --year $CURRENT_YEAR"
+  $PY -m diamond_projections.cli ingest-pipeline-class --year "$CURRENT_YEAR" \
+      || echo "ingest-pipeline-class failed (non-fatal); Pipeline ranks won't refresh"
+
   # 2. Recompute MiLBe factors. Cheap and worth doing daily so cards
   #    pick up the latest in-season transitions, even if the in-season
   #    cells are mostly fallback until ~July.
