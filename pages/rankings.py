@@ -96,7 +96,7 @@ _TIER_COLORS = {
 # All sidebar filter widget keys — used by the "reset" button to clear
 # state. Keep this list in sync with the keys actually used below.
 _FILTER_KEYS: tuple[str, ...] = (
-    "f_search", "f_prospect_scope", "f_pa_thresh", "f_ip_thresh",
+    "f_prospect_scope", "f_pa_thresh", "f_ip_thresh",
     "f_hide_fallback", "f_player_type", "f_levels", "f_positions",
     "f_dev_stages", "f_age", "f_draft_year", "f_orgs", "f_countries",
     "f_min_p_mlber", "f_min_p_star", "f_visible_columns",
@@ -222,13 +222,6 @@ def _sidebar_filters(
             st.session_state.pop(key, None)
         st.rerun()
 
-    # ---- Search ------------------------------------------------------------
-    search = sb.text_input(
-        "Search by name", value="",
-        key="f_search",
-        placeholder="e.g. Anthony, Skenes, Crochet…",
-    )
-
     # ---- Prospect scope ----------------------------------------------------
     sb.subheader("Prospect scope")
     scope = sb.radio(
@@ -351,9 +344,6 @@ def _sidebar_filters(
 
     # ---- Apply mask --------------------------------------------------------
     mask = pd.Series(True, index=df.index)
-    if search.strip():
-        q = search.strip().lower()
-        mask &= df["name"].fillna("").str.lower().str.contains(q, na=False)
     if scope == _SCOPE_ROOKIE:
         mask &= df["is_rookie_eligible"].fillna(False).astype(bool)
     elif scope == _SCOPE_STRICT:
