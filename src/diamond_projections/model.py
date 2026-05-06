@@ -100,9 +100,42 @@ TIER_PEAK_THRESHOLDS_PITCHER = {
     "Elite": 5.0,
 }
 
+# Position-adjusted hitter thresholds (Step 3). Catchers and middle
+# infielders get lower bars because positional value compresses their
+# WAR ladder — a catcher accumulating 12 career WAR is a quality
+# everyday player, while a 12-WAR DH is a platoon bat. The "OF"
+# numbers match the default; "C"/"MI" shift down, "CI" up.
+# Multipliers applied to career thresholds (peak follows in lock-step
+# with a smaller delta because peak season WAR already absorbs some
+# positional adjustment via the FanGraphs scale).
+_HITTER_POS_CAREER_MULT = {
+    "C":  0.65,   # 4.0 → 2.6, 12 → 7.8, 25 → 16.25
+    "MI": 0.85,   # 4.0 → 3.4, 12 → 10.2, 25 → 21.25
+    "OF": 1.00,   # default
+    "CI": 1.10,   # 4.0 → 4.4, 12 → 13.2, 25 → 27.5
+}
+_HITTER_POS_PEAK_MULT = {
+    "C":  0.85,
+    "MI": 0.95,
+    "OF": 1.00,
+    "CI": 1.05,
+}
+
 # Back-compat aliases (older tests import these).
 TIER_CAREER_THRESHOLDS = TIER_CAREER_THRESHOLDS_HITTER
 TIER_PEAK_THRESHOLDS = TIER_PEAK_THRESHOLDS_HITTER
+
+
+def _hitter_thresholds_for_position(
+    position_group: str | None,
+) -> tuple[dict[str, float], dict[str, float]]:
+    """Position-scaled (career_thr, peak_thr) for hitters."""
+    pg = (position_group or "OF").upper()
+    cmult = _HITTER_POS_CAREER_MULT.get(pg, 1.0)
+    pmult = _HITTER_POS_PEAK_MULT.get(pg, 1.0)
+    career = {k: v * cmult for k, v in TIER_CAREER_THRESHOLDS_HITTER.items()}
+    peak = {k: v * pmult for k, v in TIER_PEAK_THRESHOLDS_HITTER.items()}
+    return career, peak
 
 
 def tier_from_outcome(
@@ -110,17 +143,21 @@ def tier_from_outcome(
     career_war: float,
     peak_season_war: float = 0.0,
     player_type: str = "hitter",
+    position_group: str | None = None,
 ) -> str:
     """Assign a comp's career tier using the better of career or peak WAR.
 
-    Separate hitter / pitcher thresholds are applied.
+    Separate hitter / pitcher thresholds are applied. For hitters,
+    ``position_group`` (C/MI/CI/OF) further scales the thresholds:
+    catchers and MIs get lower bars (positional value), CIs get
+    higher (no positional value). When ``position_group`` is None
+    or unknown, the default hitter thresholds apply.
     """
     if player_type == "pitcher":
         career_thr = TIER_CAREER_THRESHOLDS_PITCHER
         peak_thr = TIER_PEAK_THRESHOLDS_PITCHER
     else:
-        career_thr = TIER_CAREER_THRESHOLDS_HITTER
-        peak_thr = TIER_PEAK_THRESHOLDS_HITTER
+        career_thr, peak_thr = _hitter_thresholds_for_position(position_group)
 
     war = float(career_war or 0.0)
     peak = float(peak_season_war or 0.0)
@@ -180,6 +217,18 @@ HITTER_COMP_FEATURES = [
     # Coverage on historical pool is ~32% so missing values
     # median-impute per stage at fit time.
     "signing_bonus_log",
+    # Sample-size signal — log1p(total_pa) at the dev_stage. Heavy
+    # weight at Draft+0/+1 routes thin-sample prospects to
+    # thin-sample comps, where rate-stat noise has similar variance.
+    # Step 1d of model overhaul (2026-05-06).
+    "sample_pa_log",
+    # Defensive-position signals (Step 4). pos_def_value separates
+    # SS-stickers from 2B-only MIs, CF from corner OF, etc. — within-
+    # group differentiation that the boolean position flags miss.
+    # position_stickiness captures defensive certainty (1.0 = single
+    # position all stage, 0.4 = bouncing around).
+    "pos_def_value",
+    "position_stickiness",
     # NOTE: Statcast columns are in the feature DataFrame (available
     # to card display and the GBM ensemble) but DELIBERATELY NOT in
     # the comp-distance set — pre-2016 pool has no Statcast data and
@@ -210,6 +259,11 @@ PITCHER_COMP_FEATURES = [
     "height_inches",
     "weight_lbs",
     "is_starter",
+    # Step 8.3: continuous SP fraction. Lighter weight than the
+    # binary is_starter flag — discriminates within-class (80%-SP
+    # vs 50%-SP swingman) without overriding the starter/reliever
+    # split that is_starter already enforces.
+    "sp_fraction",
     "is_international",
     # See HITTER_COMP_FEATURES note — separates NPB veteran pitchers
     # (Darvish, Tanaka, Maeda, Senga) from the domestic comp pool.
@@ -220,6 +274,8 @@ PITCHER_COMP_FEATURES = [
     "fg_fv",
     # Signing-bonus signal (see HITTER_COMP_FEATURES note).
     "signing_bonus_log",
+    # Sample-size signal — see HITTER_COMP_FEATURES note. log1p(total_ip).
+    "sample_ip_log",
     # Statcast pitcher columns available in the DataFrame (card + GBM)
     # but excluded from distance for the same reason as hitter Statcast.
 ]
@@ -276,6 +332,14 @@ HITTER_FEATURE_WEIGHTS = {
     # Signing-bonus base weight (Tier 6D #22). Modest baseline; heavy
     # stage-decay multiplier at Draft+0/+1 in STAGE_WEIGHT_MULTIPLIERS.
     "signing_bonus_log": 1.0,
+    # Sample-size base weight (Step 1d). Heavy stage decay so it
+    # only matters at Draft+0/+1 — by Draft+3 the pro stats themselves
+    # carry the volume signal.
+    "sample_pa_log": 1.0,
+    # Step 4 defensive-position weights. Modest baseline — heavy
+    # weight at later stages where defensive home is settled.
+    "pos_def_value": 1.5,
+    "position_stickiness": 1.0,
     # Statcast weights removed — columns no longer in HITTER_COMP_FEATURES.
     # Available on feature rows for card display and the GBM ensemble.
 }
@@ -302,6 +366,9 @@ PITCHER_FEATURE_WEIGHTS = {
     # relievers to relievers (their tier outcomes differ substantially —
     # starters have higher WAR ceiling, relievers higher floor).
     "is_starter": 4.0,
+    # Continuous SP fraction (Step 8.3) — modest weight, lighter than
+    # the binary is_starter so SP/RP populations aren't double-counted.
+    "sp_fraction": 1.0,
     "is_international": 0.2,
     # See HITTER_FEATURE_WEIGHTS note.
     "is_foreign_pro_origin": 5.0,
@@ -309,6 +376,8 @@ PITCHER_FEATURE_WEIGHTS = {
     "fg_fv": 1.0,
     # Signing-bonus base weight (Tier 6D #22). Same logic as hitter.
     "signing_bonus_log": 1.0,
+    # Sample-size base weight (Step 1d). See hitter comment.
+    "sample_ip_log": 1.0,
     # Statcast pitcher weights removed (see hitter comment).
 }
 
@@ -342,27 +411,49 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         # Bonus signal is at peak informativeness pre-debut: it
         # encodes the team's collective scouting view at draft time.
         "signing_bonus_log": 1.8,
+        # Sample size matters most at Draft+0 — a college bat with
+        # 50 PA at FCL is in a different population than a high-
+        # school bat with 200 PA across two stints.
+        "sample_pa_log": 2.5,   "sample_ip_log": 2.5,
+        # Defensive home isn't settled at Draft+0/+1 — players
+        # routinely shuffled across positions before they prove a
+        # defensive home. Per-stage walk-forward showed weights of
+        # 0.5/0.7 at these stages produced *negative* signal (k-NN
+        # was matching prospects to comps with similar shuffle
+        # patterns rather than similar talent). Off until Draft+2.
+        "pos_def_value": 0.0,   "position_stickiness": 0.0,
     },
     "Draft+1": {
         "milbe_woba": 0.85,     "milbe_fip": 0.85,
         "fg_fv": 1.4,           "hit_future": 1.2,
         "signing_bonus_log": 1.4,
+        "sample_pa_log": 1.8,   "sample_ip_log": 1.8,
+        "pos_def_value": 0.0,   "position_stickiness": 0.0,
     },
     "Draft+2": {
         # Mostly neutral — pro stats and scouting both informative
         "signing_bonus_log": 1.0,
+        "sample_pa_log": 1.0,   "sample_ip_log": 1.0,
+        "pos_def_value": 1.0,   "position_stickiness": 1.0,
     },
     "Draft+3": {
         "milbe_woba": 1.15,     "milbe_fip": 1.15,
         "highest_level_rank": 1.15,
         "fg_fv": 0.8,
         "signing_bonus_log": 0.7,
+        # By Draft+3 sample sizes have largely converged; pro rate
+        # stats themselves carry the volume signal implicitly.
+        "sample_pa_log": 0.5,   "sample_ip_log": 0.5,
+        # Defensive home is settled by Draft+3 — peak informativeness.
+        "pos_def_value": 1.3,   "position_stickiness": 1.2,
     },
     "Draft+4": {
         "milbe_woba": 1.25,     "milbe_fip": 1.25,
         "highest_level_rank": 1.25,
         "fg_fv": 0.6,           "hit_future": 0.6,
         "signing_bonus_log": 0.5,
+        "sample_pa_log": 0.3,   "sample_ip_log": 0.3,
+        "pos_def_value": 1.4,   "position_stickiness": 1.3,
     },
     "Draft+5+": {
         "milbe_woba": 1.30,     "milbe_fip": 1.30,
@@ -370,6 +461,8 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "fg_fv": 0.5,           "hit_future": 0.5,
         # By Draft+5+ the bonus is stale — pro stats own the projection.
         "signing_bonus_log": 0.3,
+        "sample_pa_log": 0.2,   "sample_ip_log": 0.2,
+        "pos_def_value": 1.5,   "position_stickiness": 1.4,
     },
 }
 
@@ -471,6 +564,7 @@ def build_historical_pool(
             r["is_mlber"], r["career_war"],
             r.get("peak_season_war", 0.0),
             player_type=player_type,
+            position_group=r.get("position_group"),
         ),
         axis=1,
     )
@@ -501,7 +595,7 @@ class CompModel:
         "sc_xwoba", "sc_sprint_speed",
     ]
     STATCAST_BONUS_COLS_PITCHER = [
-        "sc_avg_fb_velo", "sc_xera", "sc_xwoba_allowed",
+        "sc_avg_fb_velo", "sc_avg_fb_spin", "sc_xera", "sc_xwoba_allowed",
     ]
     # Per-player-type Statcast-bonus weight. Applied at find_comps only
     # when BOTH prospect and comp have real Statcast values AND the
@@ -518,7 +612,11 @@ class CompModel:
     #            pitchers" finding). Off is the AUC-preserving choice.
     _STATCAST_BONUS_WEIGHTS = {
         "hitter":  0.30,
-        "pitcher": 0.00,   # off — AUC MLBer drops with any non-zero weight
+        # Step 5: pitcher Statcast bonus re-tested under Design A
+        # walk-forward + volume-floor Star labels. Old comment claimed
+        # any non-zero weight hurt AUC under the leaky pre-Tier-1
+        # regime; under honest validation this is being re-swept.
+        "pitcher": 0.30,
     }
 
     @property

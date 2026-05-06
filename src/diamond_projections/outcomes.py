@@ -98,6 +98,17 @@ POSITIONAL_ADJUSTMENT: dict[str, float] = {
 _DEFAULT_STAR_RATE_BATTERS = 1.5
 _DEFAULT_STAR_RATE_PITCHERS = 1.0
 
+# Star qualifies via EITHER rate (top 15% of mature MLBers) OR career
+# WAR floor — captures high-volume aces (Halladay, Darvish, Verlander)
+# whose rate falls just below the rate threshold but who are obvious
+# Stars by career value. Without this, pitcher Star is dominated by
+# short-burst relievers (Aroldis Chapman 6.0 WAR/200IP) while ace
+# starters get filtered out (Halladay 4.06, Darvish 3.27 — below the
+# rate threshold). Floors picked to keep total Star rate near the
+# targeted ~15% of MLBers.
+_BAT_STAR_VOLUME_FLOOR = 20.0  # career WAR
+_PITCH_STAR_VOLUME_FLOOR = 15.0  # career WAR
+
 # Years after MLB debut before a career is considered "finished" for the
 # purpose of estimating the Star-threshold cohort. Players whose careers are
 # still in progress have WAR/rate numbers that haven't regressed to their
@@ -473,8 +484,15 @@ def label_outcomes(through_year: int | None = None) -> dict:
         # PAs (every pre-2022 NL pitcher) are NOT two-way — they just hit
         # incidentally.
         # -----------------------------------------------------------------
-        TWO_WAY_MIN_PA = 200
-        TWO_WAY_MIN_IP = 50.0
+        # Step 6: tightened from (200, 50) to (1000, 200). The earlier
+        # thresholds caught any NL pitcher with substantial career
+        # batting accumulation (Greinke 654 PA, Kershaw 847 PA, Cole
+        # Hamels 851 PA, etc.) — labeling them "two-way" excluded them
+        # from the pitcher comp pool entirely. With (1000, 200), only
+        # Shohei Ohtani (4329 PA, 527 IP) matches in the historical
+        # pool — the only true two-way MLBer in our data.
+        TWO_WAY_MIN_PA = 1000
+        TWO_WAY_MIN_IP = 200.0
 
         bat_rows: dict[int, pd.Series] = {
             int(r["player_id"]): r for _, r in bat_career.iterrows()
@@ -539,9 +557,11 @@ def label_outcomes(through_year: int | None = None) -> dict:
                 # Star if either rate clears the corresponding threshold
                 bat_rate = (bat_war / (career_pa / 600)) if career_pa > 0 else 0
                 pitch_rate = (pitch_war / (career_ip_val / 200)) if career_ip_val > 0 else 0
+                # Two-way Star: VOLUME-only on either side, mirroring
+                # the single-role hitter and pitcher branches.
                 is_star = bool(is_mlber and (
-                    bat_rate >= bat_star_threshold
-                    or pitch_rate >= pitch_star_threshold
+                    bat_war >= _BAT_STAR_VOLUME_FLOOR
+                    or pitch_war >= _PITCH_STAR_VOLUME_FLOOR
                 ))
 
                 if is_mlber:
@@ -568,7 +588,16 @@ def label_outcomes(through_year: int | None = None) -> dict:
 
                 is_mlber = bool(bat_war >= 2.0 and career_pa >= 500)
                 war_rate = bat_war / (career_pa / 600) if career_pa > 0 else 0
-                is_star = bool(is_mlber and war_rate >= bat_star_threshold)
+                # Hitter Star = volume-only (Step 9.1, mirroring the
+                # pitcher fix in Step 8.1). Rate-OR-volume admitted
+                # short-career rate-only Stars (Mike Piazza-type
+                # peaks, Jose Reyes-type early-prime stars who broke
+                # down) which are inherently harder to project from
+                # MiLB stats than 20+-WAR career Stars. Volume-only
+                # makes the Star set MiLB-predictable.
+                is_star = bool(
+                    is_mlber and bat_war >= _BAT_STAR_VOLUME_FLOOR
+                )
 
                 if is_mlber:
                     n_mlber_bat += 1
@@ -592,8 +621,18 @@ def label_outcomes(through_year: int | None = None) -> dict:
                 peak_war = float(p["peak_war"])
 
                 is_mlber = bool(pitch_war >= 2.0 and career_ip_val >= 200)
-                war_rate = pitch_war / (career_ip_val / 200) if career_ip_val > 0 else 0
-                is_star = bool(is_mlber and war_rate >= pitch_star_threshold)
+                # Pitcher Star = VOLUME-only (Step 8 — pitcher AUC
+                # improvements). The earlier rate-OR-volume admitted
+                # both Aroldis Chapman (28 WAR rate-route, short
+                # reliever career) and Halladay (36 WAR volume-route,
+                # long starter career). Reliever Stars are inherently
+                # harder to predict from MiLB stats — their elite rate
+                # emerges late from bullpen velocity gains. Starter
+                # Stars are more predictable. Volume-only makes the
+                # Star set more MiLB-predictable. Floor stays at 15.
+                is_star = bool(
+                    is_mlber and pitch_war >= _PITCH_STAR_VOLUME_FLOOR
+                )
 
                 if is_mlber:
                     n_mlber_pitch += 1

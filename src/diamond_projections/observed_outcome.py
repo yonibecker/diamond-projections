@@ -75,8 +75,10 @@ _SOFT_GATE_HITTER_PA = 400
 _SOFT_GATE_PITCHER_IP = 50.0
 
 # Two-way exclusion mirrors outcomes.py / features.py.
-_TWO_WAY_MIN_PA = 200
-_TWO_WAY_MIN_IP = 50.0
+# Step 6: must mirror outcomes.py (1000, 200) — see outcomes.py
+# comment on why the earlier (200, 50) was too loose.
+_TWO_WAY_MIN_PA = 1000
+_TWO_WAY_MIN_IP = 200.0
 
 # Maturity buffer for the likelihood-fit pool: a player whose first
 # MLB year is later than (as_of_year - MATURITY_YEARS) hasn't had
@@ -409,6 +411,7 @@ class ObservedOutcomeLikelihood:
             return tier_from_outcome(
                 is_mlber=is_mlber, career_war=war,
                 peak_season_war=peak, player_type=self.player_type,
+                position_group=r.get("position_group"),
             )
 
         df["tier"] = df.apply(_row_tier, axis=1)

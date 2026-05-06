@@ -87,17 +87,15 @@ class TestOutcomeColumnSeparation:
 
 class TestWalkForwardMaturity:
     def test_maturity_buffer_is_positive(self):
-        assert validate_mod.MATURITY_YEARS > 0
+        assert validate_mod.DEFAULT_MATURITY_BUFFER > 0
 
-    def test_effective_max_draft_is_capped_by_maturity(self, monkeypatch, caplog):
-        """When the user asks to train through a recent year but data only
-        runs to `data_max`, effective_max_draft must be pulled back to
-        `data_max - maturity`."""
-        # Build a minimal features frame; we only care that `year.max()`
-        # and `effective_draft_year` let the function run end-to-end.
+    def test_pool_max_draft_takes_tighter_constraint(self, monkeypatch):
+        """Pool max draft is the tighter of (as_of − lookback) and
+        (as_of − maturity). With defaults (lookback=5, maturity=8) at
+        as_of=2018, maturity dominates: pool ≤ 2010."""
         features = pd.DataFrame([
             {"player_id": 1, "effective_draft_year": 2012,
-             "dev_stage": "Draft+5+", "year": 2020,
+             "dev_stage": "Draft+5+", "year": 2018,
              "has_outcome": True, "is_mlber": True,
              "career_war": 15.0, "peak_season_war": 3.5,
              "highest_level_rank": 6},
@@ -111,36 +109,16 @@ class TestWalkForwardMaturity:
 
         monkeypatch.setattr(validate_mod, "build_historical_pool", fake_pool)
 
-        # Ask to train through 2024 with maturity=10 and data only to 2020.
-        # Effective max draft should be min(2024, 2020-10) = 2010.
         validate_mod._fit_temporal_pool(
-            features, max_year=2024, maturity_years=10,
+            features, as_of_year=2018, holdout_lookback=5, maturity_buffer=8,
         )
         assert captured["max_draft_year"] == 2010
 
-    def test_user_cutoff_wins_when_more_restrictive(self, monkeypatch):
-        features = pd.DataFrame([
-            {"player_id": 1, "effective_draft_year": 2008,
-             "dev_stage": "Draft+5+", "year": 2026,
-             "has_outcome": True, "is_mlber": True,
-             "career_war": 15.0, "peak_season_war": 3.5,
-             "highest_level_rank": 6},
-        ])
-        captured = {}
-
-        def fake_pool(features_df, **kwargs):
-            captured.update(kwargs)
-            return pd.DataFrame()
-
-        monkeypatch.setattr(validate_mod, "build_historical_pool", fake_pool)
-
-        # User asks for 2010, maturity buffer would permit 2016 (2026-10).
-        # min(2010, 2016) = 2010 — user's tighter cutoff wins.
+        # When lookback is the tighter constraint
         validate_mod._fit_temporal_pool(
-            features, max_year=2010, maturity_years=10,
+            features, as_of_year=2018, holdout_lookback=10, maturity_buffer=5,
         )
-        assert captured["max_draft_year"] == 2010
-
+        assert captured["max_draft_year"] == 2008
 
 class TestMilbeAsOfYearFreeze:
     """Guards the MiLBe factor freeze. Without `as_of_year`, the WLS solve
@@ -215,7 +193,7 @@ class TestMilbeAsOfYearFreeze:
                             fake_pool)
 
         result = validate_mod.validate_model(
-            player_type="hitter", train_until=2015, holdout_years=4,
+            player_type="hitter", as_of_year=2015, holdout_lookback=4,
             freeze_factors=True,
         )
         assert "error" in result  # empty pool is expected
@@ -257,7 +235,7 @@ class TestMilbeAsOfYearFreeze:
                             fake_pool)
 
         validate_mod.validate_model(
-            player_type="hitter", train_until=2015, holdout_years=4,
+            player_type="hitter", as_of_year=2015, holdout_lookback=4,
             freeze_factors=False,
         )
         assert calls["engine"] == 0

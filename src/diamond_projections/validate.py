@@ -1,22 +1,19 @@
 """Walk-forward validation for the comp-based projection model.
 
+Honest walk-forward semantics (Design A): we simulate being at the
+end of ``as_of_year``. Pool members must have been mature at that
+point (drafted ≤ ``as_of_year - maturity_buffer``); holdout members
+were drafted in the recent window before ``as_of_year`` and have
+since matured (so we can label outcomes today). All features use
+seasons ≤ ``as_of_year``; MiLBe factors are re-fit using only those
+seasons. No future leakage.
+
+Default cohort is ``as_of_year=2018, holdout_lookback=5, maturity_
+buffer=8`` — pool ≤ 2010 (matured at 2018), holdout 2014-2018
+(8-12 years matured by 2026).
+
 Usage from CLI:
-    python -m diamond_projections.cli validate --train-until 2015
-
-We build the historical pool using only drafts ≤ `train_until`, then
-project every player drafted in years ``(train_until, train_until + 4]``
-(holdout) whose outcomes have since stabilized. We compare each
-holdout player's predicted tier probabilities and projected career WAR
-against their actual outcomes and report:
-
-  - **P(MLBer) AUC**  — how well the model ranks future MLBers.
-  - **P(Star) AUC**   — same for Stars.
-  - **Brier score**   — calibration quality for both.
-  - **Career WAR RMSE** — regression error on the WAR projection.
-
-These numbers are not expected to be high — predicting MLB outcomes
-from draft-year/MiLB performance has a noise floor. The goal is to
-track whether each model revision improves them.
+    python -m diamond_projections.cli validate --as-of-year 2018
 """
 
 from __future__ import annotations
@@ -38,10 +35,13 @@ from diamond_projections.model import (
 
 logger = logging.getLogger(__name__)
 
-# Minimum years post-draft before a pool comp is considered "mature". Pool
-# rows whose careers haven't had this long to play out pull projected-career-
-# WAR toward their in-progress totals and inflate the P(Star) base rate.
-MATURITY_YEARS = 10
+
+# Default walk-forward cohort. as_of_year=2018 trades a slightly
+# shorter pool (drafts ≤ 2010) for a much richer modern feature set
+# (Statcast at MLB, FG prospect lists, complete intl ingest).
+DEFAULT_AS_OF_YEAR = 2018
+DEFAULT_HOLDOUT_LOOKBACK = 5
+DEFAULT_MATURITY_BUFFER = 8
 
 
 def _auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
@@ -52,7 +52,6 @@ def _auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
     neg = y_score[~y_true]
     if len(pos) == 0 or len(neg) == 0:
         return float("nan")
-    # rank-based AUC
     all_scores = np.concatenate([pos, neg])
     order = np.argsort(all_scores)
     ranks = np.empty_like(order, dtype=float)
@@ -64,6 +63,37 @@ def _auc(y_true: np.ndarray, y_score: np.ndarray) -> float:
     )
 
 
+def _bootstrap_auc_ci(
+    y_true: np.ndarray, y_score: np.ndarray,
+    n_bootstrap: int = 200, seed: int = 42,
+) -> tuple[float, float, float]:
+    """Bootstrap 95% confidence interval on AUC.
+
+    Returns ``(point_estimate, lo_2.5%, hi_97.5%)``. Resamples the
+    paired (y_true, y_score) array with replacement; AUC is invariant
+    to scaling so we don't standardize. ~200 iterations gives stable
+    95% CIs at our holdout sizes (500-700 rows). Returns NaN for the
+    interval when one class becomes empty under resampling.
+    """
+    y_true = np.asarray(y_true).astype(bool)
+    y_score = np.asarray(y_score, dtype=float)
+    n = len(y_true)
+    if n == 0:
+        return float("nan"), float("nan"), float("nan")
+    point = _auc(y_true, y_score)
+    rng = np.random.default_rng(seed)
+    aucs: list[float] = []
+    for _ in range(n_bootstrap):
+        idx = rng.integers(0, n, size=n)
+        a = _auc(y_true[idx], y_score[idx])
+        if not np.isnan(a):
+            aucs.append(a)
+    if not aucs:
+        return point, float("nan"), float("nan")
+    arr = np.asarray(aucs)
+    return point, float(np.percentile(arr, 2.5)), float(np.percentile(arr, 97.5))
+
+
 def _brier(y_true: np.ndarray, y_prob: np.ndarray) -> float:
     return float(np.mean((y_prob - y_true.astype(float)) ** 2))
 
@@ -72,69 +102,92 @@ def _rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     return float(np.sqrt(np.mean((y_pred - y_true) ** 2)))
 
 
+def _pool_max_draft(
+    as_of_year: int, holdout_lookback: int, maturity_buffer: int,
+) -> int:
+    """Latest draft year admissible to the historical pool.
+
+    Pool members must (a) be mature at ``as_of_year`` and (b) not
+    overlap with the holdout window. The tighter of the two
+    constraints wins. With the defaults (lookback=5, maturity=8),
+    maturity dominates: pool ≤ as_of_year - 8.
+    """
+    return min(
+        as_of_year - holdout_lookback,
+        as_of_year - maturity_buffer,
+    )
+
+
 def _fit_temporal_pool(
     features: pd.DataFrame,
-    max_year: int,
+    as_of_year: int,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
     player_type: str = "hitter",
-    maturity_years: int = MATURITY_YEARS,
 ) -> pd.DataFrame:
-    """Pool with max_draft_year forced AND a maturity buffer.
-
-    Requires each pool row's draft to be at least ``maturity_years`` before
-    the latest year of data we have. Without this, the pool includes
-    partially-matured careers (e.g. a 2019 draftee in 2026) whose labels are
-    still shifting, which biases the fit and evaluation.
-    """
-    data_max_year = int(features["year"].max())
-    effective_max_draft = min(max_year, data_max_year - maturity_years)
+    """Pool of drafts ≤ ``_pool_max_draft(...)``."""
+    pool_max = _pool_max_draft(as_of_year, holdout_lookback, maturity_buffer)
     logger.info(
-        "Temporal pool: train_until=%d, maturity_years=%d "
-        "(data through %d) → effective_max_draft=%d",
-        max_year, maturity_years, data_max_year, effective_max_draft,
+        "Temporal pool (%s): as_of=%d, lookback=%d, maturity=%d "
+        "→ pool drafts ≤ %d",
+        player_type, as_of_year, holdout_lookback, maturity_buffer, pool_max,
     )
+    # Step 8.6 — pool floor lowered 2005 → 1995 to admit a deeper
+    # back catalog of comp signal. 1990s drafts are well-attested in
+    # the DB (1271 MiLB-stat players) and provide additional starter
+    # / reliever variety. Pitchers especially benefit (small comp
+    # pool was a known limitation).
     return build_historical_pool(
         features,
-        min_draft_year=2005,
-        max_draft_year=effective_max_draft,
-        min_years_matured=0,  # already folded into effective_max_draft
+        min_draft_year=1995,
+        max_draft_year=pool_max,
+        min_years_matured=0,  # already folded into pool_max
         player_type=player_type,
     )
 
 
-def _holdout_rows(features: pd.DataFrame,
-                  train_until: int,
-                  holdout_years: int = 4) -> pd.DataFrame:
-    """Rows for players drafted in the window just after train_until.
+def _holdout_window(
+    as_of_year: int, holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+) -> tuple[int, int]:
+    """``(min_draft, max_draft)`` for the holdout cohort. Inclusive
+    on max, exclusive on min — drafts ``(as_of - lookback, as_of]``."""
+    return (as_of_year - holdout_lookback + 1, as_of_year)
 
-    Returns one row per player at their most mature dev stage. Used by
-    the published walk-forward AUC. See ``_holdout_rows_stratified``
-    for the regime that matches production calibration (per-stage rows).
+
+def _holdout_rows(
+    features: pd.DataFrame,
+    as_of_year: int,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+) -> pd.DataFrame:
+    """One row per holdout player at their most mature dev stage at
+    ``as_of_year``. Companion to the stratified variant.
     """
+    lo, hi = _holdout_window(as_of_year, holdout_lookback)
     mask = (
-        (features["effective_draft_year"] > train_until)
-        & (features["effective_draft_year"] <= train_until + holdout_years)
+        (features["effective_draft_year"] >= lo)
+        & (features["effective_draft_year"] <= hi)
         & features["has_outcome"]
     )
     held = features[mask].copy()
+    if held.empty:
+        return held
     idx = held.groupby("player_id")["dev_stage_rank"].idxmax()
     return held.loc[idx]
 
 
-def _holdout_rows_stratified(features: pd.DataFrame,
-                             train_until: int,
-                             holdout_years: int = 4) -> pd.DataFrame:
-    """Holdout with one row per (player_id, dev_stage).
-
-    Production ``TierCalibrator`` (post-Tier-6A) fits on all stages a
-    historical player passed through, not just their most mature one.
-    Validating with ``_holdout_rows`` (idxmax) under-represents
-    early-stage difficulty because Draft+0/+1 rows of eventual MLBers
-    are excluded entirely from the comparison. This stratified variant
-    keeps every stage so the per-stage AUC can be reported.
+def _holdout_rows_stratified(
+    features: pd.DataFrame,
+    as_of_year: int,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+) -> pd.DataFrame:
+    """Holdout with one row per (player_id, dev_stage). Matches the
+    production calibrator regime, which fits on every stage a player
+    passed through. Per-stage AUC is reported via this set.
     """
+    lo, hi = _holdout_window(as_of_year, holdout_lookback)
     mask = (
-        (features["effective_draft_year"] > train_until)
-        & (features["effective_draft_year"] <= train_until + holdout_years)
+        (features["effective_draft_year"] >= lo)
+        & (features["effective_draft_year"] <= hi)
         & features["has_outcome"]
     )
     return features[mask].copy()
@@ -144,13 +197,10 @@ def _build_frozen_features(
     player_type: str,
     as_of_year: int,
 ) -> pd.DataFrame:
-    """Rebuild features with MiLBe factors frozen at `as_of_year`.
-
-    The DB cache holds factors computed from all data; using those for a
-    walk-forward fold would leak post-cutoff seasons into the translation
-    of pool and holdout players alike. Here we re-run the league-season
-    engine restricted to `year <= as_of_year` and pass the resulting
-    factors into the feature build.
+    """Rebuild features with MiLBe factors AND seasons frozen at
+    ``as_of_year``. The DB cache holds factors from all data; using
+    those would leak post-cutoff seasons into the translation of pool
+    and holdout players alike.
     """
     logger.info(
         "Computing as-of-%d MiLBe factors for walk-forward %s validation",
@@ -168,8 +218,8 @@ def _build_frozen_features(
             ),
             use_cache=False,
             force_rebuild=True,
-            persist_cache=False,  # frozen features must not pollute cache
-            as_of_year=as_of_year,  # filter underlying seasons too — audit fix 2026-05-03
+            persist_cache=False,
+            as_of_year=as_of_year,
         )
     return build_pitcher_features(
         pitching_factors=engine_out.get("pitching_factors", {}),
@@ -181,49 +231,48 @@ def _build_frozen_features(
         ),
         use_cache=False,
         force_rebuild=True,
-        persist_cache=False,  # frozen features must not pollute cache
-        as_of_year=as_of_year,  # filter underlying seasons too — audit fix 2026-05-03
+        persist_cache=False,
+        as_of_year=as_of_year,
     )
 
 
 def validate_model(
     player_type: str = "hitter",
-    train_until: int = 2015,
-    holdout_years: int = 4,
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
     n_comps: int = 30,
     freeze_factors: bool = True,
 ) -> dict:
-    """Walk-forward validation for one player type.
-
-    When ``freeze_factors`` is True (default), MiLBe factors are re-fit
-    using only data through ``train_until`` before features are built,
-    so the holdout prospects' translation doesn't know about the years
-    we're simulating not knowing yet.
+    """Walk-forward validation for one player type. Headline regime —
+    one row per holdout player at their most mature dev stage. See
+    ``validate_model_stratified`` for the per-stage version that
+    matches production calibration.
     """
     if freeze_factors:
-        features = _build_frozen_features(player_type, as_of_year=train_until)
+        features = _build_frozen_features(player_type, as_of_year=as_of_year)
     elif player_type == "hitter":
         features = build_hitter_features(use_cache=True)
     else:
         features = build_pitcher_features(use_cache=True)
 
-    # Fit a model on a pool of drafts ≤ train_until
-    pool = _fit_temporal_pool(features, train_until, player_type=player_type)
+    pool = _fit_temporal_pool(
+        features, as_of_year, holdout_lookback, maturity_buffer,
+        player_type=player_type,
+    )
     if pool.empty:
-        return {"error": f"empty pool for {player_type} ≤ {train_until}"}
+        return {"error": f"empty pool for {player_type} at as_of={as_of_year}"}
     model = CompModel(player_type)
     model.fit(pool)
 
-    # Evaluate on drafts in (train_until, train_until + holdout_years]
-    holdout = _holdout_rows(features, train_until, holdout_years)
+    holdout = _holdout_rows(features, as_of_year, holdout_lookback)
     if holdout.empty:
         return {"error": f"no holdout rows for {player_type}"}
+    lo, hi = _holdout_window(as_of_year, holdout_lookback)
     logger.info("%s: %d pool rows, %d holdout rows (drafts %d-%d)",
-                player_type, len(pool), len(holdout),
-                train_until + 1, train_until + holdout_years)
+                player_type, len(pool), len(holdout), lo, hi)
 
     preds = predict_prospects(model, holdout, n_comps=n_comps)
-    # Outcome lookup from holdout set
     actual = holdout.set_index("player_id")[
         ["is_mlber", "is_star", "career_war"]
     ]
@@ -235,60 +284,66 @@ def validate_model(
     y_star  = merged["is_star"].astype(bool).values
     y_war   = merged["career_war"].values
 
-    result = {
+    mlber_pt, mlber_lo, mlber_hi = _bootstrap_auc_ci(
+        y_mlber, merged["p_mlber"].values,
+    )
+    star_pt, star_lo, star_hi = _bootstrap_auc_ci(
+        y_star, merged["p_star"].values,
+    )
+    return {
         "player_type": player_type,
-        "train_until": train_until,
-        "holdout_drafts": f"{train_until + 1}-{train_until + holdout_years}",
+        "as_of_year": as_of_year,
+        "holdout_drafts": f"{lo}-{hi}",
         "n_pool": int(len(pool)),
         "n_holdout": int(len(merged)),
         "mlber_base_rate": float(y_mlber.mean()),
         "star_base_rate": float(y_star.mean()),
-        "p_mlber_auc": _auc(y_mlber, merged["p_mlber"].values),
+        "p_mlber_auc": mlber_pt,
+        "p_mlber_auc_lo": mlber_lo,
+        "p_mlber_auc_hi": mlber_hi,
         "p_mlber_brier": _brier(y_mlber, merged["p_mlber"].values),
-        "p_star_auc": _auc(y_star, merged["p_star"].values),
+        "p_star_auc": star_pt,
+        "p_star_auc_lo": star_lo,
+        "p_star_auc_hi": star_hi,
         "p_star_brier": _brier(y_star, merged["p_star"].values),
         "career_war_rmse": _rmse(y_war, merged["projected_career_war"].values),
         "career_war_mae": float(np.mean(
             np.abs(merged["projected_career_war"].values - y_war)
         )),
     }
-    return result
 
 
 def validate_model_stratified(
     player_type: str = "hitter",
-    train_until: int = 2015,
-    holdout_years: int = 4,
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
     n_comps: int = 30,
-    freeze_factors: bool = False,
+    freeze_factors: bool = True,
 ) -> dict:
-    """Per-stage walk-forward validation.
-
-    Mirrors ``validate_model`` but evaluates AUC at each ``dev_stage``
-    of the holdout cohort separately. The published headline AUC uses
-    one row per player (their most mature stage) which over-weights
-    AAA/MLB-stage prospects who already have rich signal. Stratified
-    AUC shows the model's actual difficulty curve across stages —
-    Draft+0 prospects with thin pro samples should (and do) score
-    lower than AAA-stage ones. The production calibrator is fit on
-    stratified holdout, so this is the validation regime that matches
-    deployment.
+    """Per-stage walk-forward — every dev_stage of every holdout player
+    treated as an independent row. Matches the production
+    ``TierCalibrator`` regime (fit on all stages). Different from the
+    idxmax-per-player headline AUC; reports both pooled AUC across
+    stages and a per-stage breakdown.
     """
     if freeze_factors:
-        features = _build_frozen_features(player_type, as_of_year=train_until)
+        features = _build_frozen_features(player_type, as_of_year=as_of_year)
     elif player_type == "hitter":
         features = build_hitter_features(use_cache=True)
     else:
         features = build_pitcher_features(use_cache=True)
 
-    pool = _fit_temporal_pool(features, train_until, player_type=player_type)
+    pool = _fit_temporal_pool(
+        features, as_of_year, holdout_lookback, maturity_buffer,
+        player_type=player_type,
+    )
     if pool.empty:
         return {"error": f"empty pool for {player_type}"}
     model = CompModel(player_type)
     model.fit(pool)
 
-    # All stages of the holdout cohort, not just idxmax.
-    holdout = _holdout_rows_stratified(features, train_until, holdout_years)
+    holdout = _holdout_rows_stratified(features, as_of_year, holdout_lookback)
     if holdout.empty:
         return {"error": f"no holdout rows for {player_type}"}
 
@@ -303,7 +358,6 @@ def validate_model_stratified(
     if merged.empty:
         return {"error": "no merged rows"}
 
-    # Per-stage AUC + the pooled (idxmax-equivalent) reference.
     by_stage: dict[str, dict] = {}
     for stage, sub in merged.groupby("dev_stage"):
         y_mlber = sub["is_mlber"].astype(bool).values
@@ -319,15 +373,13 @@ def validate_model_stratified(
             ),
         }
 
-    # Pooled-stratified AUC (across all stages, treating each row
-    # independently). This is what the production calibrator effectively
-    # sees during fit. Different from the idxmax-per-player published AUC.
     y_mlber = merged["is_mlber"].astype(bool).values
     y_star = merged["is_star"].astype(bool).values
+    lo, hi = _holdout_window(as_of_year, holdout_lookback)
     return {
         "player_type": player_type,
-        "train_until": train_until,
-        "holdout_drafts": f"{train_until + 1}-{train_until + holdout_years}",
+        "as_of_year": as_of_year,
+        "holdout_drafts": f"{lo}-{hi}",
         "n_pool": int(len(pool)),
         "n_holdout_stratified": int(len(merged)),
         "n_unique_players": int(merged["player_id"].nunique()),
@@ -339,32 +391,28 @@ def validate_model_stratified(
 
 def validate_tier8_effect(
     player_type: str = "hitter",
-    train_until: int = 2015,
-    holdout_years: int = 4,
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
     n_comps: int = 30,
     n0: float | None = None,
-    freeze_factors: bool = False,
+    freeze_factors: bool = True,
     likelihood_maturity_years: int = 5,
 ) -> dict:
     """Walk-forward measurement of the Tier-8 observed-outcome update.
 
     Same comp-model fit as ``validate_model`` (raw output), then
     additionally fits an ``ObservedOutcomeLikelihood`` at
-    ``as_of_year=train_until`` and applies the Bayesian update to each
-    holdout prospect using the player's MLB rate stats *as observed
-    today*. Reports raw vs adjusted P(MLBer) AUC side-by-side.
+    ``as_of_year`` and applies the Bayesian update to each holdout
+    prospect using their MLB rate stats *as observed today*. Reports
+    raw vs adjusted P(MLBer) AUC side-by-side.
 
     The honesty argument: the likelihood model itself sees no data
-    after ``train_until``. The observed stats it conditions on for
+    after ``as_of_year``. The observed stats it conditions on for
     each holdout player are real career stats — knowing them in 2026
     is fair game when we're asking "if we had this signal, would the
     model be better at scoring the holdout cohort?". The is_mlber
     label is the eventual outcome we're trying to predict.
-
-    Default ``train_until=2010`` (vs 2015 for ``validate_model``)
-    because at 2015 the holdout cohort hadn't accumulated MLB volume
-    yet, so the Bayesian update was a no-op. By 2010, drafts in
-    2011-2014 have had ample MLB time today.
     """
     from diamond_projections.observed_outcome import (
         ObservedOutcomeLikelihood, HITTER_STAT_KEYS, PITCHER_STAT_KEYS,
@@ -376,45 +424,45 @@ def validate_tier8_effect(
     from diamond_projections.db import Session
 
     if freeze_factors:
-        features = _build_frozen_features(player_type, as_of_year=train_until)
+        features = _build_frozen_features(player_type, as_of_year=as_of_year)
     elif player_type == "hitter":
         features = build_hitter_features(use_cache=True)
     else:
         features = build_pitcher_features(use_cache=True)
 
-    pool = _fit_temporal_pool(features, train_until, player_type=player_type)
+    pool = _fit_temporal_pool(
+        features, as_of_year, holdout_lookback, maturity_buffer,
+        player_type=player_type,
+    )
     if pool.empty:
-        return {"error": f"empty pool for {player_type} ≤ {train_until}"}
+        return {"error": f"empty pool for {player_type} at as_of={as_of_year}"}
     model = CompModel(player_type)
     model.fit(pool)
 
-    holdout = _holdout_rows(features, train_until, holdout_years)
+    holdout = _holdout_rows(features, as_of_year, holdout_lookback)
     if holdout.empty:
         return {"error": f"no holdout rows for {player_type}"}
 
-    # Likelihood model — frozen at ``train_until``.
     sess = Session()
     try:
         if player_type == "hitter":
-            stats_df = compute_observed_mlb_batting(sess, as_of_year=train_until)
-            war_df = compute_batting_war_proxy(sess, through_year=train_until)
+            stats_df = compute_observed_mlb_batting(sess, as_of_year=as_of_year)
+            war_df = compute_batting_war_proxy(sess, through_year=as_of_year)
             stat_keys = HITTER_STAT_KEYS
         else:
-            stats_df = compute_observed_mlb_pitching(sess, as_of_year=train_until)
-            war_df = compute_pitching_war_proxy(sess, through_year=train_until)
+            stats_df = compute_observed_mlb_pitching(sess, as_of_year=as_of_year)
+            war_df = compute_pitching_war_proxy(sess, through_year=as_of_year)
             stat_keys = PITCHER_STAT_KEYS
 
         if stats_df.empty or war_df.empty:
-            return {"error": f"no MLB data through {train_until} for {player_type}"}
+            return {"error": f"no MLB data through {as_of_year} for {player_type}"}
 
         likelihood = ObservedOutcomeLikelihood(
             player_type=player_type, stat_keys=stat_keys,
         ).fit(stats_df=stats_df, outcomes_df=war_df,
-              as_of_year=train_until,
+              as_of_year=as_of_year,
               maturity_years=likelihood_maturity_years)
 
-        # Observed stats for the holdout cohort, computed from CURRENT
-        # data (not frozen). This is the signal Tier 8 conditions on.
         if player_type == "hitter":
             current_stats = compute_observed_mlb_batting(sess, as_of_year=None)
         else:
@@ -430,7 +478,6 @@ def validate_tier8_effect(
                 for k, v in r.items() if k != "player_id"
             }
 
-    # Raw comp predictions
     preds = predict_prospects(model, holdout, n_comps=n_comps)
     actual = holdout.set_index("player_id")[
         ["is_mlber", "is_star", "career_war"]
@@ -439,8 +486,6 @@ def validate_tier8_effect(
     if merged.empty:
         return {"error": "no merged rows"}
 
-    # Apply Tier 8 update per row
-    tier_keys = ["Bust", "Platoon-Bench", "Starter", "All-Star", "Elite"]
     raw_p_mlber = merged["p_mlber"].values
     raw_p_star = merged["p_star"].values
     adj_p_mlber = []
@@ -454,7 +499,6 @@ def validate_tier8_effect(
             "Platoon-Bench": float(row.get("p_platoon", 0) or 0),
             "Bust": float(row.get("p_bust", 0) or 0),
         }
-        # Renormalize defensively
         s = sum(prior.values())
         if s > 0:
             prior = {k: v / s for k, v in prior.items()}
@@ -471,11 +515,12 @@ def validate_tier8_effect(
     adj_p_star = np.asarray(adj_p_star)
     y_mlber = merged["is_mlber"].astype(bool).values
     y_star = merged["is_star"].astype(bool).values
+    lo, hi = _holdout_window(as_of_year, holdout_lookback)
 
     return {
         "player_type": player_type,
-        "train_until": train_until,
-        "holdout_drafts": f"{train_until + 1}-{train_until + holdout_years}",
+        "as_of_year": as_of_year,
+        "holdout_drafts": f"{lo}-{hi}",
         "n_holdout": int(len(merged)),
         "n_tier8_fired": int(n_fired),
         "mlber_base_rate": float(y_mlber.mean()),
@@ -491,30 +536,93 @@ def validate_tier8_effect(
     }
 
 
-def run_all(train_until: int = 2015, holdout_years: int = 4,
-            n_comps: int = 30, freeze_factors: bool = True) -> pd.DataFrame:
+def run_all(
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    n_comps: int = 30,
+    freeze_factors: bool = True,
+) -> pd.DataFrame:
+    """Both player types under the headline (idxmax) regime."""
     results = []
     for ptype in ("hitter", "pitcher"):
-        r = validate_model(ptype, train_until=train_until,
-                           holdout_years=holdout_years, n_comps=n_comps,
-                           freeze_factors=freeze_factors)
+        r = validate_model(
+            ptype, as_of_year=as_of_year,
+            holdout_lookback=holdout_lookback,
+            maturity_buffer=maturity_buffer,
+            n_comps=n_comps, freeze_factors=freeze_factors,
+        )
         results.append(r)
     return pd.DataFrame(results)
 
 
+def run_multi_as_of(
+    as_of_years: list[int],
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    n_comps: int = 30,
+    freeze_factors: bool = True,
+) -> pd.DataFrame:
+    """Run headline walk-forward at multiple ``as_of_year`` values.
+
+    Reports per-cohort AUC + 95% bootstrap CIs so the reader can
+    judge whether a single-cohort gain (e.g., Step 8.1's pitcher
+    P(Star) +0.172 at as_of=2018) holds across cohorts or might be
+    cohort-specific. Each as_of year uses its own MiLBe factor freeze
+    and pool/holdout split (no leakage between cohorts).
+    """
+    rows = []
+    for y in as_of_years:
+        df = run_all(
+            as_of_year=y,
+            holdout_lookback=holdout_lookback,
+            maturity_buffer=maturity_buffer,
+            n_comps=n_comps,
+            freeze_factors=freeze_factors,
+        )
+        rows.append(df)
+    return pd.concat(rows, ignore_index=True)
+
+
+def run_all_stratified(
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    n_comps: int = 30,
+    freeze_factors: bool = True,
+) -> dict:
+    """Both player types under the stratified (per-stage) regime.
+    Returns a dict keyed by player_type with the full per-stage
+    breakdown (not flattened to a DataFrame because the by-stage
+    structure is nested).
+    """
+    return {
+        ptype: validate_model_stratified(
+            ptype, as_of_year=as_of_year,
+            holdout_lookback=holdout_lookback,
+            maturity_buffer=maturity_buffer,
+            n_comps=n_comps, freeze_factors=freeze_factors,
+        )
+        for ptype in ("hitter", "pitcher")
+    }
+
+
 def run_tier8(
-    train_until: int = 2015,
-    holdout_years: int = 4,
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
     n_comps: int = 30,
     n0_hitter: float | None = None,
     n0_pitcher: float | None = None,
-    freeze_factors: bool = False,
+    freeze_factors: bool = True,
     likelihood_maturity_years: int = 5,
 ) -> pd.DataFrame:
     results = []
     for ptype, n0 in [("hitter", n0_hitter), ("pitcher", n0_pitcher)]:
         r = validate_tier8_effect(
-            ptype, train_until=train_until, holdout_years=holdout_years,
+            ptype, as_of_year=as_of_year,
+            holdout_lookback=holdout_lookback,
+            maturity_buffer=maturity_buffer,
             n_comps=n_comps, n0=n0, freeze_factors=freeze_factors,
             likelihood_maturity_years=likelihood_maturity_years,
         )
@@ -522,7 +630,20 @@ def run_tier8(
     return pd.DataFrame(results)
 
 
-def write_report(df: pd.DataFrame, out_path: Path | None = None) -> Path:
+def write_report(
+    headline: pd.DataFrame,
+    stratified: dict | None = None,
+    tier8: pd.DataFrame | None = None,
+    out_path: Path | None = None,
+) -> Path:
+    """Write the walk-forward markdown report.
+
+    ``headline`` is the idxmax-per-player AUC (one row per player at
+    their most mature stage). ``stratified`` is the per-stage
+    breakdown (matches production calibrator). ``tier8`` is the
+    Tier-8-vs-raw comparison. All three optional but ``headline``
+    is required.
+    """
     if out_path is None:
         out_path = DATA_DIR / "validation" / "walk_forward.md"
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -532,27 +653,53 @@ def write_report(df: pd.DataFrame, out_path: Path | None = None) -> Path:
         "",
         f"Generated: {pd.Timestamp.now().date().isoformat()}",
         "",
+        "Honest Design A walk-forward — pool members matured by "
+        "``as_of_year``, holdout drafts in (as_of − lookback, as_of], "
+        "all features and MiLBe factors frozen at ``as_of_year``. "
+        "No future leakage from the holdout cohort or post-cutoff "
+        "seasons into the pool.",
+        "",
+        "## Headline (idxmax-per-player)",
+        "",
+        "One row per holdout player at their most mature dev stage.",
+        "",
         "| metric | hitter | pitcher |",
         "|---|---|---|",
     ]
-    if len(df) != 2:
+    if len(headline) != 2:
         lines.append("_Could not compute both types._")
     else:
-        h = df[df["player_type"] == "hitter"].iloc[0]
-        p = df[df["player_type"] == "pitcher"].iloc[0]
+        h = headline[headline["player_type"] == "hitter"].iloc[0]
+        p = headline[headline["player_type"] == "pitcher"].iloc[0]
+        def _ci_cell(row, key) -> str:
+            v = row.get(key)
+            lo = row.get(f"{key}_lo")
+            hi = row.get(f"{key}_hi")
+            if v is None or (isinstance(v, float) and np.isnan(v)):
+                return "—"
+            if (lo is None or hi is None
+                    or (isinstance(lo, float) and np.isnan(lo))
+                    or (isinstance(hi, float) and np.isnan(hi))):
+                return f"{v:.3f}"
+            return f"{v:.3f}  [{lo:.3f}, {hi:.3f}]"
+
         for key, label in [
-            ("holdout_drafts",    "Holdout drafts"),
-            ("n_pool",            "Pool size"),
-            ("n_holdout",         "Holdout size"),
-            ("mlber_base_rate",   "MLBer base rate"),
-            ("star_base_rate",    "Star base rate"),
-            ("p_mlber_auc",       "P(MLBer) AUC"),
-            ("p_mlber_brier",     "P(MLBer) Brier"),
-            ("p_star_auc",        "P(Star) AUC"),
-            ("p_star_brier",      "P(Star) Brier"),
-            ("career_war_rmse",   "Career WAR RMSE"),
-            ("career_war_mae",    "Career WAR MAE"),
+            ("as_of_year",       "as_of_year"),
+            ("holdout_drafts",   "Holdout drafts"),
+            ("n_pool",           "Pool size"),
+            ("n_holdout",        "Holdout size"),
+            ("mlber_base_rate",  "MLBer base rate"),
+            ("star_base_rate",   "Star base rate"),
+            ("p_mlber_auc",      "P(MLBer) AUC [95% CI]"),
+            ("p_mlber_brier",    "P(MLBer) Brier"),
+            ("p_star_auc",       "P(Star) AUC [95% CI]"),
+            ("p_star_brier",     "P(Star) Brier"),
+            ("career_war_rmse",  "Career WAR RMSE"),
+            ("career_war_mae",   "Career WAR MAE"),
         ]:
+            if key.endswith("_auc"):
+                lines.append(f"| {label} | {_ci_cell(h, key)} | {_ci_cell(p, key)} |")
+                continue
             hv = h[key]
             pv = p[key]
             if isinstance(hv, float):
@@ -560,14 +707,93 @@ def write_report(df: pd.DataFrame, out_path: Path | None = None) -> Path:
             else:
                 lines.append(f"| {label} | {hv} | {pv} |")
 
+    if stratified is not None:
+        lines += [
+            "",
+            "## Stage-stratified (matches production calibrator)",
+            "",
+            "Production ``TierCalibrator`` is fit on every stage a "
+            "historical player passed through. The headline above "
+            "uses one row per player at their most mature stage, "
+            "which over-weights AAA/MLB-stage prospects. Per-stage "
+            "AUC shows the model's actual difficulty curve.",
+            "",
+        ]
+        for ptype in ("hitter", "pitcher"):
+            res = stratified.get(ptype, {})
+            if "error" in res:
+                lines.append(f"**{ptype.title()}**: {res['error']}")
+                lines.append("")
+                continue
+            lines += [
+                f"**{ptype.title()}** (pool {res['n_pool']}, "
+                f"{res['n_holdout_stratified']} stratified rows / "
+                f"{res['n_unique_players']} unique players):",
+                "",
+                "| stage | n | P(MLBer) AUC | P(Star) AUC |",
+                "|---|---|---|---|",
+            ]
+            stage_order = ["Draft+0", "Draft+1", "Draft+2",
+                           "Draft+3", "Draft+4", "Draft+5+"]
+            by_stage = res.get("by_stage", {})
+            for stage in stage_order:
+                if stage not in by_stage:
+                    continue
+                s = by_stage[stage]
+                lines.append(
+                    f"| {stage} | {s['n']} | {s['p_mlber_auc']:.3f} | "
+                    f"{s['p_star_auc']:.3f} |"
+                )
+            lines.append(
+                f"| **pooled** | {res['n_holdout_stratified']} | "
+                f"**{res['p_mlber_auc_pooled']:.3f}** | "
+                f"**{res['p_star_auc_pooled']:.3f}** |"
+            )
+            lines.append("")
+
+    if tier8 is not None and len(tier8) == 2:
+        lines += [
+            "## Tier 8 effect",
+            "",
+            "Raw comp output as prior, observed-outcome likelihood "
+            "fitted at ``as_of_year``, applied to the same holdout "
+            "with rate stats from today's data. Tier 8's hard floor "
+            "(≥500 PA / 200 IP, ≥2 WAR → P(MLBer)=1) drives most of "
+            "the lift; soft Bayesian update is gated to ≥400 PA / "
+            "50 IP.",
+            "",
+            "| metric | hitter raw | hitter Tier 8 | pitcher raw | pitcher Tier 8 |",
+            "|---|---|---|---|---|",
+        ]
+        h = tier8[tier8["player_type"] == "hitter"].iloc[0]
+        p = tier8[tier8["player_type"] == "pitcher"].iloc[0]
+        lines.append(
+            f"| P(MLBer) AUC | {h['raw_p_mlber_auc']:.3f} | "
+            f"**{h['tier8_p_mlber_auc']:.3f}** | "
+            f"{p['raw_p_mlber_auc']:.3f} | "
+            f"**{p['tier8_p_mlber_auc']:.3f}** |"
+        )
+        lines.append(
+            f"| P(Star) AUC | {h['raw_p_star_auc']:.3f} | "
+            f"**{h['tier8_p_star_auc']:.3f}** | "
+            f"{p['raw_p_star_auc']:.3f} | "
+            f"**{p['tier8_p_star_auc']:.3f}** |"
+        )
+        lines.append(
+            f"| Tier 8 fired | — | {int(h['n_tier8_fired'])}/"
+            f"{int(h['n_holdout'])} | — | "
+            f"{int(p['n_tier8_fired'])}/{int(p['n_holdout'])} |"
+        )
+
     lines += [
         "",
-        "### Interpretation",
+        "## Interpretation",
         "",
         "- **AUC** 0.5 = random; 0.7 = decent for prospect projection; 0.8+ = strong.",
         "- **Brier** is MSE of probabilities. Lower is better.",
-        "  Base-rate-predictor Brier ≈ p(1-p). Anything lower than that is model value.",
         "- **Career WAR RMSE** should improve as comp pool and features improve.",
+        "- Tier 8 Brier is mechanically higher than raw because Tier 8 produces "
+        "extreme values (1.0 for floor cases). AUC is the preferred ranking metric.",
     ]
 
     out_path.write_text("\n".join(lines))

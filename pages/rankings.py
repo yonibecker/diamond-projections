@@ -74,10 +74,17 @@ _DEFAULT_COLS = [
     "milbe_woba", "milbe_fip", "k_pct", "bb_pct",
     "milbe_factor_is_fallback",
 ]
+# Display formatting — kept aligned with the rendered card.
+# - Probabilities and rate stats: percent, 1 decimal (12.3%).
+# - WAR / upside / age_vs_level: 1 decimal (5.4).
+# - wOBA family: 3 decimals (.330).
+# - FIP: 2 decimals (3.45).
 _PCT_COLS = {"p_mlber", "p_star", "p_elite", "p_allstar", "p_starter",
              "p_platoon", "p_bust", "k_pct", "bb_pct", "k_minus_bb_pct"}
 _ONE_DECIMAL_COLS = {"projected_career_war", "projected_peak_war", "upside",
-                     "milbe_woba", "milbe_fip", "age_vs_level"}
+                     "age_vs_level"}
+_TWO_DECIMAL_COLS = {"milbe_fip"}
+_THREE_DECIMAL_COLS = {"milbe_woba"}
 _LEVEL_ORDER = ["MLB", "AAA", "AA", "A+", "A", "Rookie", "College"]
 _POS_ORDER = ["C", "MI", "CI", "OF", "SP", "RP"]
 _DEV_ORDER = ["Draft+0", "Draft+1", "Draft+2", "Draft+3", "Draft+4", "Draft+5+"]
@@ -112,7 +119,11 @@ def _column_config(visible: list[str]) -> dict:
         if col in _PCT_COLS:
             cfg[col] = st.column_config.NumberColumn(format="%.1f%%")
         elif col in _ONE_DECIMAL_COLS:
+            cfg[col] = st.column_config.NumberColumn(format="%.1f")
+        elif col in _TWO_DECIMAL_COLS:
             cfg[col] = st.column_config.NumberColumn(format="%.2f")
+        elif col in _THREE_DECIMAL_COLS:
+            cfg[col] = st.column_config.NumberColumn(format="%.3f")
     return cfg
 
 
@@ -508,6 +519,9 @@ def _render_top_card_viewer(
             "year": "Stage year",
             "similarity": "Sim",
         })
+        # Card shows similarity as integer percent (e.g. 88%); keep
+        # the website in sync by rendering a percent column.
+        comps_display["Sim"] = comps_display["Sim"] * 100.0
         st.dataframe(
             comps_display,
             width="stretch",
@@ -515,7 +529,7 @@ def _render_top_card_viewer(
             column_config={
                 "Career WAR": st.column_config.NumberColumn(format="%.1f"),
                 "Peak WAR":   st.column_config.NumberColumn(format="%.1f"),
-                "Sim":        st.column_config.NumberColumn(format="%.3f"),
+                "Sim":        st.column_config.NumberColumn(format="%.0f%%"),
             },
             height=380,
         )
@@ -668,19 +682,19 @@ def _render_compare(player_ids: list[int], current_df: pd.DataFrame) -> None:
         ("Peak WAR proj",   _vals("projected_peak_war", "proj"), ",.1f", True),
         ("P(MLBer)",
          [v * 100 if v is not None else None for v in _vals("p_mlber", "proj")],
-         ",.0f", True),
+         ".0f%", True),
         ("P(Star)",
          [v * 100 if v is not None else None for v in _vals("p_star", "proj")],
-         ",.0f", True),
-        ("Upside",          _vals("upside", "row"),  ",.1f", True),
+         ".0f%", True),
+        ("Upside",          _vals("upside", "row"),  ".1f", True),
         ("MiLBe wOBA",      _vals("milbe_woba", "row"), ".3f", True),
         ("MiLBe FIP",       _vals("milbe_fip", "row"), ".2f", False),
         ("K%",
          [v * 100 if v is not None and not pd.isna(v) else None
-          for v in _vals("k_pct", "row")], ",.1f", False),
+          for v in _vals("k_pct", "row")], ".1f%", False),
         ("BB%",
          [v * 100 if v is not None and not pd.isna(v) else None
-          for v in _vals("bb_pct", "row")], ",.1f", True),
+          for v in _vals("bb_pct", "row")], ".1f%", True),
     ]
     for label, values, fmt, hib in metrics:
         st.markdown(_compare_row(label, values, fmt, higher_is_better=hib),
@@ -689,8 +703,16 @@ def _render_compare(player_ids: list[int], current_df: pd.DataFrame) -> None:
 
 def _compare_row(label: str, values: list, fmt: str, *,
                  higher_is_better: bool = True) -> str:
+    """Render a one-row comparison line. Trailing ``%`` in ``fmt``
+    is treated as a suffix (the value is already pre-multiplied by
+    100 by the caller, so we don't use Python's ``%`` format spec)."""
     nums = [v for v in values
             if v is not None and not (isinstance(v, float) and pd.isna(v))]
+    suffix = ""
+    fmt_core = fmt
+    if fmt.endswith("%"):
+        suffix = "%"
+        fmt_core = fmt[:-1]
     if not nums:
         cells = "  ·  ".join("<span style='color:#94A3B8'>–</span>"
                               for _ in values)
@@ -701,7 +723,7 @@ def _compare_row(label: str, values: list, fmt: str, *,
         if v is None or (isinstance(v, float) and pd.isna(v)):
             parts.append("<span style='color:#94A3B8'>–</span>")
             continue
-        formatted = format(v, fmt)
+        formatted = format(v, fmt_core) + suffix
         if v == leader and len(nums) > 1:
             parts.append(
                 f"<span style='color:#FF4D6A;font-weight:600'>{formatted}</span>"

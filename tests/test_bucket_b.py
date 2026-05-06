@@ -175,6 +175,11 @@ def _make_hitter_row(pid, stage="Draft+2", **overrides):
         "signing_bonus_log": np.nan,
         # Tier 6D — foreign-pro origin flag (defaults to domestic).
         "is_foreign_pro_origin": 0.0,
+        # Step 1d — sample-size signal in comp distance.
+        "sample_pa_log": 5.5,
+        # Step 4 — defensive proxies in comp distance.
+        "pos_def_value": 0.5,
+        "position_stickiness": 1.0,
     }
     row.update(overrides)
     return row

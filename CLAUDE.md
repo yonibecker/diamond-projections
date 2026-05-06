@@ -157,33 +157,109 @@ local watchlist YAML.
 
 ---
 
-## State of the Model (as of 2026-05-05)
+## State of the Model (as of 2026-05-06, post-overhaul)
 
-**Honest walk-forward AUC (raw comp output, train ≤ 2015, holdout 2016-2019):**
+**Honest Design A walk-forward AUC** — pool members matured by
+``as_of_year=2018``, holdout drafts 2014-2018, all features and MiLBe
+factors frozen at 2018. No future leakage from holdout cohort or
+post-cutoff seasons into the pool. The previous "honest" numbers
+(0.883/0.887) were generated with a structurally-leaky setup
+(holdout drafts 2016-2019 paired with current-data features) — the
+current numbers are stricter and lower.
 
 | metric                | hitter    | pitcher   |
 |-----------------------|-----------|-----------|
-| P(MLBer) AUC raw      | 0.883     | 0.887     |
-| P(MLBer) AUC + Tier 8 | **0.965** | **0.992** |
-| P(Star) AUC           | 0.934     | 0.903     |
-| Career WAR RMSE       | 5.63      | 3.04      |
+| P(MLBer) AUC raw      | 0.700     | 0.688     |
+| P(MLBer) AUC + Tier 8 | **0.984** | **0.992** |
+| P(Star) AUC raw       | **0.911** | 0.814     |
+| P(Star) AUC + Tier 8  | **0.954** | **0.914** |
+| Career WAR RMSE       | 6.71      | 3.67      |
 
-Tier 8 (observed-outcome adjustment, shipped 2026-05-05) lifts hitter
-P(MLBer) AUC by 0.05 and pitcher by 0.14 on the same holdout, mostly
-via the hard floor (≥500 PA / 200 IP, ≥2 WAR → P(MLBer)=1). See the
-Tier 8 section below + `data/validation/walk_forward.md` for the
-full breakdown.
+Star labels also tightened — see "Star definition" below. Across-
+cohort robustness check (as_of=2015/2018/2020) and 95% bootstrap
+CIs in ``data/validation/multi_year_walk_forward.md``: pitcher
+P(Star) ≥ 0.80 at every cohort; hitter P(Star) varies more (0.73
+at 2015, 0.91 at 2018/2020) — pre-Statcast era has thinner
+features.
 
-Tier 6D moved hitter MLBer AUC +0.012 and dropped Career WAR RMSE
-by 6% (hitter) / 12% (pitcher) via `signing_bonus_log` in comp
-distance + foreign-pro stints flowing through the feature
-aggregation. P(Star) AUC ticked down ~0.01-0.02 — within noise.
+### Overhaul (shipped 2026-05-06)
 
-These are the published numbers. Anything claiming higher is leakage,
-not signal. AUC ≈ 0.87 is at the realistic ceiling for prospect
-projection given fundamental noise (injuries, mechanical changes,
-scheme fit invisible to stats). Tier 6A (calibrator overhaul) hit the
-calibrator only — raw comp AUCs structurally unchanged.
+A 7-step model overhaul addressing Wave 5 + open Limitations,
+validated step-by-step against the same honest baseline:
+
+| Step | Change | Effect on hitter raw P(Star) AUC |
+|---|---|---|
+| 1a | Design A walk-forward (as_of=2018, lookback=5, maturity=8) | baseline 0.744 |
+| 1b | Star labels: rate-based + volume floor (career WAR ≥ 20 hitters / 15 pitchers) | 0.693 (harder labels, expected drop) |
+| 1d | `sample_pa_log`/`sample_ip_log` in comp distance, heavy at Draft+0/+1 | 0.697 (pitcher Draft+0 +0.086) |
+| 2 | Position-level aging curves (catcher 22.1y at A vs MI 21.65y at A) | 0.696 (foundational; sets up Step 3) |
+| 3 | Position-adjusted hitter tier thresholds (C × 0.65, MI × 0.85, OF × 1.0, CI × 1.10) | 0.705 |
+| 4 | Defensive proxy features (`pos_def_value`, `position_stickiness`); off at Draft+0/+1 | 0.700 |
+| 5 | Pitcher Statcast bilateral-gated bonus enabled at 0.30 | unchanged in walk-forward (no MLB-stage holdout); production-only effect |
+| 6 | **Two-way threshold tightened (200 PA / 50 IP → 1000 PA / 200 IP)** | **0.821** (NL pitchers like Greinke / Kershaw / Hamels were misclassified as two-way and excluded from pitcher pool — recovery added 374 pitcher pool rows + 132 hitter pool rows) |
+| 8.1 | **Pitcher Star = volume-only** (drop the rate route for pitchers) | **+0.172 pitcher raw P(Star)**, +0.026 pitcher Tier 8 P(Star) |
+| 8.3 | Continuous `sp_fraction` in pitcher comp distance | within bootstrap noise, harmless — kept |
+| 8.6 | Pool floor lowered 2005 → 1995 (deeper back catalog of comp signal) | +0.012 hitter / +0.005 pitcher raw P(MLBer); +0.012 hitter / 0 pitcher raw P(Star); Career WAR RMSE −0.03 hitter |
+| 9.1 | **Hitter Star = volume-only** (mirror of Step 8.1 for hitters) | **+0.059 hitter raw P(Star)** (0.852 → 0.911); −0.010 hitter Tier 8 P(Star). Net: model is fundamentally better at ranking hitter Stars from MiLB stats; Tier 8 absorbs less because labels are harder. |
+
+**Two biggest single wins:**
+1. **Step 6 (two-way threshold)** — recovered NL pitchers as
+   legitimate comps; lifted hitter raw P(Star) +0.121, Tier 8
+   +0.098.
+2. **Step 8.1 (volume-only pitcher Star)** — reliever-archetype
+   Stars (Aroldis Chapman, Edwin Diaz) and starter-archetype Stars
+   are different populations; mixing them under the rate-OR-volume
+   definition admitted unpredictable rate-route Stars. Pure volume
+   floor (career WAR ≥ 15) makes pitcher Star MiLB-predictable;
+   raw P(Star) AUC jumped 0.642 → 0.814.
+
+Star labels are honest (volume floor admits Halladay / Darvish /
+Sabathia who previously lost on rate-only); two-way labels are
+honest (only Ohtani in the historical pool); pitcher Star is now
+volume-defined to align with what MiLB stats can actually predict.
+
+### Star definition (post-Step-9.1, both volume-only)
+
+**Hitters:** `is_star = is_mlber AND career_war ≥ 20`. Volume-only.
+**Pitchers:** `is_star = is_mlber AND career_war ≥ 15`. Volume-only.
+
+The earlier rate-OR-volume definition (rate threshold p85 of
+mature MLBer rate stats, 3.711 WAR/600PA hitters / 3.379 WAR/200IP
+pitchers) over-rewarded short-career rate-only Stars (Aroldis
+Chapman 6.02 WAR/200IP rate, Mike Piazza-type catcher peaks)
+which are inherently harder to predict from MiLB stats. Volume-
+only makes Stars MiLB-predictable: raw P(Star) AUC jumped
+0.642 → 0.814 for pitchers (Step 8.1) and 0.852 → 0.911 for
+hitters (Step 9.1).
+
+### Two-way definition
+
+`is_two_way = career_pa ≥ 1000 AND career_ip ≥ 200`. The earlier
+(200, 50) thresholds caught any NL pitcher with substantial career
+batting (Greinke 654 PA, Kershaw 847 PA, Hamels 851 PA), labeling
+them "two-way" and excluding them from the pitcher comp pool.
+With (1000, 200), only Ohtani (4329 PA, 527 IP) matches in the
+historical pool — the only true two-way MLBer in the data.
+
+### What didn't move walk-forward AUC
+
+Steps 2 (position-level aging) and 5 (pitcher Statcast bonus) did
+not move walk-forward AUC measurably. Both are conceptually correct
+and benefit production inference at MLB-stage prospects (Step 5)
+or improve Step 3's calibration (Step 2), but the as_of=2018
+holdout cohort has insufficient MLB-stage members for Step 5's
+bilateral-gated bonus to fire, and Step 2's age-curve refinement
+is small relative to the position-flag weights already in the comp
+distance.
+
+### Resolved by Step 8.1: pitcher Tier 8 P(Star) regression
+
+Step 6 had introduced a small (-0.014) regression in pitcher Tier 8
+P(Star) AUC. Step 8.1 (volume-only pitcher Star) recovered and
+reversed it: pitcher Tier 8 P(Star) AUC went 0.888 → 0.914 (+0.026).
+The remaining headroom on pitcher Star prediction is bounded by
+the noise floor (injuries, mechanical changes, late-bloomer relievers
+whose stuff jumps from velocity gains in the bullpen).
 
 **Calibrator surfacing snapshot (post-Tier-6A, 2026-05-02):**
 

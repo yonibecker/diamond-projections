@@ -492,8 +492,11 @@ def fit_calibrator(
     features = (build_hitter_features(use_cache=True)
                 if player_type == "hitter"
                 else build_pitcher_features(use_cache=True))
+    # Step 8.6 — pool floor lowered 2005 → 1995 to match the
+    # walk-forward validation regime. Adds 1990s-draft comp signal
+    # (Halladay, Nomo, Ichiro era) to the calibrator's training set.
     pool = build_historical_pool(
-        features, min_draft_year=2005,
+        features, min_draft_year=1995,
         max_draft_year=train_until, min_years_matured=0,
         player_type=player_type,
     )

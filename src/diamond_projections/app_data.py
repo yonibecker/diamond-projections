@@ -744,11 +744,23 @@ def build_prospects_table(
     n_comps: int = 30,
     prospect_window: int = PROSPECT_WINDOW_YEARS,
 ) -> pd.DataFrame:
-    """Project every current prospect; return one ranked row per player.
+    """Project every player with recent activity; return one ranked
+    row per player.
 
-    A "current prospect" is the player's latest dev_stage row whose
-    ``effective_draft_year`` is within ``prospect_window`` years of the
-    most recent year present in the feature parquet.
+    Lower bound (qualification): drafted player with at least one
+    MiLB dev_stage row — enforced upstream by ``build_*_features``
+    via the ``MIN_PA_STAGE_*`` floors.
+
+    Upper bound (recency): the player's latest dev_stage row's
+    ``year`` is within ``prospect_window`` years of the most recent
+    year present in features — i.e. they've played somewhere
+    recently. Excludes long-retired players. Importantly NOT keyed
+    on ``effective_draft_year``, which would have excluded all
+    pre-2020-draft active MLBers (Mike Trout, Aaron Judge, etc.)
+    and made the "All players" sidebar scope effectively useless.
+
+    The sidebar's prospect-scope filter narrows further (rookie-
+    eligible by default; "All players" to see everyone here).
     """
     hitters = build_hitter_features(use_cache=True)
     pitchers = build_pitcher_features(use_cache=True)
@@ -764,9 +776,9 @@ def build_prospects_table(
     cutoff = cur_year - prospect_window
 
     h_lat = _latest_per_player(hitters)
-    h_lat = h_lat[h_lat["effective_draft_year"] >= cutoff]
+    h_lat = h_lat[h_lat["year"] >= cutoff]
     p_lat = _latest_per_player(pitchers)
-    p_lat = p_lat[p_lat["effective_draft_year"] >= cutoff]
+    p_lat = p_lat[p_lat["year"] >= cutoff]
 
     from diamond_projections.calibrate import load_calibrator
     from diamond_projections.ensemble import load_gbm

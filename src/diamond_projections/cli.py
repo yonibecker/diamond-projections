@@ -2023,36 +2023,6 @@ def ingest_international_cmd(leagues: str, rate_limit_s: float,
                f"{len(report.skipped_no_foreign_rows)}")
 
 
-@cli.command("fit-predraft")
-@click.option("--min-draft-year", type=int, default=2005)
-@click.option("--max-draft-year", type=int, default=2016)
-def fit_predraft_cmd(min_draft_year: int, max_draft_year: int):
-    """Fit the pre-draft model (projects Draft+0 prospects from signing
-    signals only: draft pick, bonus, bio, FV)."""
-    from diamond_projections.features import build_hitter_features, build_pitcher_features
-    from diamond_projections.predraft import PreDraftModel, save_predraft
-    for ptype, loader in [
-        ("hitter", build_hitter_features),
-        ("pitcher", build_pitcher_features),
-    ]:
-        feats = loader(use_cache=True)
-        # Filter to Draft+0 rows from historical drafts with outcome
-        pool = feats[
-            (feats["dev_stage"] == "Draft+0")
-            & (feats["effective_draft_year"] >= min_draft_year)
-            & (feats["effective_draft_year"] <= max_draft_year)
-            & feats["has_outcome"]
-        ]
-        if pool.empty:
-            click.echo(f"  {ptype}: no Draft+0 pool — skipping")
-            continue
-        click.echo(f"Training {ptype} pre-draft on {len(pool)} Draft+0 rows...")
-        m = PreDraftModel(ptype)
-        m.fit(pool)
-        path = save_predraft(m, ptype)
-        click.echo(f"  Saved: {path}")
-
-
 @cli.command("fit-ensemble")
 def fit_ensemble_cmd():
     """Train the gradient-boosting baseline for each player type and save."""
@@ -2185,29 +2155,80 @@ def value_cmd(player: str, n_comps: int, fa_rate: float):
 
 
 @cli.command("validate")
-@click.option("--train-until", type=int, default=2015,
-              help="Last draft year included in the training pool.")
-@click.option("--holdout-years", type=int, default=4,
-              help="Number of subsequent draft years to evaluate on.")
+@click.option("--as-of-year", type=int, default=2018,
+              help="End-of-year we simulate being at. Pool members "
+                   "must be matured by this year; holdout drafts are "
+                   "in (as_of - lookback, as_of].")
+@click.option("--holdout-lookback", type=int, default=5,
+              help="How far back from as_of_year to take the holdout.")
+@click.option("--maturity-buffer", type=int, default=8,
+              help="Years post-draft required to consider a career mature.")
 @click.option("--n-comps", type=int, default=30)
 @click.option("--output", type=click.Path(), default=None)
 @click.option("--freeze-factors/--no-freeze-factors", default=True,
               help="Re-fit MiLBe factors using only data through "
-                   "--train-until before building features. Turning this "
-                   "off reproduces the pre-fix leakage for A/B comparison.")
-def validate_cmd(train_until: int, holdout_years: int, n_comps: int,
-                 output: str | None, freeze_factors: bool):
+                   "--as-of-year. Turning this off is leaky and only "
+                   "useful for A/B comparison against legacy numbers.")
+@click.option("--include-stratified/--no-stratified", default=True,
+              help="Also report per-stage AUC (matches production calibrator).")
+@click.option("--include-tier8/--no-tier8", default=False,
+              help="Also report Tier 8 effect (raw vs raw+Bayesian update).")
+def validate_cmd(as_of_year: int, holdout_lookback: int,
+                 maturity_buffer: int, n_comps: int, output: str | None,
+                 freeze_factors: bool, include_stratified: bool,
+                 include_tier8: bool):
     """Run walk-forward validation and write a markdown report."""
     from pathlib import Path
-    from diamond_projections.validate import run_all, write_report
+    from diamond_projections.validate import (
+        run_all, run_all_stratified, run_tier8, write_report,
+    )
 
-    click.echo(f"Running walk-forward validation: train ≤ {train_until}, "
-               f"holdout drafts {train_until + 1}-{train_until + holdout_years}, "
-               f"freeze_factors={freeze_factors}")
-    df = run_all(train_until=train_until, holdout_years=holdout_years,
-                 n_comps=n_comps, freeze_factors=freeze_factors)
-    click.echo(df.to_string(index=False))
-    path = write_report(df, out_path=Path(output) if output else None)
+    lo = as_of_year - holdout_lookback + 1
+    click.echo(f"Walk-forward: as_of={as_of_year}, "
+               f"holdout drafts {lo}-{as_of_year}, "
+               f"maturity={maturity_buffer}y, freeze={freeze_factors}")
+    headline = run_all(as_of_year=as_of_year,
+                       holdout_lookback=holdout_lookback,
+                       maturity_buffer=maturity_buffer,
+                       n_comps=n_comps, freeze_factors=freeze_factors)
+    click.echo("\n--- Headline (idxmax-per-player) ---")
+    click.echo(headline.to_string(index=False))
+
+    stratified = None
+    if include_stratified:
+        stratified = run_all_stratified(
+            as_of_year=as_of_year, holdout_lookback=holdout_lookback,
+            maturity_buffer=maturity_buffer, n_comps=n_comps,
+            freeze_factors=freeze_factors,
+        )
+        click.echo("\n--- Stratified (per-stage) ---")
+        for ptype, res in stratified.items():
+            click.echo(f"\n{ptype}:")
+            if "error" in res:
+                click.echo(f"  ERROR: {res['error']}")
+                continue
+            for stage, s in res.get("by_stage", {}).items():
+                click.echo(f"  {stage:8s}  n={s['n']:4d}  "
+                           f"P(MLBer)={s['p_mlber_auc']:.3f}  "
+                           f"P(Star)={s['p_star_auc']:.3f}")
+            click.echo(f"  pooled    n={res['n_holdout_stratified']:4d}  "
+                       f"P(MLBer)={res['p_mlber_auc_pooled']:.3f}  "
+                       f"P(Star)={res['p_star_auc_pooled']:.3f}")
+
+    tier8 = None
+    if include_tier8:
+        tier8 = run_tier8(
+            as_of_year=as_of_year, holdout_lookback=holdout_lookback,
+            maturity_buffer=maturity_buffer, n_comps=n_comps,
+            freeze_factors=freeze_factors,
+        )
+        click.echo("\n--- Tier 8 effect ---")
+        click.echo(tier8.to_string(index=False))
+
+    path = write_report(
+        headline, stratified=stratified, tier8=tier8,
+        out_path=Path(output) if output else None,
+    )
     click.echo(f"\nReport: {path}")
 
 

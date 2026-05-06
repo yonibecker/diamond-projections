@@ -45,8 +45,11 @@ _TABLE_COLS = [
     "milbe_factor_is_fallback",
 ]
 _PCT_COLS = {"p_mlber", "p_star", "p_elite", "k_pct", "bb_pct"}
-_DEC2_COLS = {"projected_career_war", "projected_peak_war", "upside",
-              "milbe_woba", "milbe_fip"}
+# WAR / upside / age — 1 decimal. wOBA — 3 decimals. FIP — 2 decimals.
+# Keep aligned with rankings.py.
+_ONE_DECIMAL_COLS = {"projected_career_war", "projected_peak_war", "upside"}
+_TWO_DECIMAL_COLS = {"milbe_fip"}
+_THREE_DECIMAL_COLS = {"milbe_woba"}
 
 # Keys for sidebar widgets — used by the reset button.
 _FILTER_KEYS: tuple[str, ...] = (
@@ -62,8 +65,12 @@ def _column_config(visible: list[str]) -> dict:
     for c in visible:
         if c in _PCT_COLS:
             cfg[c] = st.column_config.NumberColumn(format="%.1f%%")
-        elif c in _DEC2_COLS:
+        elif c in _ONE_DECIMAL_COLS:
+            cfg[c] = st.column_config.NumberColumn(format="%.1f")
+        elif c in _TWO_DECIMAL_COLS:
             cfg[c] = st.column_config.NumberColumn(format="%.2f")
+        elif c in _THREE_DECIMAL_COLS:
+            cfg[c] = st.column_config.NumberColumn(format="%.3f")
     return cfg
 
 

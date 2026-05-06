@@ -119,6 +119,39 @@ def _derive_age_by_level(session, player_type: str) -> dict[str, float]:
             out[lvl] = float((g["age"] * g[vol_col]).sum() / g[vol_col].sum())
     return out
 
+
+def _derive_hitter_age_by_pos_level(
+    session,
+) -> dict[tuple[str, str], float]:
+    """PA-weighted mean age per (position_group, level) for hitters.
+
+    Step 2 of model overhaul — catchers age slower than corner OF at
+    every level (Class A catcher is 22.5 vs corner OF 21.7); without
+    this, age_vs_level confuses position-relative-aged catchers with
+    overaged corner OF. Returns a sparse dict — cells with zero
+    qualifying volume are absent and callers should fall back to
+    ``_derive_age_by_level``.
+    """
+    from sqlalchemy import select
+    rows = session.execute(
+        select(Season.position, Season.level, Season.age, BattingStats.pa)
+        .join(Season.batting)
+        .where(Season.age.is_not(None))
+        .where(Season.position.is_not(None))
+        .where(BattingStats.pa >= MIN_PA_SEASON)
+    ).all()
+    if not rows:
+        return {}
+    df = pd.DataFrame(rows, columns=["position", "level", "age", "pa"])
+    df["pos_group"] = df["position"].map(_position_group)
+    out: dict[tuple[str, str], float] = {}
+    for (group, lvl), g in df.groupby(["pos_group", "level"], dropna=False):
+        if g["pa"].sum() > 0:
+            out[(str(group), str(lvl))] = float(
+                (g["age"] * g["pa"]).sum() / g["pa"].sum()
+            )
+    return out
+
 # Minimum volume thresholds per dev stage (sum across all leagues in that stage)
 MIN_PA_STAGE_HITTER = 50
 MIN_IP_STAGE_PITCHER = 20.0
@@ -128,8 +161,11 @@ MIN_IP_STAGE_PITCHER = 20.0
 # two-way prospect (Ohtani, Bubba Chandler-types). Their combined-WAR
 # outcome shouldn't propagate as either a "pure hitter" or "pure
 # pitcher" comp, so we flag them and exclude from the historical pool.
-_TWO_WAY_MIN_PA = 200
-_TWO_WAY_MIN_IP = 50.0
+# Step 6: must mirror outcomes.py (1000, 200). The looser earlier
+# thresholds caught NL pitchers' incidental ABs and pulled them out
+# of the pitcher comp pool.
+_TWO_WAY_MIN_PA = 1000
+_TWO_WAY_MIN_IP = 200.0
 
 
 # Outcome columns attached to feature rows for convenience (used for tier
@@ -206,6 +242,36 @@ def _position_group(pos: str | None) -> str:
                "OUTFIELDER", "LEFT FIELDER", "CENTER FIELDER", "RIGHT FIELDER"}:
         return "OF"
     return "OF"
+
+
+# Defensive position-quality scale (Step 4 — position-as-defense
+# proxy). The premium defensive positions are C and SS at the top
+# (positional value plus high defensive demands), CF next, then 2B
+# and 3B, and finally the corner-OF and 1B/DH bottom. Used as a
+# feature in comp distance to differentiate within position groups
+# (e.g., SS-stickers vs MI-with-2B-only) and to capture the prospect's
+# "defensive home" relative to their position group.
+_POSITION_DEF_VALUE = {
+    "C": 1.00, "CATCHER": 1.00,
+    "SS": 0.95, "SHORTSTOP": 0.95,
+    "CF": 0.80, "CENTER FIELDER": 0.80,
+    "2B": 0.65, "SECOND BASEMAN": 0.65,
+    "3B": 0.55, "THIRD BASEMAN": 0.55,
+    "RF": 0.40, "RIGHT FIELDER": 0.40,
+    "LF": 0.30, "LEFT FIELDER": 0.30,
+    "OF": 0.50, "OUTFIELDER": 0.50,  # generic; pulled toward CF/RF/LF average
+    "1B": 0.20, "FIRST BASEMAN": 0.20,
+    "DH": 0.00, "DESIGNATED HITTER": 0.00,
+    "P":  0.00,
+}
+
+
+def _position_def_value(pos: str | None) -> float:
+    """Defensive value scalar for a position, 0.0-1.0. Used as a comp
+    distance feature alongside the position_group flags."""
+    if not pos:
+        return 0.50
+    return _POSITION_DEF_VALUE.get(str(pos).upper(), 0.50)
 
 
 # ---------------------------------------------------------------------------
@@ -423,6 +489,9 @@ def build_hitter_features(
     session = Session()
     try:
         age_by_level = _derive_age_by_level(session, "hitter")
+        # Step 2: position-level aging curve. Sparse — fall back to
+        # global level if a (pos, level) cell has no qualifying volume.
+        age_by_pos_level = _derive_hitter_age_by_pos_level(session)
         stmt = (
             select(
                 Season.player_id, Season.year, Season.league, Season.level,
@@ -503,8 +572,19 @@ def build_hitter_features(
         )
     df = _compute_player_year_milbe(df, "woba", "pa", _factor_lookup)
 
-    # Age-vs-level — hitter-specific curves
-    df["age_vs_level"] = df["age"] - df["level"].map(age_by_level)
+    # Age-vs-level — position-aware. Catchers age slower than corner OF
+    # at every level, so a 22.5yo catcher at A+ is on time, while a
+    # 22.5yo corner OF at the same level is overaged. With a single
+    # global curve, both got the same age_vs_level value. (Step 2)
+    pos_groups = df["position"].map(_position_group)
+    pos_lvl_lookup = df.apply(
+        lambda r: age_by_pos_level.get(
+            (str(_position_group(r["position"])), str(r["level"])),
+            age_by_level.get(r["level"], np.nan),
+        ),
+        axis=1,
+    )
+    df["age_vs_level"] = df["age"] - pos_lvl_lookup
     df["level_rank"] = df["level"].map(LEVEL_RANK)
 
     # Effective draft year (use first pro season as fallback for intl signings)
@@ -583,6 +663,35 @@ def build_hitter_features(
 
         pos_group = _position_group(top.get("position") or top.get("primary_position"))
 
+        # Defensive-position signals (Step 4). Compute over all stints
+        # in this dev_stage row (not just the highest-level top row),
+        # PA-weighted across positions.
+        stage_pos_pa: dict[str, float] = {}
+        for _, sr in g.iterrows():
+            sp = sr.get("position")
+            if sp is None or (isinstance(sp, float) and pd.isna(sp)):
+                continue
+            stage_pos_pa[str(sp).upper()] = (
+                stage_pos_pa.get(str(sp).upper(), 0.0) + float(sr["pa"])
+            )
+        if stage_pos_pa:
+            modal_pos = max(stage_pos_pa, key=stage_pos_pa.get)
+            stage_pa_total = sum(stage_pos_pa.values())
+            position_stickiness = (
+                float(stage_pos_pa[modal_pos] / stage_pa_total)
+                if stage_pa_total > 0 else 0.0
+            )
+            # PA-weighted average defensive value across all positions
+            # the prospect played this stage.
+            def_value = (
+                sum(_position_def_value(p) * pa for p, pa in stage_pos_pa.items())
+                / stage_pa_total
+            )
+        else:
+            modal_pos = None
+            position_stickiness = float("nan")
+            def_value = float("nan")
+
         features.append({
             "player_id": int(pid),
             "dev_stage": stage,
@@ -607,6 +716,13 @@ def build_hitter_features(
             "babip": babip,
             "hr_rate": hr_rate,
             "total_pa": total_pa,
+            # log1p(PA) used as a comp-distance feature with heavy
+            # weight at Draft+0/+1 (see STAGE_WEIGHT_MULTIPLIERS in
+            # model.py). Goal: thin-sample early-stage prospects
+            # k-NN to other thin-sample comps rather than to
+            # mature-sample comps that happened to have similar
+            # rate stats. Step 1d of model overhaul.
+            "sample_pa_log": float(np.log1p(total_pa)),
 
             # Level reached
             "highest_level": top["level"],
@@ -634,6 +750,13 @@ def build_hitter_features(
             "is_middle_if": float(pos_group == "MI"),
             "is_corner": float(pos_group == "CI"),
             "is_outfielder": float(pos_group == "OF"),
+            # Step 4 defensive proxies. ``pos_def_value`` separates SS
+            # from 2B (within MI), CF from corner OF (within OF), etc.
+            # ``position_stickiness`` measures defensive certainty —
+            # players who hold one position over a stage (1.0) are
+            # locked in vs ones being shuffled (0.4).
+            "pos_def_value": def_value,
+            "position_stickiness": position_stickiness,
 
             # Draft / signing
             "draft_round": top.get("draft_round"),
@@ -919,6 +1042,13 @@ def build_pitcher_features(
 
         outcome = outcomes.get(pid)
         is_starter = bool(g["is_starter_role"].astype(int).sum() > len(g) / 2) if len(g) else True
+        # Continuous SP fraction across the dev stage (Step 8.3).
+        # IP-weighted ratio of starts to all appearances. Discriminates
+        # 80%-SP from 50/50 swingmen — both currently get is_starter=1
+        # but their MLB outcomes are different populations.
+        gs_total = float(g["games_started"].fillna(0).sum())
+        gp_total = float(g["games_pitched"].fillna(0).sum())
+        sp_fraction = (gs_total / gp_total) if gp_total > 0 else float("nan")
 
         features.append({
             "player_id": int(pid),
@@ -941,6 +1071,8 @@ def build_pitcher_features(
             "k_minus_bb_pct": (k_pct - bb_pct) if pd.notna(k_pct) and pd.notna(bb_pct) else np.nan,
             "hr_per_9": hr_per_9,
             "total_ip": total_ip,
+            # log1p(IP) — see hitter loop comment on sample_pa_log.
+            "sample_ip_log": float(np.log1p(total_ip)),
 
             "highest_level": top["level"],
             "highest_level_rank": int(top["level_rank"]),
@@ -957,6 +1089,7 @@ def build_pitcher_features(
             "weight_lbs": top.get("weight_lbs"),
             "throws": top.get("throws"),
             "is_starter": float(is_starter),
+            "sp_fraction": sp_fraction,
             "position": top.get("position") or top.get("primary_position"),
 
             "draft_round": top.get("draft_round"),

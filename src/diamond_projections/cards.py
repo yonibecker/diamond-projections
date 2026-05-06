@@ -1135,7 +1135,12 @@ def _draw_production(ax, y_top, production, player_type,
 
     _section_title(ax, y_top - 0.010, "PRODUCTION")
     raw_label = "raw wOBA" if player_type == "hitter" else "raw FIP"
-    sub = f"year-by-year · ghost bar = {raw_label}, filled bar = MLB-equivalent"
+    if player_type == "pitcher":
+        sub = (f"year-by-year · longer bar = lower FIP · "
+               f"ghost = {raw_label}, filled = MLB-equivalent")
+    else:
+        sub = (f"year-by-year · longer bar = higher {raw_label.split()[1]} · "
+               f"ghost = {raw_label}, filled = MLB-equivalent")
     ax.text(0.5, y_top - 0.022, sub,
             ha="center", va="center",
             fontsize=7, color=TEXT_MUTED, style="italic")
@@ -1190,6 +1195,30 @@ def _draw_production(ax, y_top, production, player_type,
     max_val = max(all_vals + [0.001])
     fmt = ".3f" if player_type == "hitter" else ".2f"
 
+    # Pitcher FIP is "lower is better", so a naive `fip / max_fip` bar
+    # would visually penalize good pitchers (small bar = best). For
+    # pitchers we anchor the bar to a fixed FIP scale (2.0 = elite,
+    # 6.0 = replacement-level) and invert the fill so that a longer
+    # bar means a lower FIP — matching the hitter "more is better"
+    # convention. MiLBe FIP is structurally HIGHER than raw FIP (we
+    # translate up to MLB difficulty), which under inversion yields
+    # MiLBe being a SHORTER bar than raw — same semantic shape as
+    # the hitter case, where MiLBe wOBA is structurally lower than
+    # raw wOBA in the minors.
+    PITCHER_FIP_GOOD = 2.0
+    PITCHER_FIP_BAD = 6.0
+
+    def _bar_frac(stat: float) -> float:
+        if player_type == "pitcher":
+            denom = PITCHER_FIP_BAD - PITCHER_FIP_GOOD
+            if denom <= 0:
+                return 0.0
+            frac = 1.0 - (stat - PITCHER_FIP_GOOD) / denom
+            return max(0.0, min(1.0, frac))
+        if max_val <= 0:
+            return 0.0
+        return max(0.0, min(1.0, stat / max_val))
+
     cy = avail_top
     for entry in production:
         year = entry["year"]
@@ -1221,8 +1250,8 @@ def _draw_production(ax, y_top, production, player_type,
         # Single bar row: raw as ghost track, MiLBe as filled overlay.
         raw = entry.get("raw_stat", 0) or 0
         ml = entry.get("milbe_stat", 0) or 0
-        raw_frac = max(0.0, min(1.0, raw / max_val)) if max_val > 0 else 0
-        ml_frac = max(0.0, min(1.0, ml / max_val)) if max_val > 0 else 0
+        raw_frac = _bar_frac(raw)
+        ml_frac = _bar_frac(ml)
 
         by = center_y - bar_h / 2
         _rect(ax, bar_x, by, bar_w, bar_h, face=CHIP_BG, pad=0.002)
@@ -1569,6 +1598,22 @@ def _draw_production_compact(ax, y_top, production, player_type,
     max_val = max(all_vals + [0.001])
     fmt = ".3f" if player_type == "hitter" else ".2f"
 
+    # See `_draw_production` for the full rationale on inverted FIP
+    # bar semantics — keeping the two renderers in lock-step.
+    PITCHER_FIP_GOOD = 2.0
+    PITCHER_FIP_BAD = 6.0
+
+    def _bar_frac(stat: float) -> float:
+        if player_type == "pitcher":
+            denom = PITCHER_FIP_BAD - PITCHER_FIP_GOOD
+            if denom <= 0:
+                return 0.0
+            frac = 1.0 - (stat - PITCHER_FIP_GOOD) / denom
+            return max(0.0, min(1.0, frac))
+        if max_val <= 0:
+            return 0.0
+        return max(0.0, min(1.0, stat / max_val))
+
     cy = avail_top
     for entry in production:
         year = entry["year"]
@@ -1579,8 +1624,8 @@ def _draw_production_compact(ax, y_top, production, player_type,
         level = _level if isinstance(_level, str) else ""
         ml = entry.get("milbe_stat", 0) or 0
         raw = entry.get("raw_stat", 0) or 0
-        raw_frac = max(0.0, min(1.0, raw / max_val)) if max_val > 0 else 0
-        ml_frac = max(0.0, min(1.0, ml / max_val)) if max_val > 0 else 0
+        raw_frac = _bar_frac(raw)
+        ml_frac = _bar_frac(ml)
         center_y = cy - row_h / 2
         # Year (bold) and level (muted) as two aligned segments. "2024" at
         # fontsize 7.5 bold renders ~0.035 wide, so level starts well after.
