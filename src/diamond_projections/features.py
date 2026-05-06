@@ -774,7 +774,10 @@ def build_pitcher_features(
                 PitchingStats.earned_runs, PitchingStats.walks,
                 PitchingStats.strikeouts, PitchingStats.home_runs_allowed,
                 PitchingStats.games_started, PitchingStats.games_pitched,
-                ScoutingGrades.fv, ScoutingGrades.fb_grade, ScoutingGrades.cmd_grade,
+                ScoutingGrades.fv,
+                ScoutingGrades.fb_grade, ScoutingGrades.cb_grade,
+                ScoutingGrades.sl_grade, ScoutingGrades.ch_grade,
+                ScoutingGrades.cmd_grade,
             )
             .join(Season.pitching)
             .join(Season.player)
@@ -800,14 +803,15 @@ def build_pitcher_features(
         "primary_position",
         "ip", "hits_allowed", "earned_runs", "walks", "strikeouts",
         "home_runs_allowed", "games_started", "games_pitched",
-        "fg_fv", "fb_grade", "cmd_grade",
+        "fg_fv", "fb_grade", "cb_grade", "sl_grade", "ch_grade", "cmd_grade",
     ])
     if not intl_df.empty:
-        # Pitcher main query has fb_grade + cmd_grade; the intl loader
+        # Pitcher main query has the full grade panel; the intl loader
         # only pulls fg_fv. Pad missing scout columns with NaN so the
         # concat aligns by name.
-        intl_df["fb_grade"] = np.nan
-        intl_df["cmd_grade"] = np.nan
+        for col in ("fb_grade", "cb_grade", "sl_grade", "ch_grade",
+                    "cmd_grade"):
+            intl_df[col] = np.nan
         df = pd.concat([df, intl_df], ignore_index=True)
 
     def _pl(r):
@@ -963,6 +967,9 @@ def build_pitcher_features(
 
             "fg_fv": top.get("fg_fv") if pd.notna(top.get("fg_fv")) else np.nan,
             "fb_grade": top.get("fb_grade") if pd.notna(top.get("fb_grade")) else np.nan,
+            "cb_grade": top.get("cb_grade") if pd.notna(top.get("cb_grade")) else np.nan,
+            "sl_grade": top.get("sl_grade") if pd.notna(top.get("sl_grade")) else np.nan,
+            "ch_grade": top.get("ch_grade") if pd.notna(top.get("ch_grade")) else np.nan,
             "cmd_grade": top.get("cmd_grade") if pd.notna(top.get("cmd_grade")) else np.nan,
 
             "is_mlber": bool(outcome.is_mlber) if outcome else False,

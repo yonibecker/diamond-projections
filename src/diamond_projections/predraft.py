@@ -68,12 +68,10 @@ PREDRAFT_FEATURES_PITCHER = [
     "is_international",
     "fg_fv",
     "fb_grade",
+    "cb_grade",
+    "sl_grade",
+    "ch_grade",
     "cmd_grade",
-    # cb_grade / sl_grade / ch_grade are scraped into ScoutingGrades by
-    # ingest_scouting / amateur_ingest but not yet aggregated into
-    # the features.py output frame, so we exclude them here. The
-    # amateur predictor below handles them as no-ops at inference for
-    # now (they'll only contribute when features.py exposes them).
 ]
 # Back-compat alias
 PREDRAFT_FEATURES = PREDRAFT_FEATURES_HITTER
@@ -357,28 +355,43 @@ def predict_amateur_class(
     if own:
         session = Session()
     try:
-        # Pull all FG-board prospects with a recent updated_at — this
-        # is the population the amateur scraper just landed.
+        # Pull all amateur-board prospects with a recent updated_at —
+        # the population the amateur scrapers just landed. Two sources:
+        #   - 'fangraphs' (amateur_ingest.py)
+        #   - 'mlb_pipeline' (pipeline_ingest.py)
+        # Both flow through the same predraft model. The
+        # ``ovr_rank`` field carries the source's published rank (FG's
+        # DraftRank or Pipeline's selection rank).
         recent_cutoff = datetime.utcnow() - timedelta(days=30)
         rows = (
             session.query(Player, ScoutingGrades)
             .join(ScoutingGrades, ScoutingGrades.player_id == Player.id)
-            .filter(ScoutingGrades.data_source == "fangraphs")
+            .filter(ScoutingGrades.data_source.in_(
+                ["fangraphs", "mlb_pipeline"]
+            ))
             .filter(ScoutingGrades.updated_at >= recent_cutoff)
             .filter(ScoutingGrades.ovr_rank.isnot(None))
             .all()
         )
-        # Restrict to the year's amateur cohort: synthetic IDs OR
-        # ovr_rank in the typical draft-board range. The board uses
-        # batch-rank placeholders in the 600-900 series for honorable
-        # mentions, so the upper bound is loose (1000) — those rows
-        # still represent 2026 amateurs FG flagged as draft-eligible.
-        # Audit fix A3: previous bound of 300 silently dropped batch-
-        # ranked amateurs (Hacopian rank=901, Bowen 700, etc.).
+        # Restrict to the year's amateur cohort:
+        #   1. Synthetic IDs (≥ 9_000_000) — agent-created amateurs.
+        #   2. Existing Player rows that are STILL UNSIGNED — i.e.
+        #      ``signing_bonus IS NULL``. Signed pros (Andrew Painter
+        #      drafted 2021 + $3.9M bonus, Noah Schultz drafted 2022
+        #      + $2.8M) shouldn't appear in the 2026 amateur cohort
+        #      even if their ScoutingGrades got updated by the
+        #      scrape pass. Re-eligible college players (Roch
+        #      Cholowsky drafted 2023 didn't sign, now at UCLA;
+        #      Drew Burress, Aidan Teel) have signing_bonus=NULL
+        #      and pass the filter.
+        # Audit fix follow-up (limitation #4 in CLAUDE.md).
         rows = [
             (p, sg) for (p, sg) in rows
             if (p.mlb_id is not None and p.mlb_id >= 9_000_000)
-            or (sg.ovr_rank is not None and 1 <= sg.ovr_rank <= 1000)
+            or (
+                sg.ovr_rank is not None and 1 <= sg.ovr_rank <= 1000
+                and (p.signing_bonus is None or p.signing_bonus == 0)
+            )
         ]
     finally:
         if own:
