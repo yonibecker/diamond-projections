@@ -64,6 +64,10 @@ from datetime import date, datetime
 
 from sqlalchemy import select
 
+from diamond_projections.amateur_ingest import (
+    _PITCHER_POSITIONS,
+    _POSITION_GROUP_MAP,
+)
 from diamond_projections.db import Session
 from diamond_projections.models import Player, ScoutingGrades
 
@@ -87,22 +91,12 @@ _SYNTHETIC_MLB_ID_OFFSET = 9_500_000
 # Verified empirically 2026-05-05 across 2024 / 2025 / 2026.
 _SELECTION_SLUG_TEMPLATE = "sel-pr-{year}-draft"
 
-# Pipeline pitcher position codes. RHP/LHP are the canonical Pipeline
-# strings (FG uses SP/RP/SIRP). RHP/SS, RHP/OF, LHP/OF and similar
-# slash-positions encode two-way prospects — first token wins for the
-# `is_pitcher` flag because the leading position is the primary one
-# Pipeline writes scouting reports against.
-_PITCHER_POSITIONS = {"RHP", "LHP", "P", "SP", "RP", "SIRP"}
-
-# Position group mapping. Matches `amateur_ingest._POSITION_GROUP_MAP`
-# plus Pipeline-specific codes (RHP/LHP).
-_POSITION_GROUP_MAP = {
-    "C": "C",
-    "1B": "CI", "3B": "CI",
-    "2B": "MI", "SS": "MI",
-    "OF": "OF", "LF": "OF", "CF": "OF", "RF": "OF",
-    "DH": "CI",
-}
+# `_PITCHER_POSITIONS` and `_POSITION_GROUP_MAP` are imported from
+# ``amateur_ingest`` so the two amateur sources share a single
+# pitcher / position-group vocabulary. Slash positions (RHP/SS,
+# LHP/OF) encode Pipeline two-way prospects — the leading token
+# wins for the `is_pitcher` flag because the primary position is
+# the one Pipeline writes scouting reports against.
 
 
 # ---------------------------------------------------------------------------

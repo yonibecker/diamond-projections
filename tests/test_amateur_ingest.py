@@ -91,3 +91,60 @@ class TestGradeKwargs:
         assert _position_group("SS", is_pitcher=False) == "MI"
         assert _position_group("CF", is_pitcher=False) == "OF"
         assert _position_group("SP", is_pitcher=True) == "SP"
+
+
+class TestAsteriskDedup:
+    """FG marks already-signed prior-year draftees on the current draft
+    board with a trailing asterisk on FirstName / LastName / playerName
+    (e.g. "Chris Rembert*"). The asterisk previously blocked name-based
+    dedup against the existing real-MLB-ID Player and produced parallel
+    synthetic + real rows for the same human (4 instances on the 2026
+    board: Rembert / Curiel / Strosnider / Bell). Lock in the strip."""
+
+    def test_asterisk_stripped_from_name_full(self):
+        entry = {
+            "ID": 2723126,
+            "FirstName": "Chris",
+            "LastName": "Rembert*",
+            "playerName": "Chris Rembert*",
+            "Position": "SS",
+            "Player_Type": "B",
+            "BirthDate": 38538,  # 2005-07-05
+        }
+        d = _build_player_kwargs(entry, year=2026)
+        assert d is not None
+        assert d["name_first"] == "Chris"
+        assert d["name_last"] == "Rembert"
+        assert d["name_full"] == "Chris Rembert"
+
+    def test_find_existing_matches_real_mlb_id_through_asterisk(self):
+        """``_find_existing_player`` must strip the asterisk too —
+        otherwise the lookup key has the asterisk and misses the
+        existing real-MLB-ID Player row."""
+        from datetime import date
+        from types import SimpleNamespace
+        from diamond_projections.amateur_ingest import _find_existing_player
+
+        real_player = SimpleNamespace(
+            id=49286, mlb_id=807300, name_full="Chris Rembert",
+            birth_date=date(2005, 7, 5),
+        )
+        name_lookup = {"chris rembert": [real_player]}
+        fg = {
+            "ID": 2723126,
+            "FirstName": "Chris",
+            "LastName": "Rembert*",
+            "playerName": "Chris Rembert*",
+            "BirthDate": 38538,  # 2005-07-05
+        }
+
+        # synthetic mlb_id ISN'T in the session — force the fallback path
+        # by passing a stub session whose .execute() returns None.
+        class _NoSession:
+            def execute(self, _stmt):
+                return SimpleNamespace(scalar_one_or_none=lambda: None)
+        found = _find_existing_player(
+            _NoSession(), fg, synthetic_mlb_id=11_723_126,
+            name_lookup=name_lookup,
+        )
+        assert found is real_player

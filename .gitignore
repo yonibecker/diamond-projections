@@ -46,6 +46,12 @@ data/logs/
 data/cards/*.png
 data/rankings/
 data/cache/*.parquet
+data/cache/*.log
+data/cache/*.json
+data/cache/*.txt
+data/cache/backfill_null_positions.py
+# Kept tracked — stable input the app needs at runtime (see app_data.load_team_parent_map).
+!data/cache/team_parent_map.json
 data/refresh_stamp.txt
 
 # Local-runtime files (Claude Code session lock + per-machine settings)

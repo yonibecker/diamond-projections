@@ -229,10 +229,14 @@ def _excel_date_to_date(serial) -> date | None:
 # ---------------------------------------------------------------------------
 # Position / position-group mapping
 # ---------------------------------------------------------------------------
-# Pitcher position codes FG uses on the draft board: SP (starter),
-# SIRP (swingman), RP/MIRP (relief). FG never tags amateur pitchers
-# as RP today but be defensive for future schema.
-_PITCHER_POSITIONS = {"SP", "SIRP", "RP", "MIRP", "P"}
+# Pitcher position codes across both amateur sources. FG uses SP /
+# SIRP / RP / MIRP / P; MLB Pipeline uses RHP / LHP. Kept as a single
+# union here (and re-exported to ``pipeline_ingest``) so the two
+# modules can't drift apart and miss-classify a pitcher whose source
+# emits a code outside its own native vocabulary.
+_PITCHER_POSITIONS = frozenset(
+    {"SP", "SIRP", "RP", "MIRP", "P", "RHP", "LHP"}
+)
 # Non-pitcher position groups — `features._position_group` covers
 # hitters but doesn't classify pitchers into SP/RP. Done locally.
 _POSITION_GROUP_MAP = {
@@ -286,9 +290,14 @@ def _build_player_kwargs(fg: dict, year: int) -> dict | None:
         return None
     synthetic_mlb_id = _SYNTHETIC_MLB_ID_OFFSET + fg_id
 
-    first = (fg.get("FirstName") or "").strip()
-    last = (fg.get("LastName") or "").strip()
+    first = (fg.get("FirstName") or "").strip().rstrip("*").strip()
+    last = (fg.get("LastName") or "").strip().rstrip("*").strip()
     display = (fg.get("playerName") or f"{first} {last}").strip()
+    # FG marks already-signed prior-year draftees on the current board with
+    # a trailing asterisk (e.g. "Chris Rembert*"). The asterisk blocked
+    # name-based dedup against the existing real-MLB-ID Player row,
+    # producing parallel synthetic + real rows for the same human.
+    display = display.rstrip("*").strip()
     if not first or not last:
         return None
 
@@ -403,9 +412,12 @@ def _find_existing_player(session, fg: dict, synthetic_mlb_id: int,
     if existing:
         return existing
 
-    first = (fg.get("FirstName") or "").strip().lower()
-    last = (fg.get("LastName") or "").strip().lower()
-    display = (fg.get("playerName") or "").strip().lower()
+    # FG marks already-signed prior-year draftees with a trailing
+    # asterisk on FirstName / LastName / playerName. Strip it before
+    # name lookup or the player won't match an existing real-MLB-ID row.
+    first = (fg.get("FirstName") or "").strip().rstrip("*").strip().lower()
+    last = (fg.get("LastName") or "").strip().rstrip("*").strip().lower()
+    display = (fg.get("playerName") or "").strip().rstrip("*").strip().lower()
     if not first or not last:
         return None
     fg_birth = _excel_date_to_date(fg.get("BirthDate"))

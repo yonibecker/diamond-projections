@@ -448,9 +448,13 @@ this batch:
   doesn't match production; the headline AUC under-represents
   early-stage difficulty. Real fix is non-trivial and merits its
   own piece of work.
-- **#14 intl position / games** populated → requires re-ingesting
-  all 1,813 international rows from BR. Low impact (those fields
-  aren't in the comp distance); deferred to a dedicated agent run.
+- **#14 intl position / games** ✅ shipped 2026-05-05. T21 agent fixed
+  the parser; a follow-up `data/cache/backfill_null_positions.py`
+  re-fetched BR register pages for the 63 players still missing
+  position with a 20s rate-limit (vs the agent's 8s). Coverage went
+  7% → 97.5% (position) / 99.2% (games). Remaining 26 players × 46
+  NULL rows are BR-source-side (DH-only stints, partial-season cup-
+  of-coffee entries) — not a backfill issue.
 - **#19 Alembic baseline migration** ✅ shipped 2026-05-06. Real
   CREATE TABLE migration via ``Base.metadata.create_all(op.get_bind())``
   in the upgrade hook (and drop_all on downgrade). Future schema
@@ -724,6 +728,24 @@ runbook on each subsequent `--offseason` refresh (one-line:
   transitions).
 
 ### Wave 6 — small loop-closers
+
+- ✅ **Pipeline ↔ FG amateur dedup (2026-05-05).** T22 known gap.
+  FG marks already-signed prior-year draftees on the current draft
+  board with a trailing asterisk (e.g. "Chris Rembert*") — that
+  blocked name-based dedup against the existing real-MLB-ID Player
+  and produced parallel synthetic + real rows. Four cases on the
+  2026 board (Rembert / Curiel / Strosnider / Bell) merged: FG SG
+  kept (richer per design), Pipeline SG dropped, FG synthetic Player
+  rows deleted. `amateur_ingest._build_player_kwargs` and
+  `_find_existing_player` now strip the asterisk so re-runs self-
+  heal. Regression tests in `tests/test_amateur_ingest.py::
+  TestAsteriskDedup`.
+
+- ✅ **Pipeline ↔ FG position-group encoding unified (2026-05-05).**
+  T22 known gap. `_PITCHER_POSITIONS` and `_POSITION_GROUP_MAP` now
+  defined once in `amateur_ingest` and imported by `pipeline_ingest`.
+  Pitcher set widened to a frozenset union covering both FG (SP /
+  SIRP / RP / MIRP / P) and Pipeline (RHP / LHP) vocabularies.
 
 - ✅ **Season.org backfill (V1, 2026-05-06).** `scripts/backfill_
   season_org.py` populates `Season.org` from team names: MLB-level
