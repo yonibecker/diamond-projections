@@ -180,6 +180,8 @@ def _make_hitter_row(pid, stage="Draft+2", **overrides):
         # Step 4 — defensive proxies in comp distance.
         "pos_def_value": 0.5,
         "position_stickiness": 1.0,
+        # Phase C — age at first pro season.
+        "signed_age": 22.0,
     }
     row.update(overrides)
     return row

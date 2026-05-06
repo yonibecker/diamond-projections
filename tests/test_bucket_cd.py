@@ -77,6 +77,8 @@ def _make_pool(rows: list[dict]) -> pd.DataFrame:
         "sample_pa_log": 5.5,
         "pos_def_value": 0.5,
         "position_stickiness": 1.0,
+        # Phase C — age at first pro season.
+        "signed_age": 22.0,
         "tier": "Platoon-Bench",
     }
     out = []

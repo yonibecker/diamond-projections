@@ -612,6 +612,15 @@ def build_hitter_features(
     df["years_since_draft"] = df["year"] - df["effective_draft_year"]
     df["dev_stage"] = df["years_since_draft"].apply(dev_stage)
 
+    # Phase C: signed_age = age at first pro season. Discriminates
+    # international amateur signings (sign at 16, debut DSL at 17),
+    # HS draftees (sign at 18), and college draftees (sign at 21-22).
+    # Per-player constant — same value across every dev_stage row.
+    first_pro_age = df.groupby("player_id").apply(
+        lambda g: g.loc[g["year"].idxmin(), "age"], include_groups=False,
+    ).rename("signed_age")
+    df = df.merge(first_pro_age, on="player_id", how="left")
+
     # Load outcomes + Statcast batting
     session = Session()
     try:
@@ -719,9 +728,12 @@ def build_hitter_features(
             "effective_draft_year": int(top["effective_draft_year"]),
             "years_since_draft": int(g["years_since_draft"].max()),
             "is_international": float(pd.isna(top.get("draft_year"))),
-            # True iff this player has any NPB/KBO/CPBL/LMB stint —
-            # heavy comp-distance weight separates foreign-pro vets
-            # from domestic-pool comps.
+            "signed_age": (float(top["signed_age"])
+                           if pd.notna(top.get("signed_age")) else np.nan),
+            # True iff this player has any NPB/KBO/CPBL/LMB stint.
+            # Phase 1: kept on rows so build_prospects_table can filter
+            # foreign-pro vets out of the prospects database; the comp-
+            # distance feature was removed.
             "is_foreign_pro_origin": float(int(pid) in pids_foreign_pro),
 
             # MiLBe-translated production (volume-weighted across leagues)
@@ -1003,6 +1015,12 @@ def build_pitcher_features(
     df["years_since_draft"] = df["year"] - df["effective_draft_year"]
     df["dev_stage"] = df["years_since_draft"].apply(dev_stage)
 
+    # Phase C: signed_age — see hitter loop comment.
+    first_pro_age = df.groupby("player_id").apply(
+        lambda g: g.loc[g["year"].idxmin(), "age"], include_groups=False,
+    ).rename("signed_age")
+    df = df.merge(first_pro_age, on="player_id", how="left")
+
     session = Session()
     try:
         outcomes = {
@@ -1077,6 +1095,8 @@ def build_pitcher_features(
             "effective_draft_year": int(top["effective_draft_year"]),
             "years_since_draft": int(g["years_since_draft"].max()),
             "is_international": float(pd.isna(top.get("draft_year"))),
+            "signed_age": (float(top["signed_age"])
+                           if pd.notna(top.get("signed_age")) else np.nan),
             # See hitter loop comment.
             "is_foreign_pro_origin": float(int(pid) in pids_foreign_pro),
 

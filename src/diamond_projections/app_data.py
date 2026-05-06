@@ -238,122 +238,23 @@ _FOREIGN_PRO_THIN_STAGE_MIN_IP = 100.0
 _FOREIGN_PRO_THIN_STAGE_MIN_PA = 400
 
 
-def _apply_hard_floor_only(likelihood, tier_probs: dict, stats: dict) -> dict:
-    """Apply ONLY the Tier 8 hard floor (P(MLBer)=1 when ≥500 PA / 200
-    IP AND ≥2 WAR). Skip the soft Bayesian update — used in the
-    foreign-pro bypass when the feature row is at NPB (AAA-equiv) and
-    the soft update would over-discount the prospect's NPB track
-    record on small-sample MLB stats.
-    """
-    if likelihood is None or not stats or not tier_probs:
-        return dict(tier_probs)
-    if likelihood.player_type == "hitter":
-        n = float(stats.get("mlb_pa", 0) or 0)
-        thr = 500
-    else:
-        n = float(stats.get("mlb_ip", 0) or 0)
-        thr = 200
-    war = float(stats.get("mlb_war", 0) or 0)
-    if n < thr or war < 2.0:
-        return dict(tier_probs)
-    # Floor fires — zero Bust, renormalize MLBer tiers
-    post = dict(tier_probs)
-    mlber_mass = sum(v for t, v in post.items() if t != "Bust")
-    if mlber_mass > 0:
-        post = {t: (0.0 if t == "Bust" else v / mlber_mass)
-                for t, v in post.items()}
-    else:
-        non_bust = [t for t in post if t != "Bust"]
-        w_each = 1.0 / len(non_bust) if non_bust else 0.0
-        post = {t: (0.0 if t == "Bust" else w_each) for t in post}
-    return post
-
-
 def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
     """Pick a single feature row for one player to feed into the comp
-    model. Default is the highest ``dev_stage_rank`` row. For
-    ``is_foreign_pro_origin`` players whose latest stage has thin
-    sample, walks back to the most recent stage with substantive
-    volume — same fallback rule as ``_latest_per_player`` (the bulk
-    path), surfaced as a helper so single-player call sites
-    (``project_one``, ``build_card_payload``, ``cli.generate_cards``)
-    apply the same logic. CLAUDE.md limitation #1 fix.
+    model. Default is the highest ``dev_stage_rank`` row.
     """
     if player_feat.empty:
         raise ValueError("empty player_feat")
-    is_pitcher = "milbe_fip" in player_feat.columns
-    vol_col = "total_ip" if is_pitcher else "total_pa"
-    min_thr = (_FOREIGN_PRO_THIN_STAGE_MIN_IP if is_pitcher
-               else _FOREIGN_PRO_THIN_STAGE_MIN_PA)
     sorted_g = player_feat.sort_values("dev_stage_rank", ascending=False)
-    latest = sorted_g.iloc[0]
-    is_fp = bool(float(latest.get("is_foreign_pro_origin", 0) or 0) > 0)
-    latest_vol = float(latest.get(vol_col, 0) or 0)
-    if not is_fp or latest_vol >= min_thr:
-        return latest
-    for _, r in sorted_g.iloc[1:].iterrows():
-        if (r.get(vol_col, 0) or 0) >= min_thr:
-            return r
-    return latest  # all stages thin — keep default
+    return sorted_g.iloc[0]
 
 
 def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
-    """Pick one feature row per player for projection.
-
-    Default rule: the row at the highest ``dev_stage_rank`` (their
-    most mature stage). Modified for ``is_foreign_pro_origin == True``
-    players whose latest stage has thin MLB sample (<50 IP / <200 PA):
-    walk back to the most recent stage with substantive volume so the
-    headline doesn't get hijacked by first-MLB-year small-sample noise.
-    Domestic prospects are unchanged — their Draft+5+ stage is a
-    catch-all that aggregates their full pro career, so volume is
-    rarely thin there.
-    """
+    """Pick one feature row per player for projection — the row at
+    the highest ``dev_stage_rank`` (their most mature stage)."""
     if feat.empty:
         return feat
-
-    is_pitcher = "milbe_fip" in feat.columns
-    vol_col = "total_ip" if is_pitcher else "total_pa"
-    min_thr = (_FOREIGN_PRO_THIN_STAGE_MIN_IP if is_pitcher
-               else _FOREIGN_PRO_THIN_STAGE_MIN_PA)
-
-    # Bulk path: idxmax of dev_stage_rank gives the default selection.
     idx = feat.groupby("player_id")["dev_stage_rank"].idxmax()
-    default = feat.loc[idx]
-
-    # Identify foreign-pro vets whose default-selected stage is thin.
-    if "is_foreign_pro_origin" not in default.columns:
-        return default
-    fp_thin_mask = (
-        (default["is_foreign_pro_origin"].fillna(0).astype(float) > 0)
-        & (default[vol_col].fillna(0).astype(float) < min_thr)
-    )
-    if not fp_thin_mask.any():
-        return default
-
-    # Per-player fallback: walk back to the highest-stage row with
-    # sufficient volume; if none exists, keep the default.
-    fp_pids = set(default.loc[fp_thin_mask, "player_id"].tolist())
-    rows = []
-    for pid, g in feat[feat["player_id"].isin(fp_pids)].groupby("player_id"):
-        sorted_g = g.sort_values("dev_stage_rank", ascending=False)
-        chosen = None
-        for _, r in sorted_g.iloc[1:].iterrows():  # skip absolute latest (already known thin)
-            if (r.get(vol_col, 0) or 0) >= min_thr:
-                chosen = r
-                break
-        if chosen is None:
-            chosen = sorted_g.iloc[0]  # all stages thin — keep default
-        rows.append(chosen)
-
-    if not rows:
-        return default
-
-    # Replace the thin foreign-pro rows in `default` with the chosen
-    # earlier-stage rows.
-    fp_replacement = pd.DataFrame(rows)
-    keep = default[~default["player_id"].isin(fp_pids)]
-    return pd.concat([keep, fp_replacement], ignore_index=True)
+    return feat.loc[idx]
 
 
 def load_player_meta() -> pd.DataFrame:
@@ -459,50 +360,9 @@ def _calibrated_project(
     """
     from diamond_projections.ensemble import predict_ensemble
 
-    # Foreign-pro bypass (CLAUDE.md limitation #1, 2026-05-06): the GBM
-    # baseline + per-bucket Platt calibrator are both fit on populations
-    # that contain only a handful of foreign-pro NPB-stage examples. For
-    # is_foreign_pro_origin prospects projecting from an AAA-equivalent
-    # NPB stage, both pipelines extrapolate poorly — we observed Sasaki
-    # collapse from raw P(MLBer)=0.48 to 0.002 after the full pipeline
-    # despite his top-30 comps being correctly all foreign-pro vets.
-    # When this flag is on we use the raw comp output and skip GBM +
-    # calibrator. Tier 8 still applies (works on the raw distribution).
-    is_foreign_pro = bool(float(row.get("is_foreign_pro_origin", 0) or 0) > 0)
     level_rank_now = row.get("highest_level_rank")
-    # LEVEL_RANK in features/milbe is 0-indexed: College=0, Rookie=1,
-    # A=2, A+=3, AA=4, AAA=5, MLB=6. Bypass fires for foreign-pro
-    # prospects in two cases:
-    #   (1) feature row is at AAA-equiv (NPB) or below (level_rank ≤ 5),
-    #       or
-    #   (2) feature row is at MLB but the OBSERVED mlb volume is thin
-    #       AND below the hard-floor threshold (Sugano edge case —
-    #       1159 IP at "MLB"-tagged stage that's mostly aggregated
-    #       NPB years; observed mlb_ip is only 188 with negative WAR).
-    # Sugano's case (2) means his stage selection picks MLB but the
-    # actual MLB sample is too thin to trust against his NPB record.
-    # CLAUDE.md limitation #1 fix (2026-05-06).
-    is_pitcher_obs = (observed_stats is not None
-                      and "mlb_ip" in observed_stats)
-    if observed_stats:
-        if is_pitcher_obs:
-            obs_vol = float(observed_stats.get("mlb_ip", 0) or 0)
-            obs_thr = 200.0
-        else:
-            obs_vol = float(observed_stats.get("mlb_pa", 0) or 0)
-            obs_thr = 500.0
-        obs_war = float(observed_stats.get("mlb_war", 0) or 0)
-        mlb_thin = obs_vol < obs_thr and obs_war < 2.0
-    else:
-        mlb_thin = False
 
-    skip_gbm_and_cal = is_foreign_pro and (
-        level_rank_now is None
-        or float(level_rank_now) <= 5
-        or mlb_thin
-    )
-
-    if gbm is not None and not skip_gbm_and_cal:
+    if gbm is not None:
         proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
                                 comp_weight=0.4)
         # Reconcile the tier distribution with the blended scalars
@@ -527,7 +387,7 @@ def _calibrated_project(
     else:
         proj = comp_model.project(row, n_comps=n_comps)
 
-    if calibrator is not None and not skip_gbm_and_cal:
+    if calibrator is not None:
         proj["tier_probs"] = calibrator.transform_tier_probs(
             proj["tier_probs"],
             level_rank=level_rank_now,
@@ -536,22 +396,9 @@ def _calibrated_project(
         )
 
     if likelihood is not None and observed_stats is not None:
-        # For foreign-pro vets projecting from an NPB stage, Tier 8's
-        # soft Bayesian update is misleading — their MLB volume is
-        # small (e.g., Sasaki 84 IP with rough rate stats) and the
-        # likelihood update pulls them toward Bust against their
-        # actual NPB track record. Only the hard floor should fire
-        # (Yamamoto/Imanaga path). When the feature row is at MLB,
-        # Tier 8 fires fully as designed.
-        if skip_gbm_and_cal:
-            # Hard-floor only: zero Bust ONLY if floor thresholds are met.
-            proj["tier_probs"] = _apply_hard_floor_only(
-                likelihood, proj["tier_probs"], observed_stats,
-            )
-        else:
-            proj["tier_probs"] = likelihood.update_with_hard_floor(
-                proj["tier_probs"], observed_stats,
-            )
+        proj["tier_probs"] = likelihood.update_with_hard_floor(
+            proj["tier_probs"], observed_stats,
+        )
 
     proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
     proj["p_star"] = (
@@ -788,6 +635,13 @@ def build_prospects_table(
 
     h_lat = _latest_per_player(hitters)
     h_lat = h_lat[h_lat["year"] >= cutoff]
+    # Phase 1 (pure-prospect): drop foreign-pro veterans (NPB/KBO/CPBL/LMB
+    # alumni) — they're not MiLB-pipeline prospects, they're MLB-ready
+    # imports. Comp pool excludes them too (see ``build_historical_pool``).
+    if "is_foreign_pro_origin" in h_lat.columns:
+        h_lat = h_lat[
+            h_lat["is_foreign_pro_origin"].fillna(0).astype(float) <= 0
+        ]
     # Pitchers who took incidental ABs (NL pitcher batting era) get a
     # hitter feature row built off those ABs. They aren't real hitter
     # prospects — drop the row when the latest stage's primary position
@@ -800,6 +654,10 @@ def build_prospects_table(
         ]
     p_lat = _latest_per_player(pitchers)
     p_lat = p_lat[p_lat["year"] >= cutoff]
+    if "is_foreign_pro_origin" in p_lat.columns:
+        p_lat = p_lat[
+            p_lat["is_foreign_pro_origin"].fillna(0).astype(float) <= 0
+        ]
     # Mirror: drop pitcher feature rows where the player's actual
     # primary position is a hitter slot. (Rare — a position player
     # who threw 1 emergency inning would otherwise show up as a

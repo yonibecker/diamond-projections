@@ -12,42 +12,42 @@ One row per holdout player at their most mature dev stage.
 |---|---|---|
 | as_of_year | 2018 | 2018 |
 | Holdout drafts | 2014-2018 | 2014-2018 |
-| Pool size | 6408 | 6888 |
+| Pool size | 6245 | 6635 |
 | Holdout size | 518 | 659 |
 | MLBer base rate | 0.346 | 0.196 |
 | Star base rate | 0.064 | 0.020 |
-| P(MLBer) AUC [95% CI] | 0.700  [0.652, 0.748] | 0.688  [0.636, 0.732] |
-| P(MLBer) Brier | 0.214 | 0.240 |
-| P(Star) AUC [95% CI] | 0.911  [0.858, 0.953] | 0.814  [0.607, 0.927] |
-| P(Star) Brier | 0.058 | 0.032 |
-| Career WAR RMSE | 6.706 | 3.673 |
-| Career WAR MAE | 4.943 | 2.716 |
+| P(MLBer) AUC [95% CI] | 0.708  [0.662, 0.759] | 0.686  [0.631, 0.734] |
+| P(MLBer) Brier | 0.213 | 0.243 |
+| P(Star) AUC [95% CI] | 0.913  [0.862, 0.952] | 0.819  [0.611, 0.934] |
+| P(Star) Brier | 0.059 | 0.032 |
+| Career WAR RMSE | 6.709 | 3.682 |
+| Career WAR MAE | 4.928 | 2.737 |
 
 ## Stage-stratified (matches production calibrator)
 
 Production ``TierCalibrator`` is fit on every stage a historical player passed through. The headline above uses one row per player at their most mature stage, which over-weights AAA/MLB-stage prospects. Per-stage AUC shows the model's actual difficulty curve.
 
-**Hitter** (pool 6408, 1368 stratified rows / 518 unique players):
+**Hitter** (pool 6245, 1368 stratified rows / 518 unique players):
 
 | stage | n | P(MLBer) AUC | P(Star) AUC |
 |---|---|---|---|
-| Draft+0 | 406 | 0.565 | 0.513 |
-| Draft+1 | 398 | 0.659 | 0.725 |
-| Draft+2 | 299 | 0.693 | 0.884 |
-| Draft+3 | 181 | 0.745 | 0.957 |
-| Draft+4 | 84 | 0.897 | 0.937 |
-| **pooled** | 1368 | **0.673** | **0.789** |
+| Draft+0 | 406 | 0.560 | 0.498 |
+| Draft+1 | 398 | 0.661 | 0.724 |
+| Draft+2 | 299 | 0.698 | 0.893 |
+| Draft+3 | 181 | 0.754 | 0.959 |
+| Draft+4 | 84 | 0.915 | 0.912 |
+| **pooled** | 1368 | **0.677** | **0.790** |
 
-**Pitcher** (pool 6888, 1675 stratified rows / 659 unique players):
+**Pitcher** (pool 6635, 1675 stratified rows / 659 unique players):
 
 | stage | n | P(MLBer) AUC | P(Star) AUC |
 |---|---|---|---|
-| Draft+0 | 379 | 0.602 | 0.770 |
-| Draft+1 | 505 | 0.605 | 0.709 |
-| Draft+2 | 394 | 0.654 | 0.834 |
-| Draft+3 | 262 | 0.678 | 0.803 |
-| Draft+4 | 135 | 0.797 | 0.809 |
-| **pooled** | 1675 | **0.651** | **0.787** |
+| Draft+0 | 379 | 0.610 | 0.789 |
+| Draft+1 | 505 | 0.618 | 0.671 |
+| Draft+2 | 394 | 0.656 | 0.831 |
+| Draft+3 | 262 | 0.678 | 0.800 |
+| Draft+4 | 135 | 0.782 | 0.816 |
+| **pooled** | 1675 | **0.655** | **0.781** |
 
 
 ## Position-stratified
@@ -58,17 +58,17 @@ P(MLBer) and P(Star) AUC broken down by position group. Hitters split C / MI / C
 
 | position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
 |---|---|---|---|---|
-| C | 69 | 0.686 | 0.926 | 0.203 |
-| MI | 105 | 0.788 | 0.948 | 0.238 |
-| CI | 116 | 0.646 | 0.934 | 0.405 |
-| OF | 228 | 0.663 | 0.888 | 0.408 |
+| C | 69 | 0.682 | 0.912 | 0.203 |
+| MI | 105 | 0.774 | 0.955 | 0.238 |
+| CI | 116 | 0.665 | 0.947 | 0.405 |
+| OF | 228 | 0.677 | 0.888 | 0.408 |
 
 **Pitcher**:
 
 | position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
 |---|---|---|---|---|
-| SP | 376 | 0.632 | 0.825 | 0.237 |
-| RP | 283 | 0.731 | 0.815 | 0.141 |
+| SP | 376 | 0.634 | 0.831 | 0.237 |
+| RP | 283 | 0.722 | 0.821 | 0.141 |
 
 ## Tier 8 effect
 
@@ -76,8 +76,8 @@ Raw comp output as prior, observed-outcome likelihood fitted at ``as_of_year``, 
 
 | metric | hitter raw | hitter Tier 8 | pitcher raw | pitcher Tier 8 |
 |---|---|---|---|---|
-| P(MLBer) AUC | 0.700 | **0.984** | 0.688 | **0.992** |
-| P(Star) AUC | 0.911 | **0.954** | 0.814 | **0.914** |
+| P(MLBer) AUC | 0.708 | **0.985** | 0.686 | **0.992** |
+| P(Star) AUC | 0.913 | **0.954** | 0.819 | **0.914** |
 | Tier 8 fired | — | 513/518 | — | 658/659 |
 
 ## Interpretation
