@@ -233,6 +233,10 @@ class IntlSeasonRow:
     age: int | None
     stat_kind: str  # "pitching" | "batting"
 
+    # season-level (both kinds)
+    position: str | None = None  # "P" for pitching rows; POS cell for batting
+    games: int | None = None     # G cell from either table
+
     # batting-only
     pa: int | None = None
     ab: int | None = None
@@ -276,12 +280,15 @@ def _parse_pitching_row(row: str) -> IntlSeasonRow | None:
     year = _to_int(_cell(row, "year_ID"))
     if year is None:
         return None
+    games = _to_int(_cell(row, "G"))
     return IntlSeasonRow(
         year=year,
         league_code=lg,
         team=_cell(row, "team_ID") or "",
         age=_to_int(_cell(row, "age")),
         stat_kind="pitching",
+        position=(_cell(row, "POS") or "P") or "P",
+        games=games,
         ip=_to_float(_cell(row, "IP")),
         hits_allowed=_to_int(_cell(row, "H")),
         runs_allowed=_to_int(_cell(row, "R")),
@@ -314,6 +321,8 @@ def _parse_batting_row(row: str) -> IntlSeasonRow | None:
         team=_cell(row, "team_ID") or "",
         age=_to_int(_cell(row, "age")),
         stat_kind="batting",
+        position=_cell(row, "POS") or None,
+        games=_to_int(_cell(row, "G")),
         pa=_to_int(_cell(row, "PA")),
         ab=_to_int(_cell(row, "AB")),
         hits=_to_int(_cell(row, "H")),
@@ -332,6 +341,46 @@ def _parse_batting_row(row: str) -> IntlSeasonRow | None:
     )
 
 
+def _parse_fielding_positions(
+    html: str,
+) -> dict[tuple[int, str, str], str]:
+    """Build ``(year, league_code, team) -> primary_position`` from the
+    ``standard_fielding`` table.
+
+    BR's fielding table has one row per (year, team, position) — a
+    player who logged time at 1B, 3B, and OF in the same season has
+    three rows. We pick the position with the most ``G`` (games) per
+    (year, league, team) cell. Aggregate rows where ``team_ID`` /
+    ``lg_ID`` are "2 Teams" / "2 Lgs" are skipped because they don't
+    map to a single (year, league, team) seasons-table key.
+    """
+    out: dict[tuple[int, str, str], tuple[str, int]] = {}
+    m = re.search(_TABLE_RE_TPL.format("standard_fielding"), html, re.DOTALL)
+    if not m:
+        return {}
+    for row in _TR_RE.findall(m.group(1)):
+        lg_raw = _cell(row, "lg_ID")
+        if not lg_raw:
+            continue
+        lg = _BR_LEAGUE_CODE_MAP.get(lg_raw)
+        if lg is None or lg not in TARGET_LEAGUES:
+            continue
+        year = _to_int(_cell(row, "year_ID"))
+        team = _cell(row, "team_ID") or ""
+        pos = _cell(row, "POS")
+        games = _to_int(_cell(row, "G")) or 0
+        if year is None or not pos or not team:
+            continue
+        # Skip BR aggregate / multi-team summary rows.
+        if "Lgs" in team or "Teams" in team or "Lgs" in lg_raw:
+            continue
+        key = (year, lg, team)
+        prev = out.get(key)
+        if prev is None or games > prev[1]:
+            out[key] = (pos, games)
+    return {k: v[0] for k, v in out.items()}
+
+
 def parse_register_page(html: str) -> list[IntlSeasonRow]:
     """Extract all foreign-pro season rows from a BR register page.
 
@@ -339,7 +388,13 @@ def parse_register_page(html: str) -> list[IntlSeasonRow]:
     pitching tables when present. Pitchers who never bat (DH-era NPB)
     will only have pitching rows; hitters who never pitched only
     batting rows.
+
+    Position is sourced from the ``standard_fielding`` table (most-
+    games-played wins per season), since BR's batting table doesn't
+    carry a POS cell. Pitchers default to "P" when no fielding row
+    is present (or fielding shows "P" / a position).
     """
+    fielding_pos = _parse_fielding_positions(html)
     out: list[IntlSeasonRow] = []
     for table_id, parse_row in (
         ("standard_pitching", _parse_pitching_row),
@@ -350,8 +405,18 @@ def parse_register_page(html: str) -> list[IntlSeasonRow]:
             continue
         for row in _TR_RE.findall(m.group(1)):
             parsed = parse_row(row)
-            if parsed:
-                out.append(parsed)
+            if not parsed:
+                continue
+            key = (parsed.year, parsed.league_code, parsed.team)
+            field_pos = fielding_pos.get(key)
+            if field_pos and field_pos != parsed.position:
+                # Replace the parser default (P / None) with the actual
+                # primary fielding position. Use dataclass.replace via
+                # frozen-friendly reconstruction.
+                parsed = IntlSeasonRow(
+                    **{**parsed.__dict__, "position": field_pos},
+                )
+            out.append(parsed)
     return out
 
 
@@ -379,7 +444,16 @@ def _upsert_league(session: SessionType, code: str) -> None:
 def _upsert_season(session: SessionType, player_id: int,
                    row: IntlSeasonRow) -> InternationalSeason:
     """Get-or-create the InternationalSeason for (player, year, league,
-    team). Returns the season row (existing or new)."""
+    team). Returns the season row (existing or new).
+
+    On UPSERT we always refresh ``age``, ``position``, and ``games``
+    when the parsed row supplies them. For two-way players the same
+    (year, league, team) can have both a pitching and batting row;
+    parse order is pitching → batting in ``parse_register_page``, so
+    batting POS (e.g. "OF" / "DH") wins over the pitching default
+    "P" — matching how BR surfaces the player's primary role for
+    that season.
+    """
     existing = session.execute(
         select(InternationalSeason).where(
             InternationalSeason.player_id == player_id,
@@ -391,6 +465,10 @@ def _upsert_season(session: SessionType, player_id: int,
     if existing:
         if row.age is not None:
             existing.age = row.age
+        if row.position:
+            existing.position = row.position
+        if row.games is not None:
+            existing.games = row.games
         return existing
     season = InternationalSeason(
         player_id=player_id,
@@ -398,6 +476,8 @@ def _upsert_season(session: SessionType, player_id: int,
         league_code=row.league_code,
         team=row.team,
         age=row.age,
+        position=row.position,
+        games=row.games,
     )
     session.add(season)
     session.flush()  # get the id
@@ -568,6 +648,7 @@ def ingest(
     rate_limit_s: float = _DEFAULT_RATE_LIMIT_S,
     limit: int | None = None,
     name_seeds: Iterable[str] | None = None,
+    only_existing: bool = False,
 ) -> IngestReport:
     """Ingest foreign-pro seasons for every candidate player.
 
@@ -583,6 +664,12 @@ def ingest(
     and matched to a ``Player`` row by ``name_full`` (case-
     insensitive). Names that don't match any DB player are skipped
     with a warning.
+
+    ``only_existing=True`` restricts the candidate pool to players
+    who already have at least one ``international_seasons`` row.
+    Used by backfill / refresh runs that just need to re-parse the
+    pages already covered (e.g. to populate newly added columns)
+    without re-fetching unrelated country-bucket candidates.
     """
     leagues_set = set(leagues)
     report = IngestReport()
@@ -594,7 +681,15 @@ def ingest(
                 _upsert_league(session, code)
         session.commit()
 
-        candidates = _candidate_players(session, leagues_set)
+        if only_existing:
+            existing_ids = session.execute(
+                select(InternationalSeason.player_id).distinct()
+            ).scalars().all()
+            candidates = list(session.execute(
+                select(Player).where(Player.id.in_(existing_ids))
+            ).scalars().all())
+        else:
+            candidates = _candidate_players(session, leagues_set)
 
         if name_seeds:
             seen_ids = {p.id for p in candidates}

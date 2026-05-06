@@ -80,6 +80,43 @@ class TestParseRegisterPage:
         rows = parse_register_page(FIXTURE.read_text())
         assert rows and all(isinstance(r, IntlSeasonRow) for r in rows)
 
+    def test_position_and_games_populated(self):
+        """Position comes from the standard_fielding table, games from
+        the row's own G cell. Darvish is a pure pitcher across all 7
+        NPB seasons; pos must be 'P' and games must be a positive int
+        on every pitching row."""
+        rows = parse_register_page(FIXTURE.read_text())
+        pitch = [r for r in rows if r.stat_kind == "pitching"]
+        for r in pitch:
+            assert r.position == "P", (
+                f"Darvish pitching season {r.year}: pos={r.position!r}"
+            )
+            assert r.games is not None and r.games > 0, (
+                f"Darvish pitching season {r.year}: games={r.games}"
+            )
+
+    def test_pitcher_position_falls_back_when_no_fielding_row(self):
+        """A pitching row whose (year, league, team) cell isn't in the
+        fielding table still gets position='P' from the parser
+        default — protects against BR pages where the fielding table
+        is missing or sparse."""
+        from diamond_projections.international_ingest import (
+            _parse_pitching_row,
+        )
+        row_html = (
+            '<tr>'
+            '<td data-stat="year_ID">2020</td>'
+            '<td data-stat="lg_ID">JPPL</td>'
+            '<td data-stat="team_ID">Orix</td>'
+            '<td data-stat="IP">180.0</td>'
+            '<td data-stat="G">25</td>'
+            '</tr>'
+        )
+        parsed = _parse_pitching_row(row_html)
+        assert parsed is not None
+        assert parsed.position == "P"
+        assert parsed.games == 25
+
 
 class TestParseEdgeCases:
     def test_empty_html_returns_empty_list(self):

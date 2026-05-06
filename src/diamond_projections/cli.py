@@ -1918,6 +1918,56 @@ def ingest_amateur_class_cmd(year: int, rate_limit_s: float):
                f"missing Height: {report.no_height_count}")
 
 
+@cli.command("ingest-pipeline-class")
+@click.option("--year", type=int, default=2026,
+              help="Draft year — fetches sel-pr-<year>-draft from MLB.com.")
+@click.option("--rate-limit-s", type=float, default=2.5,
+              help="Seconds between MLB.com fetches (>=2.5 enforced).")
+@click.option("--limit", type=int, default=250,
+              help="GraphQL `limit` arg — Pipeline currently caps at 100 "
+                   "(Top-100) but the Top-150/200 publishes later in the "
+                   "cycle, so default 250 covers either case.")
+def ingest_pipeline_class_cmd(year: int, rate_limit_s: float, limit: int):
+    """Scrape MLB Pipeline's draft prospect rankings and populate
+    Player + ScoutingGrades. Sibling to `ingest-amateur-class`
+    (FanGraphs draft board)."""
+    from diamond_projections.pipeline_ingest import ingest_pipeline_class
+
+    if rate_limit_s < 2.5:
+        click.echo(f"rate-limit-s={rate_limit_s} < 2.5; bumping to 2.5")
+        rate_limit_s = 2.5
+
+    click.echo(f"Ingesting MLB Pipeline {year} draft rankings "
+               f"(slug=sel-pr-{year}-draft, rate_limit_s={rate_limit_s})")
+    report = ingest_pipeline_class(
+        year=year, rate_limit_s=rate_limit_s, limit=limit,
+    )
+
+    click.echo()
+    click.echo(f"Fetched prospects: {report.fetched_prospects}")
+    click.echo(f"  Players created: {report.players_created}")
+    click.echo(f"  Players updated: {report.players_updated}")
+    click.echo(f"  Players matched existing: "
+               f"{report.players_matched_existing}")
+    click.echo(f"  ScoutingGrades created: {report.grades_created}")
+    click.echo(f"  ScoutingGrades updated: {report.grades_updated}")
+    click.echo(f"  ScoutingGrades skipped (FG present, not overwritten): "
+               f"{report.grades_skipped_fg}")
+    if report.skipped_no_name:
+        click.echo(f"  Skipped: no_name={report.skipped_no_name}")
+    click.echo()
+    click.echo("Top 10 by Pipeline rank:")
+    for rank, overall, name, pos in report.top_by_rank:
+        ov = f"FV={overall}" if overall is not None else "FV=?"
+        click.echo(f"  #{rank:>3} {ov:6s}  {name:30s}  {pos}")
+    click.echo()
+    click.echo(f"Position dist: {report.position_dist}")
+    click.echo(f"Country dist: {report.country_dist}")
+    click.echo(f"Missing DOB: {report.no_dob_count}, "
+               f"missing Height: {report.no_height_count}, "
+               f"missing Scouting grades line: {report.no_grades_count}")
+
+
 @cli.command("ingest-international")
 @click.option("--leagues", type=str, default="JPPL,JPCL,KBO,CPBL,LMB",
               help="Comma-separated BR league codes. JPPL+JPCL=NPB.")
@@ -1929,9 +1979,15 @@ def ingest_amateur_class_cmd(year: int, rate_limit_s: float):
               help="Path to a newline-separated file of player names to "
                    "ingest in addition to country-based candidates "
                    "(useful for non-Mexican LMB veterans).")
+@click.option("--only-existing", is_flag=True, default=False,
+              help="Restrict the candidate pool to players who already "
+                   "have at least one international_seasons row. Useful "
+                   "for column backfills (refreshes existing rows in "
+                   "place rather than re-scanning country buckets).")
 def ingest_international_cmd(leagues: str, rate_limit_s: float,
                              limit: int | None,
-                             name_seeds_file: str | None):
+                             name_seeds_file: str | None,
+                             only_existing: bool):
     """Scrape NPB / KBO / CPBL / LMB stats from Baseball Reference register
     pages and populate the international_* schema. Idempotent."""
     from diamond_projections.international_ingest import ingest
@@ -1952,7 +2008,8 @@ def ingest_international_cmd(leagues: str, rate_limit_s: float,
                    f"from {name_seeds_file}")
 
     report = ingest(leagues=leagues_list, rate_limit_s=rate_limit_s,
-                    limit=limit, name_seeds=name_seeds)
+                    limit=limit, name_seeds=name_seeds,
+                    only_existing=only_existing)
 
     click.echo()
     click.echo(f"Candidates: {report.candidates}")
