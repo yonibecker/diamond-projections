@@ -299,6 +299,24 @@ def _load_cache(name: str) -> pd.DataFrame | None:
     if path.exists():
         logger.info("Loading cached %s from %s", name, path)
         return pd.read_parquet(path)
+    # Bootstrap fallback: ``db_bootstrap`` downloads release-shipped
+    # cache parquets as ``{name}_latest.parquet``. They reflect the
+    # cache_version that was current at snapshot time. If the on-disk
+    # DB matches that snapshot, the schemas line up and we can use
+    # the file directly. Promote it to the version-named path so the
+    # next call hits the fast path. If schemas drift, the caller's
+    # downstream feature merge will fail loudly and we'll fall through
+    # to building from scratch.
+    latest = CACHE_DIR / f"{name}_latest.parquet"
+    if latest.exists():
+        logger.info("Loading bootstrap-shipped cache %s from %s",
+                    name, latest)
+        df = pd.read_parquet(latest)
+        try:
+            df.to_parquet(path, index=False)
+        except OSError:
+            pass  # cache dir read-only — still return df
+        return df
     return None
 
 

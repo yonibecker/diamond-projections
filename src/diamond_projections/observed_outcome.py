@@ -135,6 +135,20 @@ def _load_observed_cache(name: str, as_of_year: int | None) -> pd.DataFrame | No
     if path.exists():
         logger.info("Loading cached observed_%s from %s", name, path)
         return pd.read_parquet(path)
+    # Bootstrap fallback: only the as_of_year=None ("current") variant
+    # is shipped in the snapshot, so the other branches still rebuild
+    # live. See features._load_cache for the same pattern.
+    if as_of_year is None:
+        latest = CACHE_DIR / f"observed_{name}_latest.parquet"
+        if latest.exists():
+            logger.info("Loading bootstrap-shipped observed_%s from %s",
+                        name, latest)
+            df = pd.read_parquet(latest)
+            try:
+                df.to_parquet(path, index=False)
+            except OSError:
+                pass
+            return df
     return None
 
 

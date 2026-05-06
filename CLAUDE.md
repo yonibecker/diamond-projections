@@ -390,11 +390,11 @@ by expected impact / effort — not in priority order within a group.
   would step-change pitch-quality matching for current pitcher
   prospects. Step 5's enable was MLB-only and didn't move walk-
   forward at as_of=2018; this would.
-- **Pitcher Statcast 2020+ gap.** ``statcast_pitching`` only has
-  2016-2019 rows. Hitter side has 2016-2026 properly. The pitcher
-  fetcher is silently missing 6 years of MLB data. Inspect
-  ``statcast_loader.fetch_savant_pitching_leaderboard`` — likely
-  Savant changed column names post-2019.
+- **Pitcher Statcast 2020 gap (single year).** ``statcast_pitching``
+  has 2016-2025 except 2020 (pandemic-shortened season — most pitchers
+  failed the 100-IP qualification). Loader is healthy; only that one
+  year is genuinely missing. (Earlier note in this section claimed a
+  silent 2016-2019-only gap; that was wrong — 2020 is the lone hole.)
 - **Methodology page is stale.** Lines 131 / 294 still reference
   the pre-overhaul "2011-2014 holdout cohort" and the looser
   "200 PA + 50 IP" two-way threshold. Update to reflect Design A

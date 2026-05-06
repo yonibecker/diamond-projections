@@ -40,6 +40,25 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "diamond.db"
 GZ_PATH = ROOT / "data" / "diamond.db.gz"
 STAMP_PATH = ROOT / "data" / "refresh_stamp.txt"
+CACHE_DIR = ROOT / "data" / "cache"
+
+
+def _latest_cache_parquet(prefix: str) -> Path | None:
+    """Return the most-recently-modified ``data/cache/{prefix}_*.parquet``,
+    or None if none exist. Used to ship the LIVE feature cache alongside
+    the DB so the deployed app skips the slow feature-build path on first
+    page load (the parquets are gitignored — without this, the cloud app
+    rebuilds the 60k-row feature DataFrame from raw Season + BattingStats
+    rows every cold-boot, ~1-2 minutes).
+    """
+    if not CACHE_DIR.exists():
+        return None
+    matches = sorted(
+        CACHE_DIR.glob(f"{prefix}_*.parquet"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    return matches[0] if matches else None
 
 
 def _run(cmd: list[str], check: bool = True,
@@ -188,6 +207,26 @@ def main() -> int:
         else:
             _create_release(tag, notes)
         _upload_asset(tag, gz)
+
+        # Bundle the live feature parquets so cold-boot doesn't pay the
+        # feature-build cost. Released as standalone .parquet assets;
+        # ``db_bootstrap`` downloads them into ``data/cache/`` if present.
+        for prefix in ("hitter_features", "pitcher_features",
+                       "observed_batting", "observed_pitching"):
+            src = _latest_cache_parquet(prefix)
+            if src is None:
+                print(f"  (no {prefix}_*.parquet in data/cache/, skipping)",
+                      flush=True)
+                continue
+            # Upload under a stable filename so the bootstrap can find
+            # them without knowing the version hash.
+            stable = ROOT / "data" / "cache" / f"{prefix}_latest.parquet"
+            shutil.copyfile(src, stable)
+            try:
+                _upload_asset(tag, stable)
+            finally:
+                if stable.exists():
+                    stable.unlink()
     finally:
         if not args.keep_gz and gz.exists():
             gz.unlink()

@@ -112,6 +112,55 @@ def _gz_asset_url(release: dict[str, Any]) -> str:
     )
 
 
+def _cache_asset_urls(release: dict[str, Any]) -> dict[str, str]:
+    """Return ``{prefix: asset_api_url}`` for the four feature-cache
+    parquets we ship alongside the DB: ``hitter_features``,
+    ``pitcher_features``, ``observed_batting``, ``observed_pitching``.
+    Names follow the ``{prefix}_latest.parquet`` convention used by
+    snapshot_db.py. Releases predating the cache-bundling change have
+    no such assets — return an empty dict.
+    """
+    out: dict[str, str] = {}
+    for asset in release.get("assets", []):
+        nm = asset["name"]
+        if nm.endswith("_latest.parquet"):
+            prefix = nm[: -len("_latest.parquet")]
+            out[prefix] = asset["url"]
+    return out
+
+
+def _download_cache_parquets(
+    cache_urls: dict[str, str], token: str, cache_dir: Path,
+) -> None:
+    """Pull each cache parquet into ``data/cache/{prefix}_latest.parquet``.
+    The features module's ``_load_cache`` is content-hash-keyed, so it
+    won't find these directly. ``app_data`` first calls
+    ``_seed_cache_from_bootstrap`` which renames them to the expected
+    versioned filename for the current cache_version. Best-effort: if
+    download fails, the deployed app falls back to building features
+    live (slow but correct).
+    """
+    if not cache_urls:
+        return
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    headers = _gh_headers(token)
+    headers["Accept"] = "application/octet-stream"
+    with httpx.Client(timeout=120.0, headers=headers,
+                      follow_redirects=True) as client:
+        for prefix, url in cache_urls.items():
+            dest = cache_dir / f"{prefix}_latest.parquet"
+            try:
+                with client.stream("GET", url) as resp:
+                    resp.raise_for_status()
+                    with open(dest, "wb") as f:
+                        for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                            f.write(chunk)
+                logger.info("Downloaded cache parquet: %s", dest)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Failed to fetch %s_latest.parquet: %s",
+                               prefix, e)
+
+
 def _download_and_decompress(asset_api_url: str, token: str,
                              db_path: Path) -> None:
     """Download a release asset (private repo: must be by API URL +
@@ -241,6 +290,11 @@ def ensure_db(db_path: Path | None = None) -> Path:
     logger.info("Bootstrapping DB from release %s (was %s)",
                 tag, on_disk_tag or "<missing>")
     _download_and_decompress(asset_url, token, db_path)
+
+    # Pull bundled feature parquets too (best-effort) so the deployed
+    # app skips the slow live feature build on first card render.
+    cache_dir = db_path.parent / "cache"
+    _download_cache_parquets(_cache_asset_urls(release), token, cache_dir)
 
     # Write a freshness stamp the Streamlit app uses for the
     # "Data refresh hasn't run yet" sidebar warning. Local refreshes
