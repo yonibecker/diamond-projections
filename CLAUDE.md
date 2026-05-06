@@ -230,11 +230,20 @@ calibrator only — raw comp AUCs structurally unchanged.
 
    **Remaining caveats:**
 
-   - Sasaki's 0.484 is still likely conservative for a top NPB
-     pitcher with elite stuff. The principled fix is a foreign-
-     pro-conditional calibrator bucket fit on the historical
-     foreign-pro pool (~46 pitchers, 33 hitters in our pool).
-     Deferred — needs careful design to not regress domestic AAA.
+   - **Foreign-pro calibrator bucket — examined 2026-05-06,
+     deferred.** Pulled the historical FP pool (~159 hitter rows /
+     235 pitcher rows from drafts 2005-2010 with `is_foreign_pro_
+     origin=True`). Their raw P(MLBer) bins show empirical MLBer
+     rate of 29% pitcher / 45% hitter — LOWER than Sasaki's bypass
+     output of 0.484. A learned FP Platt would shrink Sasaki to
+     ~0.30, *worse* for him than the current bypass. Reason: our
+     historical FP pool is from the 2005-2010 NPB→MLB era when
+     evaluations were less reliable; modern NPB signings have
+     higher hit rates. Neither the bypass nor the FP calibrator is
+     fully correct; the bypass is the more user-friendly default.
+     Real fix is era-correcting the FP pool, which needs more
+     marquee-name backfill of the 2014-2020 NPB→MLB transitions
+     (Tanaka, Maeda, Senga, Yamamoto cohort with proper outcomes).
    - Sugano (35yo NPB ace, MLB rookie 2025) stays at P(MLBer)≈0.01
      because his Draft+5+ aggregated stage has 1159 IP (above
      bypass threshold), but those IP are mostly NPB years aggregated

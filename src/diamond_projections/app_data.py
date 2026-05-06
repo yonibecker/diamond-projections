@@ -408,12 +408,34 @@ def _calibrated_project(
     level_rank_now = row.get("highest_level_rank")
     # LEVEL_RANK in features/milbe is 0-indexed: College=0, Rookie=1,
     # A=2, A+=3, AA=4, AAA=5, MLB=6. Bypass fires for foreign-pro
-    # prospects projecting from BELOW MLB (i.e. NPB/KBO/CPBL/LMB,
-    # which map to AAA-equiv rank 5 or below). MLB-stage projections
-    # go through the full pipeline as designed — Tier 8 hard floor
-    # handles those cases.
+    # prospects in two cases:
+    #   (1) feature row is at AAA-equiv (NPB) or below (level_rank ≤ 5),
+    #       or
+    #   (2) feature row is at MLB but the OBSERVED mlb volume is thin
+    #       AND below the hard-floor threshold (Sugano edge case —
+    #       1159 IP at "MLB"-tagged stage that's mostly aggregated
+    #       NPB years; observed mlb_ip is only 188 with negative WAR).
+    # Sugano's case (2) means his stage selection picks MLB but the
+    # actual MLB sample is too thin to trust against his NPB record.
+    # CLAUDE.md limitation #1 fix (2026-05-06).
+    is_pitcher_obs = (observed_stats is not None
+                      and "mlb_ip" in observed_stats)
+    if observed_stats:
+        if is_pitcher_obs:
+            obs_vol = float(observed_stats.get("mlb_ip", 0) or 0)
+            obs_thr = 200.0
+        else:
+            obs_vol = float(observed_stats.get("mlb_pa", 0) or 0)
+            obs_thr = 500.0
+        obs_war = float(observed_stats.get("mlb_war", 0) or 0)
+        mlb_thin = obs_vol < obs_thr and obs_war < 2.0
+    else:
+        mlb_thin = False
+
     skip_gbm_and_cal = is_foreign_pro and (
-        level_rank_now is None or float(level_rank_now) <= 5
+        level_rank_now is None
+        or float(level_rank_now) <= 5
+        or mlb_thin
     )
 
     if gbm is not None and not skip_gbm_and_cal:
