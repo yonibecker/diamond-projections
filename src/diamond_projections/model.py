@@ -179,7 +179,11 @@ def tier_from_outcome(
 # Feature sets for comp matching
 # ---------------------------------------------------------------------------
 HITTER_COMP_FEATURES = [
-    "milbe_woba",
+    # Age-adjusted milbe_wOBA replaces raw — see features.py for the
+    # adjustment formula. The kNN matches on developmental-premium-
+    # adjusted production so a 19yo's modest .230 at AA is comp'd to
+    # typical-age elite producers, not typical-age busts.
+    "age_adjusted_milbe_woba",
     "k_pct",
     "bb_pct",
     "iso",
@@ -237,13 +241,11 @@ HITTER_COMP_FEATURES = [
 ]
 
 PITCHER_COMP_FEATURES = [
-    "milbe_fip",
-    # Secondary MiLBe signal: K/BB-translated rate. FIP is HR-noisy at
-    # minor-league sample sizes; milbe_kbb is denominated in events that
-    # accumulate faster and aren't dominated by a single fly ball. Using
-    # both lets the comp model weight whichever is more informative for
-    # a given prospect's profile.
-    "milbe_kbb",
+    # Age-adjusted milbe_fip / milbe_kbb (see features.py). Same logic
+    # as the hitter side — credits young-for-level prospects' developmental
+    # premium so the kNN finds appropriate comps.
+    "age_adjusted_milbe_fip",
+    "age_adjusted_milbe_kbb",
     "k_pct",
     "bb_pct",
     "hr_per_9",
@@ -279,7 +281,7 @@ PITCHER_COMP_FEATURES = [
 
 # Weights on standardized features — emphasize MiLBe production, age, level.
 HITTER_FEATURE_WEIGHTS = {
-    "milbe_woba": 3.0,
+    "age_adjusted_milbe_woba": 3.0,
     "k_pct": 1.5,
     "bb_pct": 1.5,
     "iso": 1.0,
@@ -353,8 +355,8 @@ HITTER_FEATURE_WEIGHTS = {
 }
 
 PITCHER_FEATURE_WEIGHTS = {
-    "milbe_fip": 2.0,
-    "milbe_kbb": 1.5,   # secondary signal, weighted slightly below FIP
+    "age_adjusted_milbe_fip": 2.0,
+    "age_adjusted_milbe_kbb": 1.5,   # secondary signal, weighted slightly below FIP
     "k_pct": 2.0,
     "bb_pct": 2.0,
     "hr_per_9": 1.0,
@@ -412,7 +414,7 @@ def _feature_weights(player_type: str) -> dict[str, float]:
 # signals (which are stale by then).
 STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+0": {
-        "milbe_woba": 0.5,      "milbe_fip": 0.5,
+        "age_adjusted_milbe_woba": 0.5,      "age_adjusted_milbe_fip": 0.5,
         "k_pct": 0.6,           "bb_pct": 0.6,
         "iso": 0.6,             "babip": 0.5,
         "hr_rate": 0.6,         "hr_per_9": 0.6,
@@ -439,7 +441,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "pos_def_value": 0.0,   "position_stickiness": 0.0,
     },
     "Draft+1": {
-        "milbe_woba": 0.85,     "milbe_fip": 0.85,
+        "age_adjusted_milbe_woba": 0.85,     "age_adjusted_milbe_fip": 0.85,
         "fg_fv": 1.4,           "hit_future": 1.2,
         "signing_bonus_log": 1.4,
         "sample_pa_log": 1.8,   "sample_ip_log": 1.8,
@@ -452,7 +454,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "pos_def_value": 1.0,   "position_stickiness": 1.0,
     },
     "Draft+3": {
-        "milbe_woba": 1.15,     "milbe_fip": 1.15,
+        "age_adjusted_milbe_woba": 1.15,     "age_adjusted_milbe_fip": 1.15,
         "highest_level_rank": 1.15,
         "fg_fv": 0.8,
         "signing_bonus_log": 0.7,
@@ -463,7 +465,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "pos_def_value": 1.3,   "position_stickiness": 1.2,
     },
     "Draft+4": {
-        "milbe_woba": 1.25,     "milbe_fip": 1.25,
+        "age_adjusted_milbe_woba": 1.25,     "age_adjusted_milbe_fip": 1.25,
         "highest_level_rank": 1.25,
         "fg_fv": 0.6,           "hit_future": 0.6,
         "signing_bonus_log": 0.5,
@@ -471,7 +473,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "pos_def_value": 1.4,   "position_stickiness": 1.3,
     },
     "Draft+5+": {
-        "milbe_woba": 1.30,     "milbe_fip": 1.30,
+        "age_adjusted_milbe_woba": 1.30,     "age_adjusted_milbe_fip": 1.30,
         "highest_level_rank": 1.30,
         "fg_fv": 0.5,           "hit_future": 0.5,
         # By Draft+5+ the bonus is stale — pro stats own the projection.

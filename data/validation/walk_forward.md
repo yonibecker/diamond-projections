@@ -16,12 +16,12 @@ One row per holdout player at their most mature dev stage.
 | Holdout size | 520 | 657 |
 | MLBer base rate | 0.344 | 0.198 |
 | Star base rate | 0.065 | 0.021 |
-| P(MLBer) AUC [95% CI] | 0.715  [0.673, 0.764] | 0.695  [0.639, 0.744] |
-| P(MLBer) Brier | 0.211 | 0.240 |
-| P(Star) AUC [95% CI] | 0.907  [0.856, 0.949] | 0.821  [0.687, 0.918] |
-| P(Star) Brier | 0.060 | 0.033 |
-| Career WAR RMSE | 6.741 | 4.068 |
-| Career WAR MAE | 4.898 | 2.793 |
+| P(MLBer) AUC [95% CI] | 0.724  [0.680, 0.772] | 0.697  [0.640, 0.744] |
+| P(MLBer) Brier | 0.210 | 0.240 |
+| P(Star) AUC [95% CI] | 0.916  [0.867, 0.954] | 0.810  [0.675, 0.913] |
+| P(Star) Brier | 0.059 | 0.033 |
+| Career WAR RMSE | 6.776 | 4.085 |
+| Career WAR MAE | 4.932 | 2.806 |
 
 ## Stage-stratified (matches production calibrator)
 
@@ -31,23 +31,23 @@ Production ``TierCalibrator`` is fit on every stage a historical player passed t
 
 | stage | n | P(MLBer) AUC | P(Star) AUC |
 |---|---|---|---|
-| Draft+0 | 409 | 0.555 | 0.532 |
-| Draft+1 | 398 | 0.663 | 0.751 |
-| Draft+2 | 296 | 0.689 | 0.906 |
-| Draft+3 | 180 | 0.764 | 0.964 |
-| Draft+4 | 83 | 0.926 | 0.936 |
-| **pooled** | 1366 | **0.675** | **0.805** |
+| Draft+0 | 409 | 0.545 | 0.550 |
+| Draft+1 | 398 | 0.673 | 0.772 |
+| Draft+2 | 296 | 0.702 | 0.910 |
+| Draft+3 | 180 | 0.771 | 0.975 |
+| Draft+4 | 83 | 0.922 | 0.933 |
+| **pooled** | 1366 | **0.681** | **0.814** |
 
 **Pitcher** (pool 6738, 1660 stratified rows / 657 unique players):
 
 | stage | n | P(MLBer) AUC | P(Star) AUC |
 |---|---|---|---|
-| Draft+0 | 377 | 0.637 | 0.793 |
-| Draft+1 | 500 | 0.619 | 0.650 |
-| Draft+2 | 392 | 0.664 | 0.809 |
-| Draft+3 | 258 | 0.689 | 0.809 |
-| Draft+4 | 133 | 0.784 | 0.820 |
-| **pooled** | 1660 | **0.665** | **0.773** |
+| Draft+0 | 377 | 0.632 | 0.789 |
+| Draft+1 | 500 | 0.621 | 0.646 |
+| Draft+2 | 392 | 0.661 | 0.822 |
+| Draft+3 | 258 | 0.682 | 0.798 |
+| Draft+4 | 133 | 0.789 | 0.811 |
+| **pooled** | 1660 | **0.664** | **0.771** |
 
 
 ## Position-stratified
@@ -58,17 +58,17 @@ P(MLBer) and P(Star) AUC broken down by position group. Hitters split C / MI / C
 
 | position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
 |---|---|---|---|---|
-| C | 69 | 0.686 | 0.853 | 0.203 |
-| MI | 104 | 0.797 | 0.935 | 0.240 |
-| CI | 119 | 0.669 | 0.960 | 0.395 |
-| OF | 228 | 0.688 | 0.882 | 0.408 |
+| C | 69 | 0.692 | 0.956 | 0.203 |
+| MI | 104 | 0.808 | 0.960 | 0.240 |
+| CI | 119 | 0.678 | 0.970 | 0.395 |
+| OF | 228 | 0.693 | 0.886 | 0.408 |
 
 **Pitcher**:
 
 | position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
 |---|---|---|---|---|
-| SP | 378 | 0.638 | 0.829 | 0.241 |
-| RP | 279 | 0.742 | 0.829 | 0.140 |
+| SP | 378 | 0.641 | 0.820 | 0.241 |
+| RP | 279 | 0.746 | 0.806 | 0.140 |
 
 
 ## Interpretation

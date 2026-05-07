@@ -57,7 +57,8 @@ def _make_pool(rows: list[dict]) -> pd.DataFrame:
         "dev_stage": "Draft+2", "dev_stage_rank": 2, "year": 2020,
         "is_mlber": False, "is_star": False, "career_war": 0.0,
         "peak_season_war": 0.0, "highest_level": "AAA",
-        "milbe_woba": 0.320, "k_pct": 0.20, "bb_pct": 0.08,
+        "milbe_woba": 0.320, "age_adjusted_milbe_woba": 0.320,
+        "k_pct": 0.20, "bb_pct": 0.08,
         "iso": 0.150, "babip": 0.300, "hr_rate": 0.03,
         # Trajectory deltas added in Tier 2 — NaN imputed at fit.
         "milbe_woba_delta": np.nan,

@@ -602,6 +602,27 @@ def build_hitter_features(
 
             # MiLBe-translated production (volume-weighted across leagues)
             "milbe_woba": milbe_woba,
+            # Age-adjusted milbe_wOBA — adds a "developmental premium"
+            # for being young-for-level. A 19yo at AA who reaches that
+            # level has cleared a much higher selection bar than a 24yo
+            # at AA, so even modest production at young ages is much
+            # more predictive of future MLB outcome than the raw wOBA
+            # suggests. Since the historical pool is sparse on young-
+            # for-level prospects, the kNN can't learn this from
+            # neighbor-finding alone — encoding the premium directly
+            # in the production signal lets the model see Made (-5.7
+            # age_vs_level, .230 raw) as roughly equivalent to a
+            # typical-age AA hitter at .299. ``+0.012`` wOBA per year
+            # young is calibrated so a 4-year-young prospect (Trout in
+            # A+ at 19) gets a ~50-point lift, which matches empirical
+            # career outcomes of historical young-for-level hitters.
+            # Only lifts; older-than-typical prospects are unaffected
+            # (they're already penalized by other features).
+            "age_adjusted_milbe_woba": (
+                milbe_woba + 0.012 * max(0.0, -age_vs_level)
+                if pd.notna(milbe_woba) and pd.notna(age_vs_level)
+                else milbe_woba
+            ),
             "raw_woba": woba,
             "k_pct": k_pct,
             "bb_pct": bb_pct,
@@ -945,6 +966,19 @@ def build_pitcher_features(
 
             "milbe_fip": milbe_fip,
             "milbe_kbb": milbe_kbb,
+            # Age-adjusted versions — see hitter age_adjusted_milbe_woba
+            # comment. ``-0.10`` FIP per year young (lower is better);
+            # ``+0.012`` K-BB% per year young (higher is better).
+            "age_adjusted_milbe_fip": (
+                milbe_fip - 0.10 * max(0.0, -age_vs_level)
+                if pd.notna(milbe_fip) and pd.notna(age_vs_level)
+                else milbe_fip
+            ),
+            "age_adjusted_milbe_kbb": (
+                milbe_kbb + 0.012 * max(0.0, -age_vs_level)
+                if pd.notna(milbe_kbb) and pd.notna(age_vs_level)
+                else milbe_kbb
+            ),
             "raw_fip": raw_fip,
             "raw_kbb": raw_kbb,
             "k_pct": k_pct,
