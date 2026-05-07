@@ -345,6 +345,45 @@ def load_player_meta() -> pd.DataFrame:
     return out
 
 
+def _apply_recent_injury_penalty(
+    tier_probs: dict[str, float],
+    recent_il_days: float | None,
+) -> dict[str, float]:
+    """Shift mass from MLBer tiers toward Bust based on recent IL days.
+
+    Recent-injury status is a strong pitcher signal that the kNN can't
+    learn directly (historical pool's pre-2010 injury coverage gap),
+    so apply it post-comp. Schedule:
+      - 0-30 days recent IL:   no penalty
+      - 30-180 days:           linear ramp from 0 to 0.20 mass shift
+      - 180+ days:             plateau at 0.20
+
+    The shifted mass leaves Elite/All-Star/Starter/Platoon-Bench
+    proportionally and lands on Bust.
+    """
+    if recent_il_days is None or pd.isna(recent_il_days):
+        return tier_probs
+    days = float(recent_il_days)
+    if days <= 30:
+        return tier_probs
+    # Linear ramp 30→180; plateau at 0.20
+    penalty = min(0.20, (days - 30) / 750.0)
+    if penalty <= 0:
+        return tier_probs
+    out = dict(tier_probs)
+    bust = out.get("Bust", 0.0)
+    non_bust = sum(v for k, v in out.items() if k != "Bust")
+    if non_bust <= 0:
+        return out
+    # Move ``penalty * non_bust`` total mass from non-Bust tiers to Bust,
+    # scaling each non-Bust tier by (1 - penalty).
+    for k in out:
+        if k != "Bust":
+            out[k] = out[k] * (1.0 - penalty)
+    out["Bust"] = bust + penalty * non_bust
+    return out
+
+
 def _calibrated_project(
     comp_model,
     gbm,
@@ -352,6 +391,7 @@ def _calibrated_project(
     row: pd.Series,
     *,
     n_comps: int = 30,
+    player_type: str | None = None,
 ) -> dict:
     """Single-player projection with the GBM blend + calibrator
     pipeline that the rendered card uses, so app numbers match the card.
@@ -392,11 +432,30 @@ def _calibrated_project(
         proj = comp_model.project(row, n_comps=n_comps)
 
     if calibrator is not None:
+        # Pass fv_blend (mean of FG + Pipeline FVs) for the FV prior
+        # lookup; falls back to fg_fv when blend is NaN. The calibrator's
+        # FV prior was originally fit on fg_fv values, but the LUT key
+        # is "FV bucket" which is source-agnostic — feeding the blend
+        # lets prospects benefit from Pipeline's input where it
+        # disagrees with FG.
+        fv_for_prior = row.get("fv_blend")
+        if fv_for_prior is None or pd.isna(fv_for_prior):
+            fv_for_prior = row.get("fg_fv")
         proj["tier_probs"] = calibrator.transform_tier_probs(
             proj["tier_probs"],
             level_rank=level_rank_now,
-            fg_fv=row.get("fg_fv"),
+            fg_fv=fv_for_prior,
             dev_stage=row.get("dev_stage"),
+        )
+
+    # Recent-injury post-comp adjustment (pitcher only). The kNN
+    # captures career tj_history but treats "TJ 8 years ago, healthy
+    # since" identically to "TJ this year." Apply a mass-shift toward
+    # Bust scaled by recent IL days; sidesteps the historical-pool
+    # injury-coverage asymmetry that killed the kNN-feature attempt.
+    if player_type == "pitcher":
+        proj["tier_probs"] = _apply_recent_injury_penalty(
+            proj["tier_probs"], row.get("injury_recent_il_days", 0.0),
         )
 
     proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
@@ -435,7 +494,8 @@ def _calibrated_predict_prospects(
     rows = []
     for _, row in prospects_df.iterrows():
         proj = _calibrated_project(comp_model, gbm, calibrator, row,
-                                   n_comps=n_comps)
+                                   n_comps=n_comps,
+                                   player_type=player_type)
         probs = proj["tier_probs"]
         out = {
             "player_id": int(row["player_id"]),
@@ -905,6 +965,7 @@ def project_one(player_id: int, player_type: str, n_comps: int = 30) -> dict | N
     calibrator = load_calibrator(player_type)
     proj = _calibrated_project(
         model, gbm, calibrator, row, n_comps=n_comps,
+        player_type=player_type,
     )
     proj["feature_row"] = row
     proj["trajectory"] = feats
@@ -1047,6 +1108,7 @@ def build_card_payload(
     # Shared blend+calibrate path (same one the app's prospects table uses)
     proj = _calibrated_project(
         model, gbm, calibrator, row, n_comps=n_comps,
+        player_type=player_type,
     )
 
     hl, hl_tier = headline_fn(proj["tier_probs"])
@@ -1066,7 +1128,11 @@ def build_card_payload(
             for _, r in feats[feats["player_id"] == int(player_id)].iterrows()
         }
         # FV is a player-level attribute, constant across stages.
-        fg_fv = row.get("fg_fv")
+        # Use fv_blend if available so Pipeline's input feeds the FV
+        # prior (see _calibrated_project's note).
+        fg_fv = row.get("fv_blend")
+        if fg_fv is None or pd.isna(fg_fv):
+            fg_fv = row.get("fg_fv")
         cal_history = []
         for entry in history:
             entry_probs = {t: entry.get(_TIER_KEY[t], 0) or 0 for t in _TIER_KEY}

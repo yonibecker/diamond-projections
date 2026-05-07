@@ -170,7 +170,8 @@ def _make_hitter_row(pid, stage="Draft+2", **overrides):
         "is_corner": 0.0, "is_outfielder": 1.0,
         "height_inches": 72, "weight_lbs": 200,
         "is_international": 0.0,
-        "fg_fv": np.nan, "pipeline_fv": np.nan, "hit_future": np.nan,
+        "fg_fv": np.nan, "pipeline_fv": np.nan, "fv_blend": np.nan,
+        "hit_future": np.nan,
         "raw_future": np.nan, "game_future": np.nan,
         "spd_future": np.nan, "fld_future": np.nan,
         # Tier 6D #22 — signing_bonus_log added to comp distance.

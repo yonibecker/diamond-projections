@@ -507,15 +507,16 @@ def run_all_stratified(
 def write_report(
     headline: pd.DataFrame,
     stratified: dict | None = None,
+    secondary_headlines: list[tuple[int, pd.DataFrame]] | None = None,
     out_path: Path | None = None,
 ) -> Path:
     """Write the walk-forward markdown report.
 
     ``headline`` is the idxmax-per-player AUC (one row per player at
     their most mature stage). ``stratified`` is the per-stage
-    breakdown (matches production calibrator). ``tier8`` is the
-    Tier-8-vs-raw comparison. All three optional but ``headline``
-    is required.
+    breakdown (matches production calibrator). ``secondary_headlines``
+    is an optional list of ``(as_of_year, headline_df)`` for cross-era
+    validation cohorts.
     """
     if out_path is None:
         out_path = DATA_DIR / "validation" / "walk_forward.md"
@@ -669,6 +670,42 @@ def write_report(
                     f"{s['p_star_auc']:.3f} | {s['mlber_rate']:.3f} |"
                 )
             lines.append("")
+
+    if secondary_headlines:
+        lines += [
+            "",
+            "## Cross-era validation",
+            "",
+            "Secondary cohorts test whether the model's accuracy holds "
+            "across draft eras. Each row repeats the regime (lookback / "
+            "maturity-buffer / freeze) at a different ``as_of_year``. "
+            "AUC drift between cohorts indicates feature-set bias toward "
+            "one era's data conventions.",
+            "",
+            "| as_of_year | hitter MLBer AUC | hitter Star AUC | "
+            "pitcher MLBer AUC | pitcher Star AUC | n hitter | n pitcher |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        # Primary first
+        h0 = headline[headline["player_type"] == "hitter"].iloc[0]
+        p0 = headline[headline["player_type"] == "pitcher"].iloc[0]
+        lines.append(
+            f"| {int(h0['as_of_year'])} (primary) | "
+            f"{h0['p_mlber_auc']:.3f} | {h0['p_star_auc']:.3f} | "
+            f"{p0['p_mlber_auc']:.3f} | {p0['p_star_auc']:.3f} | "
+            f"{int(h0['n_holdout'])} | {int(p0['n_holdout'])} |"
+        )
+        for sec_year, sec_df in secondary_headlines:
+            if len(sec_df) != 2:
+                continue
+            sh = sec_df[sec_df["player_type"] == "hitter"].iloc[0]
+            sp = sec_df[sec_df["player_type"] == "pitcher"].iloc[0]
+            lines.append(
+                f"| {sec_year} | "
+                f"{sh['p_mlber_auc']:.3f} | {sh['p_star_auc']:.3f} | "
+                f"{sp['p_mlber_auc']:.3f} | {sp['p_star_auc']:.3f} | "
+                f"{int(sh['n_holdout'])} | {int(sp['n_holdout'])} |"
+            )
 
     lines += [
         "",

@@ -209,10 +209,14 @@ HITTER_COMP_FEATURES = [
     # without relying on is_international alone.
     "signed_age",
     # Scouting grades — nullable, imputed by median per dev stage.
-    # ``pipeline_fv`` is MLB Pipeline's Overall, separate from FG's
-    # ``fg_fv`` so disagreements between scouting houses are visible
-    # to the kNN. Both are 20-80 scale.
-    "fg_fv", "pipeline_fv",
+    # ``fv_blend`` is the mean of populated FG and Pipeline FVs.
+    # Used instead of two separate columns because pipeline_fv has
+    # 0% coverage in the historical pool — separate columns would
+    # median-impute pipeline_fv to a uniform value across the pool,
+    # neutralizing its differentiation power. Blending preserves
+    # fg_fv's 30% pool coverage as the dominant signal while
+    # admitting Pipeline data where both exist.
+    "fv_blend",
     "hit_future", "raw_future", "game_future",
     "spd_future", "fld_future",
     # Signing-bonus signal — log1p($) from the Player.signing_bonus
@@ -281,9 +285,8 @@ PITCHER_COMP_FEATURES = [
     # Scouting grade — nullable, imputed by median per dev stage.
     # fb_grade / cmd_grade are in the schema but not yet populated by our
     # ingestion, so they're omitted until data is available.
-    # ``pipeline_fv`` is MLB Pipeline's Overall (separate from FG's
-    # ``fg_fv``) so scouting-source disagreements feed into kNN.
-    "fg_fv", "pipeline_fv",
+    # ``fv_blend`` mean of FG + Pipeline FVs (see HITTER comment).
+    "fv_blend",
     # Signing-bonus signal (see HITTER_COMP_FEATURES note).
     "signing_bonus_log",
     # Sample-size signal — see HITTER_COMP_FEATURES note. log1p(total_ip).
@@ -365,8 +368,10 @@ HITTER_FEATURE_WEIGHTS = {
     # pre-2015 historical pool has no FV data (imputed), so heavy weights
     # artificially push Anthony-type prospects toward recent, still-
     # developing comps rather than matured 2005-2015 ones.
-    "fg_fv": 1.0,
-    "pipeline_fv": 1.0,
+    # Single fv_blend at the combined weight of the prior fg_fv +
+    # pipeline_fv pair. Sum-equivalent rather than 1.0 because the
+    # blend now carries both sources' information in one feature.
+    "fv_blend": 2.0,
     # Scouting-tool weights doubled (Top-100 alignment audit follow-up,
     # 2026-05-07). The De-Paula-class gap (tools-heavy teen prospects
     # ranked low by us, high by MLB Pipeline) is partially because raw
@@ -431,9 +436,8 @@ PITCHER_FEATURE_WEIGHTS = {
     "is_international": 0.7,
     # Phase C: signed_age — see HITTER_FEATURE_WEIGHTS comment.
     "signed_age": 1.5,
-    # Scouting grade — lightweight (see hitter weights comment).
-    "fg_fv": 1.0,
-    "pipeline_fv": 1.0,
+    # Single fv_blend (see HITTER_FEATURE_WEIGHTS comment).
+    "fv_blend": 2.0,
     # Signing-bonus base weight (Tier 6D #22). Same logic as hitter.
     "signing_bonus_log": 1.0,
     # Sample-size base weight (Step 1d). See hitter comment.
@@ -478,7 +482,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         # one of the few strong signals available.
         "age_vs_level": 1.2,
         "highest_level_rank": 0.8,
-        "fg_fv": 1.8, "pipeline_fv": 1.8, "hit_future": 1.6,
+        "fv_blend": 1.8, "hit_future": 1.6,
         "raw_future": 1.5,      "game_future": 1.5,
         # Bonus signal is at peak informativeness pre-debut: it
         # encodes the team's collective scouting view at draft time.
@@ -497,7 +501,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     },
     "Draft+1": {
         "age_adjusted_milbe_woba": 0.85,     "age_adjusted_milbe_fip": 0.85,
-        "fg_fv": 1.4, "pipeline_fv": 1.4, "hit_future": 1.2,
+        "fv_blend": 1.4, "hit_future": 1.2,
         "signing_bonus_log": 1.4,
         "sample_pa_log": 1.8,   "sample_ip_log": 1.8,
         "pos_def_value": 0.0,   "position_stickiness": 0.0,
@@ -511,7 +515,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+3": {
         "age_adjusted_milbe_woba": 1.15,     "age_adjusted_milbe_fip": 1.15,
         "highest_level_rank": 1.15,
-        "fg_fv": 0.8, "pipeline_fv": 0.8,
+        "fv_blend": 0.8,
         "signing_bonus_log": 0.7,
         # By Draft+3 sample sizes have largely converged; pro rate
         # stats themselves carry the volume signal implicitly.
@@ -522,7 +526,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+4": {
         "age_adjusted_milbe_woba": 1.25,     "age_adjusted_milbe_fip": 1.25,
         "highest_level_rank": 1.25,
-        "fg_fv": 0.6, "pipeline_fv": 0.6, "hit_future": 0.6,
+        "fv_blend": 0.6, "hit_future": 0.6,
         "signing_bonus_log": 0.5,
         "sample_pa_log": 0.3,   "sample_ip_log": 0.3,
         "pos_def_value": 1.4,   "position_stickiness": 1.3,
@@ -530,7 +534,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+5+": {
         "age_adjusted_milbe_woba": 1.30,     "age_adjusted_milbe_fip": 1.30,
         "highest_level_rank": 1.30,
-        "fg_fv": 0.5, "pipeline_fv": 0.5, "hit_future": 0.5,
+        "fv_blend": 0.5, "hit_future": 0.5,
         # By Draft+5+ the bonus is stale — pro stats own the projection.
         "signing_bonus_log": 0.3,
         "sample_pa_log": 0.2,   "sample_ip_log": 0.2,

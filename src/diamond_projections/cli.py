@@ -2091,9 +2091,15 @@ def value_cmd(player: str, n_comps: int, fa_rate: float):
                    "useful for A/B comparison against legacy numbers.")
 @click.option("--include-stratified/--no-stratified", default=True,
               help="Also report per-stage AUC (matches production calibrator).")
+@click.option("--secondary-cohorts", type=str, default="",
+              help="Comma-separated as_of_years for secondary cross-era "
+                   "validation (e.g. '2020,2015'). Each runs the same "
+                   "regime as the primary --as-of-year and appears in a "
+                   "'Cross-era' section of the report.")
 def validate_cmd(as_of_year: int, holdout_lookback: int,
                  maturity_buffer: int, n_comps: int, output: str | None,
-                 freeze_factors: bool, include_stratified: bool):
+                 freeze_factors: bool, include_stratified: bool,
+                 secondary_cohorts: str):
     """Run walk-forward validation and write a markdown report."""
     from pathlib import Path
     from diamond_projections.validate import (
@@ -2132,8 +2138,26 @@ def validate_cmd(as_of_year: int, holdout_lookback: int,
                        f"P(MLBer)={res['p_mlber_auc_pooled']:.3f}  "
                        f"P(Star)={res['p_star_auc_pooled']:.3f}")
 
+    secondary_headlines = []
+    if secondary_cohorts:
+        for token in secondary_cohorts.split(","):
+            token = token.strip()
+            if not token:
+                continue
+            sec_year = int(token)
+            click.echo(f"\n--- Secondary cohort as_of={sec_year} ---")
+            sec_headline = run_all(
+                as_of_year=sec_year,
+                holdout_lookback=holdout_lookback,
+                maturity_buffer=maturity_buffer,
+                n_comps=n_comps, freeze_factors=freeze_factors,
+            )
+            click.echo(sec_headline.to_string(index=False))
+            secondary_headlines.append((sec_year, sec_headline))
+
     path = write_report(
         headline, stratified=stratified,
+        secondary_headlines=secondary_headlines or None,
         out_path=Path(output) if output else None,
     )
     click.echo(f"\nReport: {path}")

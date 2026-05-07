@@ -148,6 +148,27 @@ def _derive_hitter_age_by_pos_level(
             )
     return out
 
+def _fv_blend(fg_fv, pipeline_fv) -> float:
+    """Mean of populated FV values across scouting houses.
+
+    Returns NaN when neither source has a value. When only one is
+    populated, returns that value; when both are populated, returns
+    their arithmetic mean. The kNN uses this single column so the
+    historical pool's 30% fg_fv coverage carries the signal — instead
+    of two separate columns where pipeline_fv is 0% in pool and
+    median-imputes uniformly, neutralizing its differentiation power.
+    """
+    fg_ok = pd.notna(fg_fv)
+    pi_ok = pd.notna(pipeline_fv)
+    if fg_ok and pi_ok:
+        return (float(fg_fv) + float(pipeline_fv)) / 2.0
+    if fg_ok:
+        return float(fg_fv)
+    if pi_ok:
+        return float(pipeline_fv)
+    return float("nan")
+
+
 _ARM_INJURY_TAGS = frozenset({"tj", "shoulder", "elbow", "forearm"})
 
 # Window for "recent" injury aggregates (in years). 2-year window
@@ -816,12 +837,16 @@ def build_hitter_features(
             "signing_bonus_log": (np.log1p(top["signing_bonus"])
                                   if pd.notna(top.get("signing_bonus")) else np.nan),
 
-            # Scouting grades (nullable). FG FV is the primary source;
-            # ``pipeline_fv`` is MLB Pipeline's Overall, populated by
-            # pipeline_ingest as a separate column so disagreements
-            # between scouting houses are visible to the comp model.
+            # Scouting grades (nullable). ``fg_fv`` and ``pipeline_fv``
+            # are the two scouting houses' Overall grades; ``fv_blend``
+            # is the mean of populated values (or whichever single
+            # source has data) and is what the kNN actually uses. The
+            # blend has fg_fv's 30% historical pool coverage, while
+            # current-prospect projections benefit from Pipeline's
+            # additional input where it disagrees with FG.
             "fg_fv": top.get("fg_fv") if pd.notna(top.get("fg_fv")) else np.nan,
             "pipeline_fv": top.get("pipeline_fv") if pd.notna(top.get("pipeline_fv")) else np.nan,
+            "fv_blend": _fv_blend(top.get("fg_fv"), top.get("pipeline_fv")),
             "hit_future": top.get("hit_future") if pd.notna(top.get("hit_future")) else np.nan,
             "raw_future": top.get("raw_future") if pd.notna(top.get("raw_future")) else np.nan,
             "spd_future": top.get("spd_future") if pd.notna(top.get("spd_future")) else np.nan,
@@ -1158,6 +1183,7 @@ def build_pitcher_features(
 
             "fg_fv": top.get("fg_fv") if pd.notna(top.get("fg_fv")) else np.nan,
             "pipeline_fv": top.get("pipeline_fv") if pd.notna(top.get("pipeline_fv")) else np.nan,
+            "fv_blend": _fv_blend(top.get("fg_fv"), top.get("pipeline_fv")),
             "fb_grade": top.get("fb_grade") if pd.notna(top.get("fb_grade")) else np.nan,
             "cb_grade": top.get("cb_grade") if pd.notna(top.get("cb_grade")) else np.nan,
             "sl_grade": top.get("sl_grade") if pd.notna(top.get("sl_grade")) else np.nan,
