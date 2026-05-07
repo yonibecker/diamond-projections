@@ -16,6 +16,16 @@ ingest pipeline.
 
 from __future__ import annotations
 
+# Ensure ``src/`` is on sys.path before importing diamond_projections.
+# Streamlit Cloud sometimes routes direct URLs (/top100, /rankings, ...)
+# via the legacy MPA-v1 path, which bypasses app.py and its sys.path
+# setup. Without this, ``ModuleNotFoundError: diamond_projections``.
+import sys
+from pathlib import Path
+_SRC = Path(__file__).resolve().parent.parent / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
 import pandas as pd
 import streamlit as st
 from sqlalchemy import select

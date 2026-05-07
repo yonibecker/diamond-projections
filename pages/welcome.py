@@ -4,6 +4,16 @@ the projections honestly.
 
 from __future__ import annotations
 
+# Ensure ``src/`` is on sys.path. Streamlit Cloud routes direct URLs
+# (/welcome, /top100, ...) via the legacy MPA-v1 path, which bypasses
+# app.py's sys.path setup. Without this guard pages hit
+# ModuleNotFoundError on diamond_projections.
+import sys
+from pathlib import Path
+_SRC = Path(__file__).resolve().parent.parent / "src"
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
 import pandas as pd
 import streamlit as st
 
