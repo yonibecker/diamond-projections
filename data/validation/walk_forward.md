@@ -70,19 +70,10 @@ P(MLBer) and P(Star) AUC broken down by position group. Hitters split C / MI / C
 | SP | 376 | 0.634 | 0.831 | 0.237 |
 | RP | 283 | 0.722 | 0.821 | 0.141 |
 
-## Tier 8 effect
-
-Raw comp output as prior, observed-outcome likelihood fitted at ``as_of_year``, applied to the same holdout with rate stats from today's data. Tier 8's hard floor (≥500 PA / 200 IP, ≥2 WAR → P(MLBer)=1) drives most of the lift; soft Bayesian update is gated to ≥400 PA / 50 IP.
-
-| metric | hitter raw | hitter Tier 8 | pitcher raw | pitcher Tier 8 |
-|---|---|---|---|---|
-| P(MLBer) AUC | 0.708 | **0.985** | 0.686 | **0.992** |
-| P(Star) AUC | 0.913 | **0.954** | 0.819 | **0.914** |
-| Tier 8 fired | — | 513/518 | — | 658/659 |
 
 ## Interpretation
 
 - **AUC** 0.5 = random; 0.7 = decent for prospect projection; 0.8+ = strong.
 - **Brier** is MSE of probabilities. Lower is better.
 - **Career WAR RMSE** should improve as comp pool and features improve.
-- Tier 8 Brier is mechanically higher than raw because Tier 8 produces extreme values (1.0 for floor cases). AUC is the preferred ranking metric.
+- Phase 3 (2026-05-07) removed the Tier 8 observed-outcome adjustment. The published numbers are now pure comp-model + GBM blend + per-bucket Platt + FV prior — what the YOUNG-cap prospects table actually sees.

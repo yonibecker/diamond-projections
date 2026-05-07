@@ -819,25 +819,6 @@ def generate_cards(player: str | None, player_id: int | None,
         # AFTER the GBM blend so both ensemble and calibration are live.
         calibrator = load_calibrator(ptype)
 
-        # Tier-8 observed-outcome likelihood (Bayesian update for
-        # in-MLB prospects). Sits AFTER the calibrator so it operates
-        # on calibrated probabilities. ``observed_stats_by_pid`` is the
-        # per-player MLB rate-stat cache, pre-fetched once per type.
-        from diamond_projections.observed_outcome import (
-            _observed_bat_cache, _observed_pit_cache, load_likelihood,
-        )
-        likelihood = load_likelihood(ptype)
-        observed_stats_by_pid: dict[int, dict] = {}
-        if likelihood is not None:
-            obs_df = (_observed_bat_cache(session) if ptype == "hitter"
-                      else _observed_pit_cache(session))
-            if not obs_df.empty:
-                for _, r in obs_df.iterrows():
-                    observed_stats_by_pid[int(r["player_id"])] = {
-                        k: (None if pd.isna(v) else float(v))
-                        for k, v in r.items() if k != "player_id"
-                    }
-
         # Render each card
         for _, row in latest.iterrows():
             pid = int(row["player_id"])
@@ -853,22 +834,9 @@ def generate_cards(player: str | None, player_id: int | None,
             # hitter ~0.3, pitcher ~0.4; single value of 0.4 is a
             # reasonable compromise. GBM lifts hitter P(MLBer) AUC
             # from 0.93 → 0.96, pitcher from 0.89 → 0.90.
-            #
-            # Foreign-pro bypass mirrors app_data._calibrated_project
-            # (commit 6fd70a7): when is_foreign_pro_origin and the
-            # selected row is at AAA-equiv (NPB) or below, skip GBM +
-            # calibrator + soft Tier 8. They were fit on populations
-            # that don't represent foreign-pro NPB-stage cases. Only
-            # the Tier 8 hard floor fires.
-            is_foreign_pro = bool(
-                float(row.get("is_foreign_pro_origin", 0) or 0) > 0
-            )
             level_rank_now = row.get("highest_level_rank")
-            skip_gbm_and_cal = is_foreign_pro and (
-                level_rank_now is None or float(level_rank_now) <= 5
-            )
 
-            if gbm is not None and not skip_gbm_and_cal:
+            if gbm is not None:
                 from diamond_projections.ensemble import predict_ensemble
                 proj = predict_ensemble(model, gbm, row,
                                         n_comps=n_comps, comp_weight=0.4)
@@ -894,33 +862,17 @@ def generate_cards(player: str | None, player_id: int | None,
                     tp = {k: v / s for k, v in tp.items()}
                 proj["tier_probs"] = tp
 
-            # Apply calibration after any GBM blend. Isotonic calibrator
-            # re-anchors P(MLBer) and P(Star) against the empirical rates
-            # in the 2011–2015 holdout, then rescales the tier
-            # distribution to match.
-            if calibrator is not None and not skip_gbm_and_cal:
+            # Apply calibration after any GBM blend. Per-bucket Platt
+            # calibrator re-anchors P(MLBer) and P(Star) against the
+            # empirical rates in the 2014-2018 holdout, then rescales
+            # the tier distribution to match.
+            if calibrator is not None:
                 proj["tier_probs"] = calibrator.transform_tier_probs(
                     proj["tier_probs"],
                     level_rank=level_rank_now,
                     fg_fv=row.get("fg_fv"),
                     dev_stage=row.get("dev_stage"),
                 )
-            # Tier-8 observed-outcome update goes LAST so it operates on
-            # the already-calibrated (and FV-prior-blended) probabilities.
-            # In the foreign-pro bypass case, only the hard floor fires.
-            obs_stats = observed_stats_by_pid.get(pid) if likelihood else None
-            if likelihood is not None and obs_stats is not None:
-                if skip_gbm_and_cal:
-                    from diamond_projections.app_data import (
-                        _apply_hard_floor_only,
-                    )
-                    proj["tier_probs"] = _apply_hard_floor_only(
-                        likelihood, proj["tier_probs"], obs_stats,
-                    )
-                else:
-                    proj["tier_probs"] = likelihood.update_with_hard_floor(
-                        proj["tier_probs"], obs_stats,
-                    )
             proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
             proj["p_star"] = (
                 proj["tier_probs"].get("Elite", 0.0)
@@ -951,7 +903,6 @@ def generate_cards(player: str | None, player_id: int | None,
                 }
                 # FV is a player-level attribute, constant across stages.
                 fg_fv = row.get("fg_fv")
-                latest_stage = row.get("dev_stage")
                 cal_history = []
                 for entry in history:
                     entry_probs = {
@@ -965,11 +916,6 @@ def generate_cards(player: str | None, player_id: int | None,
                         fg_fv=fg_fv,
                         dev_stage=entry.get("dev_stage"),
                     )
-                    if (likelihood is not None and obs_stats is not None
-                            and entry.get("dev_stage") == latest_stage):
-                        cal_probs = likelihood.update_with_hard_floor(
-                            cal_probs, obs_stats,
-                        )
                     new_entry = dict(entry)
                     for t, k in _TIER_KEY.items():
                         new_entry[k] = cal_probs[t]
@@ -2063,34 +2009,6 @@ def fit_calibration(train_until: int, holdout_years: int, n_comps: int):
         click.echo(f"Saved {ptype} calibrator: {path}")
 
 
-@cli.command("fit-observed-outcome")
-@click.option("--as-of-year", type=int, default=None,
-              help="Freeze stats at this year (default: current year).")
-@click.option("--maturity-years", type=int, default=10,
-              help="Players whose first MLB year is later than "
-                   "as_of_year - maturity_years are excluded (their "
-                   "tier label is still shifting).")
-def fit_observed_outcome(as_of_year: int | None, maturity_years: int):
-    """Fit Tier-8 per-tier observed-outcome likelihoods."""
-    from diamond_projections.db import Session
-    from diamond_projections.observed_outcome import (
-        fit_observed_outcome_models, save_likelihood,
-    )
-    sess = Session()
-    try:
-        models = fit_observed_outcome_models(
-            sess, as_of_year=as_of_year, maturity_years=maturity_years,
-        )
-    finally:
-        sess.close()
-    for ptype, lk in models.items():
-        path = save_likelihood(lk, ptype)
-        click.echo(
-            f"Saved {ptype} likelihood: {path} "
-            f"(n_fit={lk.n_fit}, tiers={list(lk.tier_params)})"
-        )
-
-
 @cli.command("prebuild-prospects")
 def prebuild_prospects_cmd():
     """Project every current prospect once and persist the result as
@@ -2193,16 +2111,13 @@ def value_cmd(player: str, n_comps: int, fa_rate: float):
                    "useful for A/B comparison against legacy numbers.")
 @click.option("--include-stratified/--no-stratified", default=True,
               help="Also report per-stage AUC (matches production calibrator).")
-@click.option("--include-tier8/--no-tier8", default=False,
-              help="Also report Tier 8 effect (raw vs raw+Bayesian update).")
 def validate_cmd(as_of_year: int, holdout_lookback: int,
                  maturity_buffer: int, n_comps: int, output: str | None,
-                 freeze_factors: bool, include_stratified: bool,
-                 include_tier8: bool):
+                 freeze_factors: bool, include_stratified: bool):
     """Run walk-forward validation and write a markdown report."""
     from pathlib import Path
     from diamond_projections.validate import (
-        run_all, run_all_stratified, run_tier8, write_report,
+        run_all, run_all_stratified, write_report,
     )
 
     lo = as_of_year - holdout_lookback + 1
@@ -2237,18 +2152,8 @@ def validate_cmd(as_of_year: int, holdout_lookback: int,
                        f"P(MLBer)={res['p_mlber_auc_pooled']:.3f}  "
                        f"P(Star)={res['p_star_auc_pooled']:.3f}")
 
-    tier8 = None
-    if include_tier8:
-        tier8 = run_tier8(
-            as_of_year=as_of_year, holdout_lookback=holdout_lookback,
-            maturity_buffer=maturity_buffer, n_comps=n_comps,
-            freeze_factors=freeze_factors,
-        )
-        click.echo("\n--- Tier 8 effect ---")
-        click.echo(tier8.to_string(index=False))
-
     path = write_report(
-        headline, stratified=stratified, tier8=tier8,
+        headline, stratified=stratified,
         out_path=Path(output) if output else None,
     )
     click.echo(f"\nReport: {path}")

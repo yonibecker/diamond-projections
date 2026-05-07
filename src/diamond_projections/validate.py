@@ -433,153 +433,6 @@ def validate_model_stratified(
     }
 
 
-def validate_tier8_effect(
-    player_type: str = "hitter",
-    as_of_year: int = DEFAULT_AS_OF_YEAR,
-    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
-    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
-    n_comps: int = 30,
-    n0: float | None = None,
-    freeze_factors: bool = True,
-    likelihood_maturity_years: int = 5,
-) -> dict:
-    """Walk-forward measurement of the Tier-8 observed-outcome update.
-
-    Same comp-model fit as ``validate_model`` (raw output), then
-    additionally fits an ``ObservedOutcomeLikelihood`` at
-    ``as_of_year`` and applies the Bayesian update to each holdout
-    prospect using their MLB rate stats *as observed today*. Reports
-    raw vs adjusted P(MLBer) AUC side-by-side.
-
-    The honesty argument: the likelihood model itself sees no data
-    after ``as_of_year``. The observed stats it conditions on for
-    each holdout player are real career stats — knowing them in 2026
-    is fair game when we're asking "if we had this signal, would the
-    model be better at scoring the holdout cohort?". The is_mlber
-    label is the eventual outcome we're trying to predict.
-    """
-    from diamond_projections.observed_outcome import (
-        ObservedOutcomeLikelihood, HITTER_STAT_KEYS, PITCHER_STAT_KEYS,
-        compute_observed_mlb_batting, compute_observed_mlb_pitching,
-    )
-    from diamond_projections.outcomes import (
-        compute_batting_war_proxy, compute_pitching_war_proxy,
-    )
-    from diamond_projections.db import Session
-
-    if freeze_factors:
-        features = _build_frozen_features(player_type, as_of_year=as_of_year)
-    elif player_type == "hitter":
-        features = build_hitter_features(use_cache=True)
-    else:
-        features = build_pitcher_features(use_cache=True)
-
-    pool = _fit_temporal_pool(
-        features, as_of_year, holdout_lookback, maturity_buffer,
-        player_type=player_type,
-    )
-    if pool.empty:
-        return {"error": f"empty pool for {player_type} at as_of={as_of_year}"}
-    model = CompModel(player_type)
-    model.fit(pool)
-
-    holdout = _holdout_rows(features, as_of_year, holdout_lookback)
-    if holdout.empty:
-        return {"error": f"no holdout rows for {player_type}"}
-
-    sess = Session()
-    try:
-        if player_type == "hitter":
-            stats_df = compute_observed_mlb_batting(sess, as_of_year=as_of_year)
-            war_df = compute_batting_war_proxy(sess, through_year=as_of_year)
-            stat_keys = HITTER_STAT_KEYS
-        else:
-            stats_df = compute_observed_mlb_pitching(sess, as_of_year=as_of_year)
-            war_df = compute_pitching_war_proxy(sess, through_year=as_of_year)
-            stat_keys = PITCHER_STAT_KEYS
-
-        if stats_df.empty or war_df.empty:
-            return {"error": f"no MLB data through {as_of_year} for {player_type}"}
-
-        likelihood = ObservedOutcomeLikelihood(
-            player_type=player_type, stat_keys=stat_keys,
-        ).fit(stats_df=stats_df, outcomes_df=war_df,
-              as_of_year=as_of_year,
-              maturity_years=likelihood_maturity_years)
-
-        if player_type == "hitter":
-            current_stats = compute_observed_mlb_batting(sess, as_of_year=None)
-        else:
-            current_stats = compute_observed_mlb_pitching(sess, as_of_year=None)
-    finally:
-        sess.close()
-
-    obs_by_pid = {}
-    if not current_stats.empty:
-        for _, r in current_stats.iterrows():
-            obs_by_pid[int(r["player_id"])] = {
-                k: (None if pd.isna(v) else float(v))
-                for k, v in r.items() if k != "player_id"
-            }
-
-    preds = predict_prospects(model, holdout, n_comps=n_comps)
-    actual = holdout.set_index("player_id")[
-        ["is_mlber", "is_star", "career_war"]
-    ]
-    merged = preds.set_index("player_id").join(actual, how="inner")
-    if merged.empty:
-        return {"error": "no merged rows"}
-
-    raw_p_mlber = merged["p_mlber"].values
-    raw_p_star = merged["p_star"].values
-    adj_p_mlber = []
-    adj_p_star = []
-    n_fired = 0
-    for pid, row in merged.iterrows():
-        prior = {
-            "Elite": float(row.get("p_elite", 0) or 0),
-            "All-Star": float(row.get("p_allstar", 0) or 0),
-            "Starter": float(row.get("p_starter", 0) or 0),
-            "Platoon-Bench": float(row.get("p_platoon", 0) or 0),
-            "Bust": float(row.get("p_bust", 0) or 0),
-        }
-        s = sum(prior.values())
-        if s > 0:
-            prior = {k: v / s for k, v in prior.items()}
-        obs = obs_by_pid.get(int(pid))
-        if obs is not None:
-            updated = likelihood.update_with_hard_floor(prior, obs, n0=n0)
-            n_fired += 1
-        else:
-            updated = prior
-        adj_p_mlber.append(1.0 - updated.get("Bust", 0.0))
-        adj_p_star.append(updated.get("Elite", 0.0) + updated.get("All-Star", 0.0))
-
-    adj_p_mlber = np.asarray(adj_p_mlber)
-    adj_p_star = np.asarray(adj_p_star)
-    y_mlber = merged["is_mlber"].astype(bool).values
-    y_star = merged["is_star"].astype(bool).values
-    lo, hi = _holdout_window(as_of_year, holdout_lookback)
-
-    return {
-        "player_type": player_type,
-        "as_of_year": as_of_year,
-        "holdout_drafts": f"{lo}-{hi}",
-        "n_holdout": int(len(merged)),
-        "n_tier8_fired": int(n_fired),
-        "mlber_base_rate": float(y_mlber.mean()),
-        "raw_p_mlber_auc": _auc(y_mlber, raw_p_mlber),
-        "tier8_p_mlber_auc": _auc(y_mlber, adj_p_mlber),
-        "raw_p_mlber_brier": _brier(y_mlber, raw_p_mlber),
-        "tier8_p_mlber_brier": _brier(y_mlber, adj_p_mlber),
-        "raw_p_star_auc": _auc(y_star, raw_p_star),
-        "tier8_p_star_auc": _auc(y_star, adj_p_star),
-        "raw_p_star_brier": _brier(y_star, raw_p_star),
-        "tier8_p_star_brier": _brier(y_star, adj_p_star),
-        "n0": float(n0) if n0 is not None else None,
-    }
-
-
 def run_all(
     as_of_year: int = DEFAULT_AS_OF_YEAR,
     holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
@@ -651,33 +504,9 @@ def run_all_stratified(
     }
 
 
-def run_tier8(
-    as_of_year: int = DEFAULT_AS_OF_YEAR,
-    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
-    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
-    n_comps: int = 30,
-    n0_hitter: float | None = None,
-    n0_pitcher: float | None = None,
-    freeze_factors: bool = True,
-    likelihood_maturity_years: int = 5,
-) -> pd.DataFrame:
-    results = []
-    for ptype, n0 in [("hitter", n0_hitter), ("pitcher", n0_pitcher)]:
-        r = validate_tier8_effect(
-            ptype, as_of_year=as_of_year,
-            holdout_lookback=holdout_lookback,
-            maturity_buffer=maturity_buffer,
-            n_comps=n_comps, n0=n0, freeze_factors=freeze_factors,
-            likelihood_maturity_years=likelihood_maturity_years,
-        )
-        results.append(r)
-    return pd.DataFrame(results)
-
-
 def write_report(
     headline: pd.DataFrame,
     stratified: dict | None = None,
-    tier8: pd.DataFrame | None = None,
     out_path: Path | None = None,
 ) -> Path:
     """Write the walk-forward markdown report.
@@ -841,40 +670,6 @@ def write_report(
                 )
             lines.append("")
 
-    if tier8 is not None and len(tier8) == 2:
-        lines += [
-            "## Tier 8 effect",
-            "",
-            "Raw comp output as prior, observed-outcome likelihood "
-            "fitted at ``as_of_year``, applied to the same holdout "
-            "with rate stats from today's data. Tier 8's hard floor "
-            "(≥500 PA / 200 IP, ≥2 WAR → P(MLBer)=1) drives most of "
-            "the lift; soft Bayesian update is gated to ≥400 PA / "
-            "50 IP.",
-            "",
-            "| metric | hitter raw | hitter Tier 8 | pitcher raw | pitcher Tier 8 |",
-            "|---|---|---|---|---|",
-        ]
-        h = tier8[tier8["player_type"] == "hitter"].iloc[0]
-        p = tier8[tier8["player_type"] == "pitcher"].iloc[0]
-        lines.append(
-            f"| P(MLBer) AUC | {h['raw_p_mlber_auc']:.3f} | "
-            f"**{h['tier8_p_mlber_auc']:.3f}** | "
-            f"{p['raw_p_mlber_auc']:.3f} | "
-            f"**{p['tier8_p_mlber_auc']:.3f}** |"
-        )
-        lines.append(
-            f"| P(Star) AUC | {h['raw_p_star_auc']:.3f} | "
-            f"**{h['tier8_p_star_auc']:.3f}** | "
-            f"{p['raw_p_star_auc']:.3f} | "
-            f"**{p['tier8_p_star_auc']:.3f}** |"
-        )
-        lines.append(
-            f"| Tier 8 fired | — | {int(h['n_tier8_fired'])}/"
-            f"{int(h['n_holdout'])} | — | "
-            f"{int(p['n_tier8_fired'])}/{int(p['n_holdout'])} |"
-        )
-
     lines += [
         "",
         "## Interpretation",
@@ -882,8 +677,10 @@ def write_report(
         "- **AUC** 0.5 = random; 0.7 = decent for prospect projection; 0.8+ = strong.",
         "- **Brier** is MSE of probabilities. Lower is better.",
         "- **Career WAR RMSE** should improve as comp pool and features improve.",
-        "- Tier 8 Brier is mechanically higher than raw because Tier 8 produces "
-        "extreme values (1.0 for floor cases). AUC is the preferred ranking metric.",
+        "- Phase 3 (2026-05-07) removed the Tier 8 observed-outcome "
+        "adjustment. The published numbers are now pure comp-model + "
+        "GBM blend + per-bucket Platt + FV prior — what the YOUNG-cap "
+        "prospects table actually sees.",
     ]
 
     out_path.write_text("\n".join(lines))

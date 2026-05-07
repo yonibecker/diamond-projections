@@ -107,10 +107,6 @@ PY="${DIAMOND_PYTHON:-python3}"
     $PY -m diamond_projections.cli fit-calibration || \
       echo "fit-calibration failed (non-fatal); cards will use prior calibrator"
 
-    echo "--- fit-observed-outcome (Tier 8)"
-    $PY -m diamond_projections.cli fit-observed-outcome || \
-      echo "fit-observed-outcome failed (non-fatal); cards will use prior likelihood"
-
     # Pre-project every prospect into a SQLite table so the deployed
     # Streamlit app skips the slow per-prospect compute on first load.
     echo "--- prebuild-prospects"
