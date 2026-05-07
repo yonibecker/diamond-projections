@@ -211,8 +211,7 @@ def main() -> int:
         # Bundle the live feature parquets so cold-boot doesn't pay the
         # feature-build cost. Released as standalone .parquet assets;
         # ``db_bootstrap`` downloads them into ``data/cache/`` if present.
-        for prefix in ("hitter_features", "pitcher_features",
-                       "observed_batting", "observed_pitching"):
+        for prefix in ("hitter_features", "pitcher_features"):
             src = _latest_cache_parquet(prefix)
             if src is None:
                 print(f"  (no {prefix}_*.parquet in data/cache/, skipping)",

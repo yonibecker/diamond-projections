@@ -113,9 +113,8 @@ def _gz_asset_url(release: dict[str, Any]) -> str:
 
 
 def _cache_asset_urls(release: dict[str, Any]) -> dict[str, str]:
-    """Return ``{prefix: asset_api_url}`` for the four feature-cache
-    parquets we ship alongside the DB: ``hitter_features``,
-    ``pitcher_features``, ``observed_batting``, ``observed_pitching``.
+    """Return ``{prefix: asset_api_url}`` for the feature-cache parquets
+    we ship alongside the DB: ``hitter_features``, ``pitcher_features``.
     Names follow the ``{prefix}_latest.parquet`` convention used by
     snapshot_db.py. Releases predating the cache-bundling change have
     no such assets — return an empty dict.
