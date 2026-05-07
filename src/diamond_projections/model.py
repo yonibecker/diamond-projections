@@ -334,11 +334,17 @@ HITTER_FEATURE_WEIGHTS = {
     # artificially push Anthony-type prospects toward recent, still-
     # developing comps rather than matured 2005-2015 ones.
     "fg_fv": 1.0,
-    "hit_future": 0.4,
-    "raw_future": 0.3,
-    "game_future": 0.3,
-    "spd_future": 0.2,
-    "fld_future": 0.2,
+    # Scouting-tool weights doubled (Top-100 alignment audit follow-up,
+    # 2026-05-07). The De-Paula-class gap (tools-heavy teen prospects
+    # ranked low by us, high by MLB Pipeline) is partially because raw
+    # tool grades got under-weighted vs production. FG's Game/Raw 70
+    # for De Paula was barely registering. Doubled here; stage
+    # multipliers in STAGE_WEIGHT_MULTIPLIERS still decay at Draft+5+.
+    "hit_future": 0.8,
+    "raw_future": 0.6,
+    "game_future": 0.6,
+    "spd_future": 0.4,
+    "fld_future": 0.4,
     # Signing-bonus base weight (Tier 6D #22). Modest baseline; heavy
     # stage-decay multiplier at Draft+0/+1 in STAGE_WEIGHT_MULTIPLIERS.
     "signing_bonus_log": 1.0,

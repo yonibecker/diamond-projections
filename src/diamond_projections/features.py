@@ -607,19 +607,23 @@ def build_hitter_features(
             # level has cleared a much higher selection bar than a 24yo
             # at AA, so even modest production at young ages is much
             # more predictive of future MLB outcome than the raw wOBA
-            # suggests. Since the historical pool is sparse on young-
-            # for-level prospects, the kNN can't learn this from
-            # neighbor-finding alone — encoding the premium directly
-            # in the production signal lets the model see Made (-5.7
-            # age_vs_level, .230 raw) as roughly equivalent to a
-            # typical-age AA hitter at .299. ``+0.012`` wOBA per year
-            # young is calibrated so a 4-year-young prospect (Trout in
-            # A+ at 19) gets a ~50-point lift, which matches empirical
-            # career outcomes of historical young-for-level hitters.
-            # Only lifts; older-than-typical prospects are unaffected
-            # (they're already penalized by other features).
+            # suggests.
+            #
+            # The 0.018 coefficient is calibrated (2026-05-07): linear
+            # regression of career_WAR ~ milbe_woba + age_premium +
+            # interaction on the 1995-2010 historical hitter pool gave
+            # an empirical optimum of 0.024, but at 0.024 walk-forward
+            # showed +0.006 P(MLBer) AUC and -0.009 P(Star) AUC — the
+            # empirical fit overshoots on P(Star) probably because
+            # historical young-for-level prospects skew toward
+            # All-Star/Starter outcomes (volume-only Star threshold
+            # 20 WAR is a high bar relative to "MLBer reaches"). 0.018
+            # is the midpoint between original 0.012 and empirical
+            # 0.024; trades a bit of P(MLBer) lift for keeping P(Star)
+            # roughly flat. Only lifts; older-than-typical prospects
+            # are unaffected.
             "age_adjusted_milbe_woba": (
-                milbe_woba + 0.012 * max(0.0, -age_vs_level)
+                milbe_woba + 0.018 * max(0.0, -age_vs_level)
                 if pd.notna(milbe_woba) and pd.notna(age_vs_level)
                 else milbe_woba
             ),

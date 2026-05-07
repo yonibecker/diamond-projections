@@ -1677,6 +1677,29 @@ def ingest_injuries(path: str):
     click.echo(f"Ingested {n} injury rows.")
 
 
+@cli.command("ingest-injuries-mlb")
+@click.option("--start", type=int, default=2010,
+              help="First year to fetch (default 2010).")
+@click.option("--end", type=int, default=None,
+              help="Last year to fetch, inclusive (default: current year).")
+def ingest_injuries_mlb(start: int, end: int | None):
+    """Backfill IL placements from the MLB StatsAPI transactions feed.
+
+    Pulls every "Status Change" transaction whose description contains
+    "injured list" / "disabled list" and persists it to
+    player_injuries. Idempotent on the StatsAPI tx id, so re-runs are
+    no-ops. Covers MLB and MiLB IL events from 2010 forward.
+    """
+    from diamond_projections.injury_ingest import ingest_injuries as _ingest
+    counts = _ingest(start_year=start, end_year=end)
+    click.echo(f"Fetched: {counts['fetched']}")
+    click.echo(f"  Inserted: {counts['inserted']}")
+    click.echo(f"  Skipped (already ingested): "
+               f"{counts['skipped_duplicate']}")
+    click.echo(f"  Skipped (no player match): "
+               f"{counts['skipped_no_player']}")
+
+
 @cli.command("ingest-statcast")
 @click.option("--start", type=int, default=2016, help="First season.")
 @click.option("--end", type=int, default=None, help="Last season (inclusive).")
