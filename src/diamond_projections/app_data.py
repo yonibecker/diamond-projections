@@ -748,6 +748,16 @@ def save_prebuilt_prospects(df: pd.DataFrame) -> None:
     df.to_sql(_PREBUILT_TABLE, engine, if_exists="replace", index=False)
 
 
+# Columns the deployed Streamlit pages assume are present on the
+# prospects table. If a stale prebuilt table from a prior schema
+# is missing any of these, treat it as invalid and fall back to a
+# fresh ``build_prospects_table`` call.
+_PROSPECTS_REQUIRED_COLS = (
+    "player_id", "name", "player_type", "upside",
+    "is_rookie_eligible", "is_strict_prospect", "is_young_player",
+)
+
+
 def load_prebuilt_prospects() -> pd.DataFrame | None:
     """Read the prebuilt prospects table if present, else return None.
     Caller should fall back to ``build_prospects_table`` on None."""
@@ -757,7 +767,16 @@ def load_prebuilt_prospects() -> pd.DataFrame | None:
         if not inspect(engine).has_table(_PREBUILT_TABLE):
             return None
         df = pd.read_sql(f"SELECT * FROM {_PREBUILT_TABLE}", engine)
-        return df if not df.empty else None
+        if df.empty:
+            return None
+        missing = [c for c in _PROSPECTS_REQUIRED_COLS if c not in df.columns]
+        if missing:
+            logger.warning(
+                "Prebuilt prospects table missing %s — discarding and "
+                "rebuilding live.", missing,
+            )
+            return None
+        return df
     except Exception as e:  # noqa: BLE001
         logger.warning("load_prebuilt_prospects failed: %s", e)
         return None
