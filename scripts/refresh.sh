@@ -90,6 +90,17 @@ PY="${DIAMOND_PYTHON:-python3}"
   $PY -m diamond_projections.cli ingest-pipeline-class --year "$CURRENT_YEAR" \
       || echo "ingest-pipeline-class failed (non-fatal); Pipeline ranks won't refresh"
 
+  # 1d. Pull current-year IL placements from MLB StatsAPI transactions.
+  #     Injuries happen in-season continuously; daily refresh keeps the
+  #     comp-distance injury features fresh. Idempotent on tx id —
+  #     re-runs against the same date range are no-ops. Only the
+  #     current year is fetched daily; offseason refresh below pulls
+  #     the prior year too in case of late updates.
+  echo "--- ingest-injuries-mlb --start $CURRENT_YEAR --end $CURRENT_YEAR"
+  $PY -m diamond_projections.cli ingest-injuries-mlb \
+      --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" \
+      || echo "ingest-injuries-mlb failed (non-fatal); will retry tomorrow"
+
   # 2. Recompute MiLBe factors. Cheap and worth doing daily so cards
   #    pick up the latest in-season transitions, even if the in-season
   #    cells are mostly fallback until ~July.

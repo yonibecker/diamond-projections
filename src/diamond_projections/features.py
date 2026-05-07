@@ -42,6 +42,7 @@ from diamond_projections.models import (
     MLBOutcome,
     PitchingStats,
     Player,
+    PlayerInjury,
     ScoutingGrades,
     Season,
     StatcastBatting,
@@ -146,6 +147,106 @@ def _derive_hitter_age_by_pos_level(
                 (g["age"] * g["pa"]).sum() / g["pa"].sum()
             )
     return out
+
+_ARM_INJURY_TAGS = frozenset({"tj", "shoulder", "elbow", "forearm"})
+
+_ZERO_INJURY = {
+    "il_days_career": 0.0,
+    "il_count_career": 0.0,
+    "arm_injury_count": 0.0,
+    "tj_history": 0.0,
+}
+
+
+def _load_injury_aggregates(
+    session, as_of_year: int | None = None,
+) -> dict[int, list[tuple[int, dict[str, float]]]]:
+    """Per-player sorted timeline of cumulative injury aggregates.
+
+    Returns ``{player_id: [(year, agg), ...]}`` where each ``agg`` is
+    cumulative through ``year`` and the list is sorted ascending by
+    year. Keyed only on years the player had an injury — callers
+    should use ``_injury_at_year`` to forward-fill to any target year.
+
+    Aggregate fields:
+      - ``il_days_career``: cumulative IL days
+      - ``il_count_career``: cumulative IL stints
+      - ``arm_injury_count``: cumulative TJ/shoulder/elbow/forearm
+      - ``tj_history``: 0/1 — has had at least one TJ event
+
+    Pass ``as_of_year`` to clip the feed at a cutoff (walk-forward
+    freezing).
+    """
+    from sqlalchemy import select as _select
+    stmt = _select(
+        PlayerInjury.player_id,
+        PlayerInjury.year,
+        PlayerInjury.injury_type,
+        PlayerInjury.days_missed,
+    ).where(PlayerInjury.year.is_not(None))
+    if as_of_year is not None:
+        stmt = stmt.where(PlayerInjury.year <= as_of_year)
+    rows = session.execute(stmt).all()
+    if not rows:
+        return {}
+
+    # Group rows by (player, year)
+    by_pid_year: dict[tuple[int, int], dict[str, float]] = {}
+    for pid, year, itype, days in rows:
+        key = (int(pid), int(year))
+        slot = by_pid_year.setdefault(key, {
+            "_days": 0.0, "_count": 0, "_arm": 0, "_tj": 0,
+        })
+        slot["_days"] += float(days or 0)
+        slot["_count"] += 1
+        if itype:
+            t = itype.lower()
+            if t in _ARM_INJURY_TAGS:
+                slot["_arm"] += 1
+            if t == "tj":
+                slot["_tj"] += 1
+
+    # Per-player sorted cumulative timeline
+    out: dict[int, list[tuple[int, dict[str, float]]]] = {}
+    pid_years: dict[int, list[int]] = {}
+    for (pid, year), _ in by_pid_year.items():
+        pid_years.setdefault(pid, []).append(year)
+    for pid, years in pid_years.items():
+        years.sort()
+        cum_days = cum_count = cum_arm = cum_tj = 0
+        timeline = []
+        for year in years:
+            year_agg = by_pid_year[(pid, year)]
+            cum_days += year_agg["_days"]
+            cum_count += year_agg["_count"]
+            cum_arm += year_agg["_arm"]
+            cum_tj += year_agg["_tj"]
+            timeline.append((year, {
+                "il_days_career": cum_days,
+                "il_count_career": float(cum_count),
+                "arm_injury_count": float(cum_arm),
+                "tj_history": 1.0 if cum_tj > 0 else 0.0,
+            }))
+        out[pid] = timeline
+    return out
+
+
+def _injury_at_year(
+    timelines: dict[int, list[tuple[int, dict[str, float]]]],
+    pid: int, year: int,
+) -> dict[str, float]:
+    """Forward-fill aggregate lookup. Bisect on the player's timeline
+    to find the most recent (year, agg) at or before ``year``.
+    Returns zero-filled dict when the player has no injury history."""
+    timeline = timelines.get(pid)
+    if not timeline:
+        return _ZERO_INJURY
+    import bisect
+    idx = bisect.bisect_right([t[0] for t in timeline], year) - 1
+    if idx < 0:
+        return _ZERO_INJURY
+    return timeline[idx][1]
+
 
 # Minimum volume thresholds per dev stage (sum across all leagues in that stage)
 MIN_PA_STAGE_HITTER = 50
@@ -389,6 +490,10 @@ def build_hitter_features(
     session = Session()
     try:
         age_by_level = _derive_age_by_level(session, "hitter")
+        # Per-player injury timelines (cumulative through year). Loaded
+        # once per build; lookup at feature-row time forward-fills via
+        # bisect. Walk-forward freezing handled by ``as_of_year``.
+        injury_timelines = _load_injury_aggregates(session, as_of_year=as_of_year)
         # Step 2: position-level aging curve. Sparse — fall back to
         # global level if a (pos, level) cell has no qualifying volume.
         age_by_pos_level = _derive_hitter_age_by_pos_level(session)
@@ -677,6 +782,18 @@ def build_hitter_features(
             "pos_def_value": def_value,
             "position_stickiness": position_stickiness,
 
+            # Injury history (cumulative through this dev_stage's
+            # year). Sourced from MLB StatsAPI transactions back to
+            # 2010. Hitter relevance: total IL exposure correlates
+            # with downside risk (chronic injury proneness vs healthy
+            # career). Limited signal pre-2010 — that cohort gets
+            # zero-filled.
+            **{
+                f"injury_{k}": v for k, v in
+                _injury_at_year(injury_timelines, int(pid),
+                                int(g["year"].max())).items()
+            },
+
             # Draft / signing
             "draft_round": top.get("draft_round"),
             "draft_pick_log": (np.log1p(top["draft_pick"])
@@ -799,6 +916,7 @@ def build_pitcher_features(
     session = Session()
     try:
         age_by_level = _derive_age_by_level(session, "pitcher")
+        injury_timelines = _load_injury_aggregates(session, as_of_year=as_of_year)
         stmt = (
             select(
                 Season.player_id, Season.year, Season.league, Season.level,
@@ -1030,6 +1148,16 @@ def build_pitcher_features(
             "career_ip": float(outcome.career_ip or 0.0) if outcome else 0.0,
             "peak_season_war": float(outcome.peak_season_war or 0.0) if outcome else 0.0,
             "has_outcome": outcome is not None,
+
+            # Injury history (cumulative through this dev_stage's
+            # year). The strongest pitcher-specific career signal we
+            # don't currently use: TJ history, total IL exposure, and
+            # arm-specific injury count are all major outcome drivers.
+            **{
+                f"injury_{k}": v for k, v in
+                _injury_at_year(injury_timelines, int(pid),
+                                int(g["year"].max())).items()
+            },
 
             # Statcast (MLB-only, populated ≥ 2016)
             "sc_avg_fb_velo": sc_fb_velo,

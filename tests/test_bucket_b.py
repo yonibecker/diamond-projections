@@ -160,6 +160,7 @@ def _make_hitter_row(pid, stage="Draft+2", **overrides):
         # feature columns
         "milbe_woba": 0.330, "age_adjusted_milbe_woba": 0.330,
         "k_pct": 0.20, "bb_pct": 0.10,
+        "injury_il_days_career": 0.0, "injury_il_count_career": 0.0,
         "iso": 0.150, "babip": 0.300, "hr_rate": 0.03,
         # Trajectory deltas (new in Tier 2) — NaN is fine, imputed at fit.
         "milbe_woba_delta": np.nan, "k_pct_delta": np.nan,

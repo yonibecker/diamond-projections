@@ -231,6 +231,13 @@ HITTER_COMP_FEATURES = [
     # position all stage, 0.4 = bouncing around).
     "pos_def_value",
     "position_stickiness",
+    # Injury history (cumulative through dev_stage year). Hitter
+    # signal is weaker than pitcher (most hitter careers aren't
+    # injury-limited), but persistent IL exposure correlates with
+    # downside. Pre-2010 pool gets zero-filled — same value across
+    # cohort, so kNN treats them as equivalent on this axis.
+    "injury_il_days_career",
+    "injury_il_count_career",
     # NOTE: Statcast columns are in the feature DataFrame (available
     # to card display and the GBM ensemble) but DELIBERATELY NOT in
     # the comp-distance set — pre-2016 pool has no Statcast data and
@@ -275,6 +282,15 @@ PITCHER_COMP_FEATURES = [
     "signing_bonus_log",
     # Sample-size signal — see HITTER_COMP_FEATURES note. log1p(total_ip).
     "sample_ip_log",
+    # Injury history (cumulative through dev_stage year). Pitchers'
+    # careers are dominated by injury attrition — TJ history is the
+    # single strongest "this comp's outcome is weighted by injury
+    # luck" indicator we have. Heavy weight on tj_history; lighter
+    # on aggregate IL counts.
+    "injury_tj_history",
+    "injury_arm_injury_count",
+    "injury_il_days_career",
+    "injury_il_count_career",
     # Statcast pitcher columns available in the DataFrame (card + GBM)
     # but excluded from distance for the same reason as hitter Statcast.
 ]
@@ -345,6 +361,12 @@ HITTER_FEATURE_WEIGHTS = {
     "game_future": 0.6,
     "spd_future": 0.4,
     "fld_future": 0.4,
+    # Injury history weights. Lighter than pitcher because hitter
+    # outcomes are less injury-dominated. log-scale on the day count
+    # would be cleaner but keep raw for now and rely on the
+    # standardize-then-weight pipeline to handle the magnitude.
+    "injury_il_days_career": 0.5,
+    "injury_il_count_career": 0.3,
     # Signing-bonus base weight (Tier 6D #22). Modest baseline; heavy
     # stage-decay multiplier at Draft+0/+1 in STAGE_WEIGHT_MULTIPLIERS.
     "signing_bonus_log": 1.0,
@@ -398,6 +420,15 @@ PITCHER_FEATURE_WEIGHTS = {
     "signing_bonus_log": 1.0,
     # Sample-size base weight (Step 1d). See hitter comment.
     "sample_ip_log": 1.0,
+    # Injury history weights. tj_history is the heaviest single
+    # injury signal — TJ surgery is a major career-trajectory inflection
+    # for pitchers. Arm-injury count captures the broader
+    # shoulder/elbow/forearm pattern. il_days/il_count are background
+    # exposure signals.
+    "injury_tj_history": 2.5,
+    "injury_arm_injury_count": 1.5,
+    "injury_il_days_career": 0.5,
+    "injury_il_count_career": 0.5,
     # Statcast pitcher weights removed (see hitter comment).
 }
 
