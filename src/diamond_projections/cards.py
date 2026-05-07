@@ -516,18 +516,10 @@ def _draw_bio(ax, y_top, data, fig=None):
     fg_fv_value = data.get("fg_fv")
     if fg_fv_value is None or (isinstance(fg_fv_value, float) and fg_fv_value != fg_fv_value):
         badge_specs.append(("No FV grade", TEXT_MUTED))
-    if data.get("is_foreign_pro_origin"):
-        # True iff the player has at least one international_seasons
-        # row (NPB / KBO / CPBL / LMB). Stamped on the feature row
-        # by features.py and surfaced via build_card_payload. Replaces
-        # the old country-and-no-draft-year heuristic, which would
-        # mis-tag a Japanese amateur signing as a foreign-pro veteran.
-        badge_specs.append(("Foreign-pro veteran", ACCENT_GOLD))
     total_pa = data.get("total_pa") or 0
     if total_pa < 100 and data.get("highest_level") == "MLB":
-        # Generalizes the foreign-pro warning: any prospect whose
-        # only sample is at MLB with <100 PA has a degenerate
-        # historical-pool comp distribution.
+        # Any prospect whose only sample is at MLB with <100 PA has
+        # a degenerate historical-pool comp distribution.
         badge_specs.append(("MLB-only sample", ACCENT_GOLD))
     if badge_specs:
         chip_y = row3_y - 0.020

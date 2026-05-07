@@ -27,8 +27,6 @@ from diamond_projections.config import CACHE_DIR
 from diamond_projections.db import Session
 from diamond_projections.metrics import BattingLine, PitchingLine, calc_babip, calc_fip, calc_woba
 from diamond_projections.milbe import (
-    FOREIGN_PRO_LEAGUES,
-    FOREIGN_PRO_LEVEL_EQUIV,
     LEVEL_ORDER,
     LEVEL_RANK,
     load_league_season_factors,
@@ -40,9 +38,6 @@ from diamond_projections.milbe import (
 from diamond_projections.park_factors import park_factor
 from diamond_projections.models import (
     BattingStats,
-    InternationalBattingStats,
-    InternationalPitchingStats,
-    InternationalSeason,
     LeagueSeasonFactor,
     MLBOutcome,
     PitchingStats,
@@ -358,107 +353,6 @@ def _weighted_mean(values, weights):
 # ---------------------------------------------------------------------------
 # Hitter features
 # ---------------------------------------------------------------------------
-def _load_intl_hitter_seasons(
-    session, as_of_year: int | None = None,
-) -> pd.DataFrame:
-    """Pull international_seasons + international_batting_stats joined to
-    Player + ScoutingGrades, shaped to match the column layout of the
-    main query in ``build_hitter_features``.
-
-    Tier 6D #20: NPB / KBO / CPBL / LMB foreign-pro stints feed into
-    the same per-(player, dev_stage) aggregation as MLB-affiliate stints,
-    so NPB veterans (Sasaki, Yamamoto, Senga, etc.) carry milbe_woba
-    that reflects their pre-MLB career rather than just MLB-only stints.
-
-    ``as_of_year`` filters to seasons ≤ that year — used by walk-forward
-    validation's frozen-feature builds so 2024 NPB stats don't leak
-    into a 2015-frozen feature set. Audit fix 2026-05-03.
-    """
-    stmt = (
-        select(
-            InternationalSeason.player_id, InternationalSeason.year,
-            InternationalSeason.league_code, InternationalSeason.team,
-            InternationalSeason.age, InternationalSeason.position,
-            Player.height_inches, Player.weight_lbs,
-            Player.draft_year, Player.draft_round, Player.draft_pick,
-            Player.signing_bonus, Player.bats, Player.primary_position,
-            InternationalBattingStats.pa, InternationalBattingStats.ab,
-            InternationalBattingStats.hits, InternationalBattingStats.doubles,
-            InternationalBattingStats.triples, InternationalBattingStats.home_runs,
-            InternationalBattingStats.walks, InternationalBattingStats.strikeouts,
-            InternationalBattingStats.hbp,
-            ScoutingGrades.fv, ScoutingGrades.hit_future,
-            ScoutingGrades.raw_future, ScoutingGrades.spd_future,
-            ScoutingGrades.fld_future, ScoutingGrades.game_future,
-        )
-        .join(InternationalSeason.batting)
-        .join(InternationalSeason.player)
-        .outerjoin(ScoutingGrades, ScoutingGrades.player_id == InternationalSeason.player_id)
-        .where(InternationalBattingStats.pa >= MIN_PA_SEASON)
-    )
-    if as_of_year is not None:
-        stmt = stmt.where(InternationalSeason.year <= as_of_year)
-    rows = session.execute(stmt).all()
-    if not rows:
-        return pd.DataFrame()
-    df = pd.DataFrame(rows, columns=[
-        "player_id", "year", "league", "team", "age", "position",
-        "height_inches", "weight_lbs",
-        "draft_year", "draft_round", "draft_pick", "signing_bonus",
-        "bats", "primary_position",
-        "pa", "ab", "hits", "doubles", "triples", "home_runs",
-        "walks", "strikeouts", "hbp",
-        "fg_fv", "hit_future", "raw_future", "spd_future",
-        "fld_future", "game_future",
-    ])
-    df["level"] = df["league"].map(FOREIGN_PRO_LEVEL_EQUIV)
-    return df
-
-
-def _load_intl_pitcher_seasons(
-    session, as_of_year: int | None = None,
-) -> pd.DataFrame:
-    """Pitcher analog of ``_load_intl_hitter_seasons``. ``as_of_year``
-    is honored the same way."""
-    stmt = (
-        select(
-            InternationalSeason.player_id, InternationalSeason.year,
-            InternationalSeason.league_code, InternationalSeason.team,
-            InternationalSeason.age, InternationalSeason.position,
-            Player.height_inches, Player.weight_lbs,
-            Player.draft_year, Player.draft_round, Player.draft_pick,
-            Player.signing_bonus, Player.throws, Player.primary_position,
-            InternationalPitchingStats.ip, InternationalPitchingStats.hits_allowed,
-            InternationalPitchingStats.earned_runs, InternationalPitchingStats.walks,
-            InternationalPitchingStats.strikeouts,
-            InternationalPitchingStats.home_runs_allowed,
-            InternationalPitchingStats.games_started,
-            InternationalPitchingStats.games_pitched,
-            ScoutingGrades.fv,
-        )
-        .join(InternationalSeason.pitching)
-        .join(InternationalSeason.player)
-        .outerjoin(ScoutingGrades, ScoutingGrades.player_id == InternationalSeason.player_id)
-        .where(InternationalPitchingStats.ip >= MIN_IP_SEASON)
-    )
-    if as_of_year is not None:
-        stmt = stmt.where(InternationalSeason.year <= as_of_year)
-    rows = session.execute(stmt).all()
-    if not rows:
-        return pd.DataFrame()
-    df = pd.DataFrame(rows, columns=[
-        "player_id", "year", "league", "team", "age", "position",
-        "height_inches", "weight_lbs",
-        "draft_year", "draft_round", "draft_pick", "signing_bonus",
-        "throws", "primary_position",
-        "ip", "hits_allowed", "earned_runs", "walks", "strikeouts",
-        "home_runs_allowed", "games_started", "games_pitched",
-        "fg_fv",
-    ])
-    df["level"] = df["league"].map(FOREIGN_PRO_LEVEL_EQUIV)
-    return df
-
-
 def build_hitter_features(
     batting_factors: dict[tuple[str, int], float] | None = None,
     batting_level_factors: dict[tuple[str, int], float] | None = None,
@@ -529,11 +423,10 @@ def build_hitter_features(
         if as_of_year is not None:
             stmt = stmt.where(Season.year <= as_of_year)
         rows = session.execute(stmt).all()
-        intl_df = _load_intl_hitter_seasons(session, as_of_year=as_of_year)
     finally:
         session.close()
 
-    if not rows and intl_df.empty:
+    if not rows:
         return pd.DataFrame()
 
     df = pd.DataFrame(rows, columns=[
@@ -546,8 +439,6 @@ def build_hitter_features(
         "fg_fv", "hit_future", "raw_future", "spd_future",
         "fld_future", "game_future",
     ])
-    if not intl_df.empty:
-        df = pd.concat([df, intl_df], ignore_index=True)
 
     # Compute rate stats
     def _bl(r):
@@ -638,16 +529,6 @@ def build_hitter_features(
     df = df.merge(sc_df, on=["player_id", "year"], how="left")
 
     # Aggregate per (player, dev_stage): combine across years AND leagues
-    # Player-level flag: True if the player has any foreign-pro stint
-    # (NPB / KBO / CPBL / LMB) anywhere in their career. Used as a
-    # heavy-weighted comp-distance feature so foreign-pro veterans
-    # (Sasaki, Yamamoto, Senga) match to other foreign-pro veterans
-    # (Darvish, Tanaka, Maeda) rather than to domestic A-ball Draft+0
-    # rows whose ``age_vs_level`` distribution is wildly different.
-    pids_foreign_pro = set(
-        df[df["league"].isin(FOREIGN_PRO_LEAGUES)]["player_id"].unique()
-    )
-
     features = []
     for (pid, stage), g in df.groupby(["player_id", "dev_stage"]):
         total_pa = int(g["pa"].sum())
@@ -718,11 +599,6 @@ def build_hitter_features(
             "is_international": float(pd.isna(top.get("draft_year"))),
             "signed_age": (float(top["signed_age"])
                            if pd.notna(top.get("signed_age")) else np.nan),
-            # True iff this player has any NPB/KBO/CPBL/LMB stint.
-            # Phase 1: kept on rows so build_prospects_table can filter
-            # foreign-pro vets out of the prospects database; the comp-
-            # distance feature was removed.
-            "is_foreign_pro_origin": float(int(pid) in pids_foreign_pro),
 
             # MiLBe-translated production (volume-weighted across leagues)
             "milbe_woba": milbe_woba,
@@ -925,11 +801,10 @@ def build_pitcher_features(
         if as_of_year is not None:
             stmt = stmt.where(Season.year <= as_of_year)
         rows = session.execute(stmt).all()
-        intl_df = _load_intl_pitcher_seasons(session, as_of_year=as_of_year)
     finally:
         session.close()
 
-    if not rows and intl_df.empty:
+    if not rows:
         return pd.DataFrame()
 
     df = pd.DataFrame(rows, columns=[
@@ -941,14 +816,6 @@ def build_pitcher_features(
         "home_runs_allowed", "games_started", "games_pitched",
         "fg_fv", "fb_grade", "cb_grade", "sl_grade", "ch_grade", "cmd_grade",
     ])
-    if not intl_df.empty:
-        # Pitcher main query has the full grade panel; the intl loader
-        # only pulls fg_fv. Pad missing scout columns with NaN so the
-        # concat aligns by name.
-        for col in ("fb_grade", "cb_grade", "sl_grade", "ch_grade",
-                    "cmd_grade"):
-            intl_df[col] = np.nan
-        df = pd.concat([df, intl_df], ignore_index=True)
 
     def _pl(r):
         return PitchingLine(
@@ -1030,11 +897,6 @@ def build_pitcher_features(
     ])
     df = df.merge(sc_df, on=["player_id", "year"], how="left")
 
-    # Player-level foreign-pro flag (see hitter loop comment).
-    pids_foreign_pro = set(
-        df[df["league"].isin(FOREIGN_PRO_LEAGUES)]["player_id"].unique()
-    )
-
     features = []
     for (pid, stage), g in df.groupby(["player_id", "dev_stage"]):
         total_ip = float(g["ip"].sum())
@@ -1080,8 +942,6 @@ def build_pitcher_features(
             "is_international": float(pd.isna(top.get("draft_year"))),
             "signed_age": (float(top["signed_age"])
                            if pd.notna(top.get("signed_age")) else np.nan),
-            # See hitter loop comment.
-            "is_foreign_pro_origin": float(int(pid) in pids_foreign_pro),
 
             "milbe_fip": milbe_fip,
             "milbe_kbb": milbe_kbb,

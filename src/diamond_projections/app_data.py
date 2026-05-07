@@ -218,26 +218,6 @@ except ImportError:
     pass
 
 
-# For foreign-pro vets in their first MLB year(s), the highest
-# dev_stage row is typically a thin MLB sample (e.g., Sasaki at 28 IP)
-# whose translated rate stats are dominated by small-sample noise. The
-# comp model's neighbors at this profile look like flameout MLB
-# rookies, dragging the projection toward Bust despite a NPB peak that
-# was Elite. Walk back to the most recent stage with substantial
-# volume so the headline reflects the player's real signal instead of
-# their first-MLB-year struggles. CLAUDE.md limitation #1 fix
-# (2026-05-06).
-#
-# Thresholds tuned so Yamamoto / Imanaga / Senga / Yoshida (MLB IP /
-# PA in the hundreds-to-thousands) keep their MLB stage, while Sasaki
-# (28 IP at latest, 56 IP at prior) walks back past two thin MLB
-# stages to his most recent NPB stage at 111 IP. 100 IP for pitchers
-# is roughly half a starter season — enough that small-sample
-# sequencing noise has averaged out.
-_FOREIGN_PRO_THIN_STAGE_MIN_IP = 100.0
-_FOREIGN_PRO_THIN_STAGE_MIN_PA = 400
-
-
 def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
     """Pick a single feature row for one player to feed into the comp
     model. Default is the highest ``dev_stage_rank`` row.
@@ -571,13 +551,6 @@ def build_prospects_table(
 
     h_lat = _latest_per_player(hitters)
     h_lat = h_lat[h_lat["year"] >= cutoff]
-    # Phase 1 (pure-prospect): drop foreign-pro veterans (NPB/KBO/CPBL/LMB
-    # alumni) — they're not MiLB-pipeline prospects, they're MLB-ready
-    # imports. Comp pool excludes them too (see ``build_historical_pool``).
-    if "is_foreign_pro_origin" in h_lat.columns:
-        h_lat = h_lat[
-            h_lat["is_foreign_pro_origin"].fillna(0).astype(float) <= 0
-        ]
     # Pitchers who took incidental ABs (NL pitcher batting era) get a
     # hitter feature row built off those ABs. They aren't real hitter
     # prospects — drop the row when the latest stage's primary position
@@ -590,10 +563,6 @@ def build_prospects_table(
         ]
     p_lat = _latest_per_player(pitchers)
     p_lat = p_lat[p_lat["year"] >= cutoff]
-    if "is_foreign_pro_origin" in p_lat.columns:
-        p_lat = p_lat[
-            p_lat["is_foreign_pro_origin"].fillna(0).astype(float) <= 0
-        ]
     # Mirror: drop pitcher feature rows where the player's actual
     # primary position is a hitter slot. (Rare — a position player
     # who threw 1 emergency inning would otherwise show up as a
@@ -1135,16 +1104,10 @@ def build_card_payload(
         "cmd_grade": sg.cmd_grade if sg else None,
         "milbe_factor_is_fallback": bool(row.get("milbe_factor_is_fallback", False)),
         "is_two_way": bool(row.get("is_two_way", False)),
-        # True iff this player has any NPB/KBO/CPBL/LMB row in
-        # international_seasons. Used by the card badge to flag
-        # foreign-pro veterans precisely (not the country+no-draft
-        # heuristic that mis-tagged Japanese amateurs).
-        "is_foreign_pro_origin": bool(row.get("is_foreign_pro_origin", False)),
         # Sample-quality / coverage fields used by the card badges
-        # (Tier 6C #15): "No FV grade", "Foreign-pro veteran",
-        # "MLB-only sample". Surfaced separately from the projection
-        # because they describe the prospect's *data*, not their
-        # outcome distribution.
+        # (Tier 6C #15): "No FV grade", "MLB-only sample". Surfaced
+        # separately from the projection because they describe the
+        # prospect's *data*, not their outcome distribution.
         "total_pa": row.get("total_pa"),
         "total_ip": row.get("total_ip"),
         "highest_level": row.get("highest_level"),

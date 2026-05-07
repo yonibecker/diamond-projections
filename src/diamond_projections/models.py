@@ -66,9 +66,6 @@ class Player(Base):
     seasons = relationship("Season", back_populates="player", cascade="all, delete-orphan")
     mlb_outcome = relationship("MLBOutcome", back_populates="player", uselist=False)
     scouting_grades = relationship("ScoutingGrades", back_populates="player", uselist=False)
-    international_seasons = relationship(
-        "InternationalSeason", back_populates="player", cascade="all, delete-orphan"
-    )
 
 
 class Season(Base):
@@ -315,88 +312,6 @@ class InternationalLeague(Base):
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-
-class InternationalSeason(Base):
-    __tablename__ = "international_seasons"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    player_id = Column(Integer, ForeignKey("players.id"), nullable=False, index=True)
-    year = Column(Integer, nullable=False)
-    league_code = Column(String, nullable=False)
-    team = Column(String)
-    age = Column(Integer)
-    position = Column(String)
-    games = Column(Integer)
-
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    player = relationship("Player", back_populates="international_seasons")
-    batting = relationship(
-        "InternationalBattingStats", back_populates="season", uselist=False
-    )
-    pitching = relationship(
-        "InternationalPitchingStats", back_populates="season", uselist=False
-    )
-
-
-class InternationalBattingStats(Base):
-    __tablename__ = "international_batting_stats"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    international_season_id = Column(
-        Integer, ForeignKey("international_seasons.id"), unique=True, nullable=False
-    )
-
-    pa = Column(Integer)
-    ab = Column(Integer)
-    hits = Column(Integer)
-    doubles = Column(Integer)
-    triples = Column(Integer)
-    home_runs = Column(Integer)
-    rbi = Column(Integer)
-    walks = Column(Integer)
-    strikeouts = Column(Integer)
-    hbp = Column(Integer)
-    sb = Column(Integer)
-    cs = Column(Integer)
-    avg = Column(Float)
-    obp = Column(Float)
-    slg = Column(Float)
-    ops = Column(Float)
-
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    season = relationship("InternationalSeason", back_populates="batting")
-
-
-class InternationalPitchingStats(Base):
-    __tablename__ = "international_pitching_stats"
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    international_season_id = Column(
-        Integer, ForeignKey("international_seasons.id"), unique=True, nullable=False
-    )
-
-    ip = Column(Float)
-    hits_allowed = Column(Integer)
-    runs = Column(Integer)
-    earned_runs = Column(Integer)
-    walks = Column(Integer)
-    strikeouts = Column(Integer)
-    home_runs_allowed = Column(Integer)
-    games_pitched = Column(Integer)
-    games_started = Column(Integer)
-    saves = Column(Integer)
-    era = Column(Float)
-    whip = Column(Float)
-
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-
-    season = relationship("InternationalSeason", back_populates="pitching")
 
 
 # ---------------------------------------------------------------------------

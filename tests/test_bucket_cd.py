@@ -71,8 +71,6 @@ def _make_pool(rows: list[dict]) -> pd.DataFrame:
         "game_future": np.nan, "spd_future": np.nan, "fld_future": np.nan,
         # Tier 6D #22 — signing_bonus_log added to comp distance.
         "signing_bonus_log": np.nan,
-        # Tier 6D — foreign-pro origin flag (defaults to domestic).
-        "is_foreign_pro_origin": 0.0,
         # Step 1d / Step 4 — sample-size + defensive proxies.
         "sample_pa_log": 5.5,
         "pos_def_value": 0.5,

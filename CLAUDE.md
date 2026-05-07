@@ -157,30 +157,74 @@ local watchlist YAML.
 
 ---
 
-## State of the Model (as of 2026-05-06, post-overhaul)
+## State of the Model (as of 2026-05-07, pure-prospect mode)
+
+The project is now **pure MiLB-prospect → MLB projection**. Foreign-
+pro veteran imports (Yamamoto, Senga, Sasaki Roki), two-way special-
+casing, and the Tier 8 observed-outcome adjustment have all been
+removed. The pipeline is: comp model → GBM blend (comp_weight=0.4)
+→ per-bucket Platt calibrator → FV prior. That's the whole model.
 
 **Honest Design A walk-forward AUC** — pool members matured by
 ``as_of_year=2018``, holdout drafts 2014-2018, all features and MiLBe
-factors frozen at 2018. No future leakage from holdout cohort or
-post-cutoff seasons into the pool. The previous "honest" numbers
-(0.883/0.887) were generated with a structurally-leaky setup
-(holdout drafts 2016-2019 paired with current-data features) — the
-current numbers are stricter and lower.
+factors frozen at 2018. No future leakage. 95% bootstrap CIs from
+200-iter resample.
 
-| metric                | hitter    | pitcher   |
-|-----------------------|-----------|-----------|
-| P(MLBer) AUC raw      | 0.700     | 0.688     |
-| P(MLBer) AUC + Tier 8 | **0.984** | **0.992** |
-| P(Star) AUC raw       | **0.911** | 0.814     |
-| P(Star) AUC + Tier 8  | **0.954** | **0.914** |
-| Career WAR RMSE       | 6.71      | 3.67      |
+| metric          | hitter                  | pitcher                 |
+|-----------------|-------------------------|-------------------------|
+| P(MLBer) AUC    | 0.707 [0.662, 0.761]    | 0.694 [0.632, 0.740]    |
+| P(Star) AUC     | **0.918** [0.865, 0.953]| **0.803** [0.667, 0.914]|
+| P(MLBer) Brier  | 0.213                   | 0.242                   |
+| P(Star) Brier   | 0.059                   | 0.033                   |
+| Career WAR RMSE | 6.83                    | 4.07                    |
 
-Star labels also tightened — see "Star definition" below. Across-
-cohort robustness check (as_of=2015/2018/2020) and 95% bootstrap
-CIs in ``data/validation/multi_year_walk_forward.md``: pitcher
-P(Star) ≥ 0.80 at every cohort; hitter P(Star) varies more (0.73
-at 2015, 0.91 at 2018/2020) — pre-Statcast era has thinner
-features.
+These are the production AUCs — what the YOUNG-cap (≤500 PA / ≤200
+IP) prospects table actually sees. The earlier "Tier 8 AUC" numbers
+(~0.95 / 0.99) came from a Bayesian update on already-MLB players'
+rate stats; for a pure-prospect model that's mostly cheating since
+the holdout includes mature MLBers. Pure raw AUCs reflect the model
+honestly.
+
+Across-cohort robustness check (as_of=2015/2018/2020) in
+``data/validation/multi_year_walk_forward.md``: pitcher P(Star) ≥
+0.80 at every cohort; hitter P(Star) varies more (0.73 at 2015, 0.91
+at 2018/2020) — pre-Statcast era has thinner features.
+
+### Pure-prospect mode (Phases 1-4, shipped 2026-05-07)
+
+After the original 9-step overhaul, we narrowed scope to MiLB
+prospects only:
+
+- **Phase 1**: dropped foreign-pro veteran support — `is_foreign_pro_origin`
+  feature (was weight 5.0), the bypass branch in `_calibrated_project`,
+  carve-out in `build_historical_pool`. Foreign-pro vets are filtered
+  out of the prospects table and the comp pool. International
+  *amateur* signings (De Paula, DSL signings) are unaffected — they
+  flow through the standard pipeline via `is_international`.
+- **Phase C**: added `signed_age` feature (age at first pro season,
+  weight 1.5) and bumped `is_international` weight 0.2 → 0.7. Lifted
+  hitter raw P(MLBer) AUC 0.700 → 0.708.
+- **Phase 2**: dropped two-way special-casing — players are now
+  classified by dominant volume (NL pitchers → pitcher, etc.). Under
+  YOUNG cap, only Ohtani would have hit the historical-pool two-way
+  threshold; the special case was dead code.
+- **Phase 3**: removed Tier 8 (observed-outcome adjustment).
+  ``observed_outcome.py`` deleted entirely (~700 lines), along with
+  CLI command, validate `--include-tier8`, related tests, refresh.sh
+  step. Hard floor was unreachable under YOUNG cap; soft update added
+  more noise than signal at small samples.
+- **Phase 4**: deleted `international_*` schema + ingestion. Removed
+  ``international_ingest.py``, ``intl_loader.py``,
+  ``test_international_ingest.py``, ``InternationalSeason`` /
+  ``InternationalBattingStats`` / ``InternationalPitchingStats``
+  model classes, `ingest-international` / `ingest-intl` CLI commands,
+  foreign-pro thresholds in MiLBe, and the foreign-pro bypass +
+  stage-walkback in app_data. Methodology page worked example
+  rewritten as a domestic AAA hitter trace.
+
+Net effect: ~3,000 lines of code removed across modules / tests /
+schema, AUCs published are now production AUCs (no validation-only
+lift), mental model simpler ("comp model + calibrator").
 
 ### Overhaul (shipped 2026-05-06)
 
@@ -271,98 +315,42 @@ whose stuff jumps from velocity gains in the bullpen).
 
 **Active known limitations** (also on Methodology page):
 
-1. **Foreign-pro pipeline + comp pool fixed; Tier 8 helped established
-   vets.** As of 2026-05-03 the `international_*` schema holds 1,797
-   seasons (JPCL/JPPL/KBO/CPBL). MiLBe consumes them in the WLS
-   factor fit; features.py aggregates them per (player, dev_stage).
-   The comp pool now also admits foreign-pro vets (Nomo, Iwakuma,
-   Tanaka, Maeda, Senga, Ryu) regardless of `min_draft_year` and a
-   heavy-weight `is_foreign_pro_origin` distance feature (5.0)
-   routes current foreign-pro prospects to those veteran comps.
+1. **Foreign-pro veterans removed (Phase 1, 2026-05-07).** Yamamoto-,
+   Senga-, Sasaki-Roki-class NPB / KBO / CPBL imports are no longer
+   in the prospects table OR the comp pool — they're MLB-ready
+   imports, not MiLB-pipeline prospects. The bypass logic, the heavy
+   `is_foreign_pro_origin` distance feature (was 5.0), and the
+   stage-selection fallback are all gone. International AMATEUR
+   signings (DSL/FCL) are unaffected.
 
-   **Tier 8 effect (2026-05-05 audit):** for NPB vets who've
-   crossed the MLBer floor (≥200 IP / 500 PA, ≥2 WAR), Tier 8
-   correctly puts them at P(MLBer)=1.0. Verified: Yamamoto (Elite),
-   Imanaga (Starter), Senga (Starter), Yoshida (Starter).
+2. **High-end international amateurs** (de Paula, Acuña-class)
+   benefit from the Phase C signed_age feature (weight 1.5) and
+   the bumped is_international weight (0.7, was 0.2), which routes
+   them to other amateur-signed comps preferentially. FV grades
+   are still mostly NULL for them — Phase B (scrape international
+   FV grades) would close that gap.
 
-   **Stage-selection partial fix (2026-05-06):** for
-   `is_foreign_pro_origin=True` players whose latest stage has
-   <100 IP / <400 PA volume, walk back to the most recent stage
-   with substantive sample. Sasaki now selects Draft+3 (NPB
-   peak, 111 IP, milbe_fip 2.81) instead of Draft+5+ (28 MLB IP).
-   Yamamoto / Imanaga / Senga / Yoshida all stay on Draft+5+
-   (650-2200 vol, well above threshold) — working cases preserved.
-
-   **Foreign-pro NPB-stage bypass (2026-05-06).** When a prospect is
-   `is_foreign_pro_origin=True` AND the selected feature row is at
-   AAA-equivalent (NPB) or below (`level_rank ≤ 5`), `_calibrated_
-   project` skips the GBM blend, the per-bucket Platt calibrator,
-   AND the Tier 8 soft Bayesian update. Only the Tier 8 hard floor
-   fires. Rationale: GBM and per-bucket calibrator both trained on
-   populations that under-represent foreign-pro NPB-stage cases;
-   they over-shrink (Sasaki: 0.002 → 0.484 raw comp output after
-   bypass). MLB-stage foreign-pro vets (level_rank=6) go through
-   the full pipeline as designed — Tier 8 floor handles them.
-
-   **Remaining caveats:**
-
-   - **Foreign-pro calibrator bucket — examined 2026-05-06,
-     deferred.** Pulled the historical FP pool (~159 hitter rows /
-     235 pitcher rows from drafts 2005-2010 with `is_foreign_pro_
-     origin=True`). Their raw P(MLBer) bins show empirical MLBer
-     rate of 29% pitcher / 45% hitter — LOWER than Sasaki's bypass
-     output of 0.484. A learned FP Platt would shrink Sasaki to
-     ~0.30, *worse* for him than the current bypass. Reason: our
-     historical FP pool is from the 2005-2010 NPB→MLB era when
-     evaluations were less reliable; modern NPB signings have
-     higher hit rates. Neither the bypass nor the FP calibrator is
-     fully correct; the bypass is the more user-friendly default.
-     Real fix is era-correcting the FP pool, which needs more
-     marquee-name backfill of the 2014-2020 NPB→MLB transitions
-     (Tanaka, Maeda, Senga, Yamamoto cohort with proper outcomes).
-   - Sugano (35yo NPB ace, MLB rookie 2025) stays at P(MLBer)≈0.01
-     because his Draft+5+ aggregated stage has 1159 IP (above
-     bypass threshold), but those IP are mostly NPB years aggregated
-     under a row labeled `level=MLB`. The volume threshold catches
-     real MLB vets but mis-categorizes him. Could refine by
-     splitting "MLB volume" from "aggregated career volume" — but
-     this is one player, deferred.
-2. **High-end international amateurs** start in bust-dominated
-   populations (DSL/FCL). Partly mitigated by a hand-coded FV →
-   outcome-rate prior (Tier 5 #2). The deeper calibrator bug that
-   compounded this was fixed by Tier 6A. Once historical FV grades
-   are backfilled (Wave 2), a learned `(level_rank, fv_tier)`
-   calibrator can replace the heuristic prior.
 3. **College / Rookie Draft+0 prospects with thin samples** can rank
    higher than their actual signal warrants when their raw `p_mlber`
    lands in the upper segment of the rank-1/2/3 Platt curve (e.g.
-   Jacob Krieg, Rintaro Sasaki Draft+0). Comp-model overfit on thin
-   samples; calibration just propagates it. NULL-league-stint salvage
-   helped (commit d2e7908); the structural fix is more dev_stage-aware
-   comp-distance penalties for thin-sample profiles.
+   Jacob Krieg). Comp-model overfit on thin samples; calibration
+   just propagates it. The Step 1d sample-size distance feature
+   helped at Draft+0 specifically; remaining headroom is in
+   dev_stage-aware comp-distance penalties.
 
 4. **2026 amateur class — name-match over-permissive.** The amateur
-   ingest agent (commit cb0b48c, `amateur_ingest.py`) matches FG
-   2026-draft-board entries to existing Player rows by name. Name
-   collisions between amateur and pro-prospect cohorts cause some
-   pro prospects (e.g. Andrew Painter — drafted 2021, top Phillies
-   prospect) to slip into the amateur pool. The downstream
-   `predict_amateur_class` filter widens to allow batch-ranked
-   prospects (rank > 300) which makes this worse — went from 47 →
-   54 amateur predictions, with ~3 pro contamination. **Fix
-   options:** (a) strengthen the agent's name-match (date-of-birth
-   tie-break) (b) add a `draft_class_year` column on
-   ScoutingGrades to mark which board year the row came from.
-   Deferred — V1 functional, contamination is small.
+   ingest agent (`amateur_ingest.py`) matches FG draft-board entries
+   to existing Player rows by name. Name collisions cause some pro
+   prospects (e.g. Andrew Painter — drafted 2021) to slip into the
+   amateur pool. **Fix options:** (a) strengthen name-match with
+   date-of-birth tie-break, (b) add `draft_class_year` to
+   ScoutingGrades. Deferred — V1 functional, contamination small.
 
-5. **predraft.py heavy weights on draft_round/pick/signing_bonus
-   are wasted for amateurs.** Those features are NaN for amateurs
-   (draft hasn't happened) and SimpleImputer fills with median →
-   all amateurs get identical values in those dimensions, so they
-   contribute zero distance variation in the K-NN. The training
-   pool DOES have varying values, so the model learns from them.
-   Net effect: harmless — amateur K-NN effectively skips those
-   dimensions. Documented; deferred.
+5. **Pre-2005 MLB seasons incomplete (Nomo-class).** Some marquee
+   names from the 1995-2010 era have partial career data in the DB
+   (Nomo: only 2 of 12 MLB seasons). With foreign-pro vets removed
+   from the model this matters less — those players aren't comps
+   anymore — but for any future revisit it's worth knowing.
 
 ---
 
@@ -453,9 +441,9 @@ by expected impact / effort — not in priority order within a group.
   ``player_injuries`` empty, it's effectively dead. Either wire to
   an actual ingest source or remove with a "TODO: injuries" stub.
 - **Tests for orphan modules.** ``api_client``, ``comps``,
-  ``history``, ``ensemble``, ``intl_loader`` lack dedicated test
-  files. Smoke tests cover the integration paths but not unit
-  semantics. Low priority — no observed bugs in these modules.
+  ``history``, ``ensemble`` lack dedicated test files. Smoke
+  tests cover the integration paths but not unit semantics. Low
+  priority — no observed bugs in these modules.
 - **Sample-size comp-distance asymmetry.** ``sample_pa_log`` /
   ``sample_ip_log`` is a symmetric distance — comps with FEWER PA
   than the prospect get penalized just as much as comps with MORE

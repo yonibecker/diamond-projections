@@ -402,9 +402,8 @@ def _find_existing_player(session, fg: dict, synthetic_mlb_id: int,
 
     Two-step: synthetic mlb_id (re-running over the same year), then
     fall back to (name, birth_date) so an amateur who was previously
-    ingested via international_seasons or a different path doesn't
-    get duplicated. Birth-date proximity (1-year window) handles
-    the common FG/MLBAM date drift.
+    ingested via a different path doesn't get duplicated. Birth-date
+    proximity (1-year window) handles the common FG/MLBAM date drift.
     """
     existing = session.execute(
         select(Player).where(Player.mlb_id == synthetic_mlb_id)

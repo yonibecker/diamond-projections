@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 
 # Default walk-forward cohort. as_of_year=2018 trades a slightly
 # shorter pool (drafts ≤ 2010) for a much richer modern feature set
-# (Statcast at MLB, FG prospect lists, complete intl ingest).
+# (Statcast at MLB, FG prospect lists).
 DEFAULT_AS_OF_YEAR = 2018
 DEFAULT_HOLDOUT_LOOKBACK = 5
 DEFAULT_MATURITY_BUFFER = 8

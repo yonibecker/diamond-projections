@@ -1677,20 +1677,6 @@ def ingest_injuries(path: str):
     click.echo(f"Ingested {n} injury rows.")
 
 
-@cli.command("ingest-intl")
-@click.argument("path", type=click.Path(exists=True))
-@click.option("--type", "kind", type=click.Choice(["batting", "pitching"]),
-              default="batting")
-def ingest_intl(path: str, kind: str):
-    """Load NPB/KBO/CPBL/Cuban batting or pitching stats from a CSV."""
-    from diamond_projections.intl_loader import (
-        load_intl_batting_csv, load_intl_pitching_csv,
-    )
-    n = (load_intl_batting_csv(path) if kind == "batting"
-         else load_intl_pitching_csv(path))
-    click.echo(f"Ingested {n} international {kind} rows.")
-
-
 @cli.command("ingest-statcast")
 @click.option("--start", type=int, default=2016, help="First season.")
 @click.option("--end", type=int, default=None, help="Last season (inclusive).")
@@ -1912,61 +1898,6 @@ def ingest_pipeline_class_cmd(year: int, rate_limit_s: float, limit: int):
     click.echo(f"Missing DOB: {report.no_dob_count}, "
                f"missing Height: {report.no_height_count}, "
                f"missing Scouting grades line: {report.no_grades_count}")
-
-
-@cli.command("ingest-international")
-@click.option("--leagues", type=str, default="JPPL,JPCL,KBO,CPBL,LMB",
-              help="Comma-separated BR league codes. JPPL+JPCL=NPB.")
-@click.option("--rate-limit-s", type=float, default=5.0,
-              help="Seconds between BR requests (search + fetch).")
-@click.option("--limit", type=int, default=None,
-              help="Cap candidate count (testing / partial runs).")
-@click.option("--name-seeds-file", type=str, default=None,
-              help="Path to a newline-separated file of player names to "
-                   "ingest in addition to country-based candidates "
-                   "(useful for non-Mexican LMB veterans).")
-@click.option("--only-existing", is_flag=True, default=False,
-              help="Restrict the candidate pool to players who already "
-                   "have at least one international_seasons row. Useful "
-                   "for column backfills (refreshes existing rows in "
-                   "place rather than re-scanning country buckets).")
-def ingest_international_cmd(leagues: str, rate_limit_s: float,
-                             limit: int | None,
-                             name_seeds_file: str | None,
-                             only_existing: bool):
-    """Scrape NPB / KBO / CPBL / LMB stats from Baseball Reference register
-    pages and populate the international_* schema. Idempotent."""
-    from diamond_projections.international_ingest import ingest
-
-    leagues_list = [l.strip().upper() for l in leagues.split(",") if l.strip()]
-    click.echo(f"Ingesting leagues: {leagues_list}")
-    if limit:
-        click.echo(f"  capped at {limit} candidates (test mode)")
-
-    name_seeds: list[str] | None = None
-    if name_seeds_file:
-        with open(name_seeds_file) as f:
-            name_seeds = [
-                line.strip() for line in f
-                if line.strip() and not line.strip().startswith("#")
-            ]
-        click.echo(f"  + {len(name_seeds)} name-seed candidates "
-                   f"from {name_seeds_file}")
-
-    report = ingest(leagues=leagues_list, rate_limit_s=rate_limit_s,
-                    limit=limit, name_seeds=name_seeds,
-                    only_existing=only_existing)
-
-    click.echo()
-    click.echo(f"Candidates: {report.candidates}")
-    click.echo(f"  Resolved BR register IDs: {report.resolved}")
-    click.echo(f"  Pages fetched: {report.fetched_pages}")
-    click.echo(f"  Inserted seasons: {report.inserted_seasons}")
-    click.echo(f"  Inserted stats rows: {report.inserted_stats}")
-    click.echo(f"  Skipped (no register ID): "
-               f"{len(report.skipped_no_register_id)}")
-    click.echo(f"  Skipped (no foreign-pro rows): "
-               f"{len(report.skipped_no_foreign_rows)}")
 
 
 @cli.command("fit-ensemble")

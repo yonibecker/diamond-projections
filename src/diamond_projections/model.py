@@ -503,25 +503,13 @@ def build_historical_pool(
     if max_draft_year is None:
         max_draft_year = int(features_df["effective_draft_year"].max()) - min_years_matured
 
-    # Phase 1 (pure-prospect cleanup): drop the foreign-pro veteran
-    # carve-out. The model is now pure MiLB-prospect → MLB; foreign-pro
-    # vets like Yamamoto / Senga / Tanaka shouldn't be projected by
-    # this model and aren't in the prospects table either. Drop them
-    # from the comp pool too — having them as historical comps for
-    # domestic prospects is mostly noise.
-    is_foreign = features_df.get("is_foreign_pro_origin")
-    if is_foreign is None:
-        foreign_mask = pd.Series(False, index=features_df.index)
-    else:
-        foreign_mask = is_foreign.astype(bool)
-
     in_window = (
         (features_df["effective_draft_year"] >= min_draft_year)
         & (features_df["effective_draft_year"] <= max_draft_year)
     )
 
     pool = features_df[
-        in_window & ~foreign_mask & features_df["has_outcome"]
+        in_window & features_df["has_outcome"]
     ].copy()
 
     # Optional experiment: keep only players who eventually reached at

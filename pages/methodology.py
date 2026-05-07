@@ -22,8 +22,8 @@ Diamond Projections is a baseball-prospect projection model inspired by
 Nick Iacoban's [Watch the Stats](https://buymeacoffee.com/watchthestats)
 in hockey, where NHLe (NHL-equivalency) is used to translate scoring
 between hockey leagues and forecast NHL outcomes. We do the same for
-baseball — translating performance across MiLB levels and selected
-international leagues onto a common MLB scale, then using a
+baseball — translating performance across MiLB levels onto a
+common MLB scale, then using a
 nearest-neighbors comp model to forecast each prospect's MLB outcome.
 """
 )
@@ -72,10 +72,8 @@ Pitcher analog uses two factors per cell — $f^{\\text{FIP}}$ and
 $f^{\\text{K-BB}}$. The factors $f$ are fit by weighted least squares
 (WLS) over all transition equations
 $\\log f_a - \\log f_b = \\log(\\text{stat}_a / \\text{stat}_b)$.
-For the foreign-pro leagues (NPB / KBO / CPBL / LMB), the threshold
-to fit a real factor is lowered to 3 transitions / 3 players (vs 15
-domestically) since cross-league signings are rare. Cells with no
-transitions fall back to level-equivalence priors with Kalman
+Each cell needs 15 transitions / 10 players to use its solved factor;
+otherwise it falls back to level-equivalence priors with Kalman
 shrinkage toward the prior year.
 
 **Step 3 — Comp model (k-nearest neighbors).** For each prospect at
@@ -90,8 +88,8 @@ st.latex(
 )
 st.markdown(
     """
-where $w_k$ is the feature's weight (e.g. 5.0 for `is_foreign_pro_origin`,
-2.0 for `milbe_woba`, lower for height/weight) and $\\sigma_k$ is the
+where $w_k$ is the feature's weight (e.g. 2.0 for `milbe_woba`,
+lower for height/weight) and $\\sigma_k$ is the
 feature's standard deviation across the historical pool. Comps are
 then weighted by $\\text{sim}^2 = e^{-2 \\cdot d / \\bar{d}}$ and
 contribute their tier outcomes:
@@ -199,38 +197,23 @@ and $P(\\text{Star})$, projected career WAR + peak WAR, and the top
 
 ### Worked example: tracing one prospect
 
-Take **Yoshinobu Yamamoto** (RHP, signed by Dodgers from Orix Buffaloes
-in late 2023). Here's how each step transforms his data in 2026:
+Take a generic AAA hitter prospect, drafted Round 1 in 2023, age 22,
+SS, with a Draft+2 stage at AAA. Here's how each step transforms his
+data:
 
-1. **Input.** ~1100 NPB innings (2017-2023, JPPL) + ~660 MLB innings
-   (2024-2026), height 5'10", country = Japan, no FG FV grade.
-2. **MiLBe.** His JPPL years' FIP gets multiplied by the JPPL→MLB
-   factor (~1.13 — fitted from observed Darvish/Tanaka/Maeda
-   transitions, post Wave 3 #2). Effective career milbe_FIP $\\approx$
-   3.07 across his Draft+5+ stage.
-3. **Comp model.** Top 30 nearest neighbors include Senga, Tanaka,
-   Darvish, Maeda, Imanaga, Wei-Yin Chen. Tier mix: ~50% Starter or
-   higher.
-4. **GBM blend.** $P_{\\text{comp}} = 0.66, P_{\\text{GBM}} = 0.71$,
-   $P_{\\text{blend}} = 0.4 \\cdot 0.66 + 0.6 \\cdot 0.71 = 0.69$.
-5. **Calibrator.** Bucket = MLB (rank 6). Platt curve maps $0.69
-   \\to 0.94$.
-6. **FV prior.** No FV grade → no blend. $P = 0.94$ unchanged.
-7. **Tier 8.** mlb_ip = 660, mlb_war = 12.6. Hard floor fires:
-   $P(\\text{MLBer}) = 1.0$. Soft update reshapes the four MLBer
-   tiers using his observed FIP, K%, BB%, lifting Elite mass to
-   ~0.89.
+1. **Input.** 500 PA at AAA, wOBA .380; FG FV = 55; height 6'1".
+2. **MiLBe.** AAA→MLB factor ~0.93 → milbe_wOBA $\\approx$ .353.
+3. **Comp model.** Top 30 nearest neighbors include past Draft+2
+   AAA shortstops with similar milbe_wOBA, K%, BB%. Tier mix: 60%
+   Starter or higher.
+4. **GBM blend.** $P_{\\text{comp}} = 0.55, P_{\\text{GBM}} = 0.62$,
+   $P_{\\text{blend}} = 0.4 \\cdot 0.55 + 0.6 \\cdot 0.62 = 0.59$.
+5. **Calibrator.** Bucket = (rank 5, FV 55). Platt curve maps
+   $0.59 \\to 0.71$.
+6. **FV prior.** FV 55 prior nudges $0.71 \\to 0.74$.
 
-**Final headline:** P(MLBer) = 100%, P(Star) = 89%, role tier = Elite.
-
-A different prospect (Roki Sasaki, 2025 Dodgers signing, ~84 MLB IP
-struggling) would be routed through the **foreign-pro NPB-stage
-bypass** (because his NPB stage gives a more honest signal than 84
-IP of MLB rookie struggles). The bypass skips steps 4 and 5 and
-applies only the Tier 8 hard floor — which doesn't fire (he hasn't
-crossed 200 IP). Result: $P(\\text{MLBer}) \\approx 0.48$ — the raw
-comp output from his peak NPB year, with NPB-vet neighbors. See
-CLAUDE.md limitation #1 for why this is the right routing.
+**Final headline:** P(MLBer) = 74%, P(Star) = 28%, role tier =
+Starter.
 
 ---
 """
@@ -408,21 +391,7 @@ percentile bands shown in the detail panel reflect this directly.
 st.markdown("### Known data gaps")
 st.markdown(
     """
-There are two populations the model has limited insight on. Both stem
-from data the model would benefit from but doesn't yet ingest, not
-from modeling choices.
-
-**NPB / KBO / CPBL veterans.** Players who played their full pre-MLB
-career in foreign professional leagues — Roki Sasaki, Yoshinobu
-Yamamoto, Munetaka Murakami, Kazuma Okamoto, Kodai Senga, etc. —
-appear in the model with **only their MLB-affiliate stints**. The
-schema for foreign-pro stats exists (`international_seasons` and
-friends) but is currently empty: no NPB, KBO, CPBL, or LMB data has
-been ingested. As a result, NPB veterans in their first 1-2 MLB
-seasons read at single-digit MLBer probabilities, even when they
-were dominant in NPB. Until ingestion lands, **read the comp list
-directly** for these prospects rather than the headline probability.
-A scheduled ingestion of foreign-pro stats is queued.
+There is one population the model has limited insight on:
 
 **High-end international amateurs.** Top international free-agent
 signings (Felnin Celesten, Sebastian Walcott, Josue De Paula, Lazaro
