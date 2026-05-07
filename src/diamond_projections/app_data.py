@@ -758,6 +758,16 @@ _PROSPECTS_REQUIRED_COLS = (
 )
 
 
+# Columns that should be bool-typed but come back as int64 from SQLite
+# (SQLite has no native bool type). Pandas 3.x is strict: ``df[int_series]``
+# is label-indexing, not boolean masking, so streamlit pages like
+# ``df[df["is_rookie_eligible"]]`` fail unless we coerce here.
+_PROSPECTS_BOOL_COLS = (
+    "is_rookie_eligible", "is_strict_prospect", "is_young_player",
+    "milbe_factor_is_fallback", "has_current_year_qualifying_sample",
+)
+
+
 def load_prebuilt_prospects() -> pd.DataFrame | None:
     """Read the prebuilt prospects table if present, else return None.
     Caller should fall back to ``build_prospects_table`` on None."""
@@ -776,6 +786,9 @@ def load_prebuilt_prospects() -> pd.DataFrame | None:
                 "rebuilding live.", missing,
             )
             return None
+        for c in _PROSPECTS_BOOL_COLS:
+            if c in df.columns:
+                df[c] = df[c].fillna(0).astype(bool)
         return df
     except Exception as e:  # noqa: BLE001
         logger.warning("load_prebuilt_prospects failed: %s", e)
