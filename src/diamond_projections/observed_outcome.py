@@ -74,12 +74,6 @@ DEFAULT_N0_PITCHER = 200.0  # IP
 _SOFT_GATE_HITTER_PA = 400
 _SOFT_GATE_PITCHER_IP = 50.0
 
-# Two-way exclusion mirrors outcomes.py / features.py.
-# Step 6: must mirror outcomes.py (1000, 200) — see outcomes.py
-# comment on why the earlier (200, 50) was too loose.
-_TWO_WAY_MIN_PA = 1000
-_TWO_WAY_MIN_IP = 200.0
-
 # Maturity buffer for the likelihood-fit pool: a player whose first
 # MLB year is later than (as_of_year - MATURITY_YEARS) hasn't had
 # enough time to accumulate a stable career WAR / tier label.
@@ -630,24 +624,13 @@ def fit_observed_outcome_models(
 ) -> dict[str, ObservedOutcomeLikelihood]:
     """Fit hitter and pitcher likelihoods on a single DB session.
 
-    Two-way players are excluded from BOTH fits — they distort per-tier
-    Gaussians on either side. Mirrors ``outcomes._is_two_way``.
+    Phase 2: dropped the two-way exclusion. Outcome labels now route
+    every player to a single role (batter or pitcher by dominant
+    volume); there's no longer a separate two-way category, so the
+    likelihood fit just sees standard MLB-stage rate stats.
     """
     bat = compute_observed_mlb_batting(session, as_of_year=as_of_year)
     pit = compute_observed_mlb_pitching(session, as_of_year=as_of_year)
-
-    two_way_ids: set[int] = set()
-    if not bat.empty and not pit.empty:
-        joined = bat[["player_id", "mlb_pa"]].merge(
-            pit[["player_id", "mlb_ip"]], on="player_id", how="inner",
-        )
-        two_way = joined[(joined["mlb_pa"] >= _TWO_WAY_MIN_PA)
-                         & (joined["mlb_ip"] >= _TWO_WAY_MIN_IP)]
-        two_way_ids = set(two_way["player_id"].astype(int).tolist())
-
-    if two_way_ids:
-        bat = bat[~bat["player_id"].isin(two_way_ids)].copy()
-        pit = pit[~pit["player_id"].isin(two_way_ids)].copy()
 
     # ``first_mlb_year`` for the maturity buffer. Pulled from the WAR
     # proxy frames which both expose it.

@@ -524,18 +524,6 @@ def build_historical_pool(
         in_window & ~foreign_mask & features_df["has_outcome"]
     ].copy()
 
-    # Two-way players carry a combined-WAR outcome that doesn't represent
-    # either a pure hitter's or a pure pitcher's expected trajectory.
-    # Excluding them from the comp pool removes a small contamination
-    # source (~1-2 players historically) without any meaningful pool size
-    # cost.
-    if "is_two_way" in pool.columns:
-        n_before = len(pool)
-        pool = pool[~pool["is_two_way"].astype(bool)]
-        n_dropped = n_before - len(pool)
-        if n_dropped > 0:
-            logger.info("Excluded %d two-way pool rows", n_dropped)
-
     # Optional experiment: keep only players who eventually reached at
     # least `reached_level_rank` (5 = AAA, 6 = MLB). This trades pool
     # size for comp quality — used to sharpen projections for top

@@ -336,17 +336,6 @@ def compute_pitching_war_proxy(
     return career
 
 
-def _combine_two_way_war(bat_war: float, pitch_war: float) -> float:
-    """Combine batting and pitching WAR for two-way players.
-
-    Uses the larger value as primary and adds a small versatility bonus
-    of 0.5 * the smaller value.
-    """
-    primary = max(bat_war, pitch_war)
-    secondary = min(bat_war, pitch_war)
-    return primary + 0.5 * secondary
-
-
 def label_outcomes(through_year: int | None = None) -> dict:
     """Compute WAR proxies and label all players with MLB outcomes.
 
@@ -479,21 +468,13 @@ def label_outcomes(through_year: int | None = None) -> dict:
         )
 
         # -----------------------------------------------------------------
-        # Build lookups keyed by player_id so we can identify true two-way
-        # players (non-trivial PA AND non-trivial IP). Pitchers with a few
-        # PAs (every pre-2022 NL pitcher) are NOT two-way — they just hit
-        # incidentally.
+        # Build lookups keyed by player_id. Each player is classified as
+        # batter or pitcher by dominant volume (Phase 2: dropped the
+        # two-way special case — the YOUNG cap excludes Ohtani-class from
+        # the prospects table anyway, and only Ohtani ever cleared the
+        # historical-pool two-way threshold). Pitchers with NL-batting
+        # PAs are picked up as pitchers via the volume comparison.
         # -----------------------------------------------------------------
-        # Step 6: tightened from (200, 50) to (1000, 200). The earlier
-        # thresholds caught any NL pitcher with substantial career
-        # batting accumulation (Greinke 654 PA, Kershaw 847 PA, Cole
-        # Hamels 851 PA, etc.) — labeling them "two-way" excluded them
-        # from the pitcher comp pool entirely. With (1000, 200), only
-        # Shohei Ohtani (4329 PA, 527 IP) matches in the historical
-        # pool — the only true two-way MLBer in our data.
-        TWO_WAY_MIN_PA = 1000
-        TWO_WAY_MIN_IP = 200.0
-
         bat_rows: dict[int, pd.Series] = {
             int(r["player_id"]): r for _, r in bat_career.iterrows()
         }
@@ -501,17 +482,6 @@ def label_outcomes(through_year: int | None = None) -> dict:
             int(r["player_id"]): r for _, r in pitch_career.iterrows()
         }
 
-        def _is_two_way(pid: int) -> bool:
-            b = bat_rows.get(pid)
-            p = pitch_rows.get(pid)
-            if b is None or p is None:
-                return False
-            return (int(b["career_pa"]) >= TWO_WAY_MIN_PA
-                    and float(p["career_ip"]) >= TWO_WAY_MIN_IP)
-
-        # Decide each player's primary role.
-        # - True two-way: present in both and both meet the thresholds.
-        # - Otherwise: whichever side has substantially more volume wins.
         def _primary_role(pid: int) -> str:
             b = bat_rows.get(pid)
             p = pitch_rows.get(pid)
@@ -519,10 +489,12 @@ def label_outcomes(through_year: int | None = None) -> dict:
                 return "batter"
             if p is not None and b is None:
                 return "pitcher"
-            # Both sides present but not two-way: pick primary by volume
+            # Both sides present: pick primary by volume.
+            # 1 IP ~ 4.3 PA for a starter; treat 1 IP ~ 3 PA for the
+            # volume comparison so an NL pitcher's incidental PAs
+            # don't outweigh their pitching workload.
             bat_pa = int(b["career_pa"])
             ip = float(p["career_ip"])
-            # Normalize: 1 IP ~ 4.3 PA for a starter; treat 1 IP ~ 3 PA for volume comparison
             if bat_pa >= ip * 3:
                 return "batter"
             return "pitcher"
@@ -534,54 +506,13 @@ def label_outcomes(through_year: int | None = None) -> dict:
         # -----------------------------------------------------------------
         n_mlber_bat = n_star_bat = 0
         n_mlber_pitch = n_star_pitch = 0
-        n_two_way = 0
 
         for pid in all_pids:
             b = bat_rows.get(pid)
             p = pitch_rows.get(pid)
-            two_way = _is_two_way(pid)
-            role = "two_way" if two_way else _primary_role(pid)
+            role = _primary_role(pid)
 
-            if role == "two_way":
-                n_two_way += 1
-                bat_war = float(b["career_war"])
-                pitch_war = float(p["career_war"])
-                career_pa = int(b["career_pa"])
-                career_ip_val = float(p["career_ip"])
-                effective_war = _combine_two_way_war(bat_war, pitch_war)
-                peak_war = max(float(b["peak_war"]), float(p["peak_war"]))
-
-                # Two-way MLBer: qualify via EITHER threshold
-                is_mlber = bool(effective_war >= 2.0 and
-                                (career_pa >= 500 or career_ip_val >= 200))
-                # Star if either rate clears the corresponding threshold
-                bat_rate = (bat_war / (career_pa / 600)) if career_pa > 0 else 0
-                pitch_rate = (pitch_war / (career_ip_val / 200)) if career_ip_val > 0 else 0
-                # Two-way Star: VOLUME-only on either side, mirroring
-                # the single-role hitter and pitcher branches.
-                is_star = bool(is_mlber and (
-                    bat_war >= _BAT_STAR_VOLUME_FLOOR
-                    or pitch_war >= _PITCH_STAR_VOLUME_FLOOR
-                ))
-
-                if is_mlber:
-                    n_mlber_bat += 1  # count as batter for summary
-                if is_star:
-                    n_star_bat += 1
-
-                session.add(MLBOutcome(
-                    player_id=pid,
-                    career_pa=career_pa,
-                    career_ip=career_ip_val,
-                    career_war=effective_war,
-                    peak_season_war=peak_war,
-                    is_mlber=is_mlber,
-                    is_star=is_star,
-                    model_version=MODEL_VERSION,
-                    computed_at=now,
-                ))
-
-            elif role == "batter":
+            if role == "batter":
                 bat_war = float(b["career_war"])
                 career_pa = int(b["career_pa"])
                 peak_war = float(b["peak_war"])

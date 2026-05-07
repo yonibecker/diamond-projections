@@ -156,18 +156,6 @@ def _derive_hitter_age_by_pos_level(
 MIN_PA_STAGE_HITTER = 50
 MIN_IP_STAGE_PITCHER = 20.0
 
-# Two-way detection thresholds — must mirror outcomes.py's
-# TWO_WAY_MIN_PA / TWO_WAY_MIN_IP. A player who clears both is a true
-# two-way prospect (Ohtani, Bubba Chandler-types). Their combined-WAR
-# outcome shouldn't propagate as either a "pure hitter" or "pure
-# pitcher" comp, so we flag them and exclude from the historical pool.
-# Step 6: must mirror outcomes.py (1000, 200). The looser earlier
-# thresholds caught NL pitchers' incidental ABs and pulled them out
-# of the pitcher comp pool.
-_TWO_WAY_MIN_PA = 1000
-_TWO_WAY_MIN_IP = 200.0
-
-
 # Outcome columns attached to feature rows for convenience (used for tier
 # labeling, walk-forward metrics, comp meta). These are NEVER to be included
 # in a model's feature allowlist — doing so leaks the label. `features_only`
@@ -810,11 +798,6 @@ def build_hitter_features(
             "career_pa": int(outcome.career_pa or 0) if outcome else 0,
             "peak_season_war": float(outcome.peak_season_war or 0.0) if outcome else 0.0,
             "has_outcome": outcome is not None,
-            "is_two_way": bool(
-                outcome
-                and (outcome.career_pa or 0) >= _TWO_WAY_MIN_PA
-                and (outcome.career_ip or 0) >= _TWO_WAY_MIN_IP
-            ),
 
             # Statcast (only populated for AAA/MLB seasons ≥ 2015)
             "sc_avg_ev": sc_avg_ev,
@@ -1149,11 +1132,6 @@ def build_pitcher_features(
             "career_ip": float(outcome.career_ip or 0.0) if outcome else 0.0,
             "peak_season_war": float(outcome.peak_season_war or 0.0) if outcome else 0.0,
             "has_outcome": outcome is not None,
-            "is_two_way": bool(
-                outcome
-                and (outcome.career_pa or 0) >= _TWO_WAY_MIN_PA
-                and (outcome.career_ip or 0) >= _TWO_WAY_MIN_IP
-            ),
 
             # Statcast (MLB-only, populated ≥ 2016)
             "sc_avg_fb_velo": sc_fb_velo,

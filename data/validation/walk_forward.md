@@ -1,6 +1,6 @@
 # Walk-forward validation
 
-Generated: 2026-05-06
+Generated: 2026-05-07
 
 Honest Design A walk-forward — pool members matured by ``as_of_year``, holdout drafts in (as_of − lookback, as_of], all features and MiLBe factors frozen at ``as_of_year``. No future leakage from the holdout cohort or post-cutoff seasons into the pool.
 
