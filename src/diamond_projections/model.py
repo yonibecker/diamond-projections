@@ -290,7 +290,15 @@ HITTER_FEATURE_WEIGHTS = {
     "milbe_woba_delta": 0.8,
     "k_pct_delta": 0.5,
     "bb_pct_delta": 0.5,
-    "age_vs_level": 2.5,
+    # Bumped 2.5 -> 4.0 (Top-100 alignment audit, 2026-05-07).
+    # The Top 100 disagreement-with-MLB-Pipeline analysis showed teen
+    # international amateurs at A+/AA (Made, De Vries, Walcott — MLB
+    # ranks #2/#3/#4) were ranking outside our top 100 because the
+    # comp k-NN found busty older comps with similar milbe_wOBA. The
+    # age_vs_level signal is the single strongest separator between
+    # "17yo at AA" (rare and predictive) and "23yo at AA" (typical bust
+    # cohort), and 2.5 weight wasn't enough to outrank milbe_wOBA's 3.0.
+    "age_vs_level": 4.0,
     # Level rank serves two purposes — encoding competition difficulty
     # (already captured by milbe_woba) AND enforcing apples-to-apples
     # comp matching by level. We tried reducing this to 2.0 to remove
@@ -355,7 +363,10 @@ PITCHER_FEATURE_WEIGHTS = {
     "milbe_kbb_delta": 0.6,
     "k_pct_delta": 0.5,
     "bb_pct_delta": 0.5,
-    "age_vs_level": 2.5,
+    # Bumped 2.5 -> 3.5 (Top-100 alignment audit, 2026-05-07). Pitcher
+    # equivalent of the hitter age_vs_level bump. Slightly more modest
+    # since pitcher development trajectories are noisier than hitter.
+    "age_vs_level": 3.5,
     # Pitcher fit was less sensitive to this — reduction from 3.5 to
     # 2.0 cost only 0.010 AUC MLBer, gained 0.012 AUC Star and 0.6
     # WAR RMSE. Kept at 2.0 for pitchers.
@@ -405,7 +416,10 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         "k_pct": 0.6,           "bb_pct": 0.6,
         "iso": 0.6,             "babip": 0.5,
         "hr_rate": 0.6,         "hr_per_9": 0.6,
-        "age_vs_level": 0.8,
+        # Was 0.8x (down-weighted at Draft+0). Lift to 1.2x since at
+        # Draft+0 the prospect's pro stats are thin and age-vs-level is
+        # one of the few strong signals available.
+        "age_vs_level": 1.2,
         "highest_level_rank": 0.8,
         "fg_fv": 1.8,           "hit_future": 1.6,
         "raw_future": 1.5,      "game_future": 1.5,

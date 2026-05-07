@@ -870,8 +870,20 @@ def ingest_scouting_grades(year: int | None = None) -> dict:
     if year is None:
         year = _date.today().year
 
-    url = FANGRAPHS_PROSPECT_API.format(year=year)
-    logger.info("Fetching FanGraphs prospect board: %s", url)
+    # Three URLs: the draft-class board (current draft year), the
+    # prior draft class (signed but not yet promoted to the main
+    # board), and the main "all prospects" board (draft=0). The
+    # all-prospects board surfaces signed international amateurs
+    # (Made, De Vries, Walcott, etc.) — they have no draft year so
+    # draft={year} alone misses them. The prior-year draft URL catches
+    # recently-drafted prospects (Willits, Holliday) whose FV reports
+    # are still under their draft cohort. Union all three, dedup by
+    # FG PlayerId.
+    urls = [
+        FANGRAPHS_PROSPECT_API.format(year=year),
+        FANGRAPHS_PROSPECT_API.format(year=year - 1),
+        FANGRAPHS_PROSPECT_API.format(year=0),
+    ]
 
     # Retry with exponential backoff. FanGraphs occasionally returns 502
     # under load; one retry usually fixes it. We also tighten the failure
@@ -882,31 +894,50 @@ def ingest_scouting_grades(year: int | None = None) -> dict:
         follow_redirects=True,
         headers={"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"},
     )
-    last_error: Exception | None = None
-    prospects = None
-    try:
+
+    def _fetch(url: str) -> list:
+        last_error: Exception | None = None
         for attempt in range(3):
             try:
                 resp = client.get(url)
                 resp.raise_for_status()
-                prospects = resp.json()
-                break
+                return resp.json()
             except (httpx.HTTPError, ValueError) as e:
                 last_error = e
                 wait = 2 ** attempt
                 logger.warning(
-                    "FanGraphs fetch attempt %d/3 failed (%s); retrying in %ds",
-                    attempt + 1, type(e).__name__, wait,
+                    "FanGraphs fetch %s attempt %d/3 failed (%s); retry in %ds",
+                    url, attempt + 1, type(e).__name__, wait,
                 )
                 import time
                 time.sleep(wait)
+        raise RuntimeError(
+            f"FanGraphs fetch {url} failed after 3 attempts: {last_error}"
+        )
+
+    prospects: list | None = None
+    try:
+        all_rows: list = []
+        seen_ids: set[str] = set()
+        for u in urls:
+            logger.info("Fetching FanGraphs prospect board: %s", u)
+            page = _fetch(u)
+            if not isinstance(page, list):
+                raise RuntimeError(
+                    f"Unexpected FanGraphs response shape for {u}: "
+                    f"{type(page).__name__}"
+                )
+            for row in page:
+                pid = str(row.get("PlayerId") or row.get("ID") or "")
+                if pid and pid not in seen_ids:
+                    seen_ids.add(pid)
+                    all_rows.append(row)
+        prospects = all_rows
     finally:
         client.close()
 
     if prospects is None:
-        raise RuntimeError(
-            f"FanGraphs prospect board fetch failed after 3 attempts: {last_error}"
-        )
+        raise RuntimeError("FanGraphs prospect board fetch returned no data")
     if not isinstance(prospects, list):
         raise RuntimeError(
             f"Unexpected FanGraphs response shape: {type(prospects).__name__}, "
@@ -924,14 +955,31 @@ def ingest_scouting_grades(year: int | None = None) -> dict:
 
     session = Session()
     try:
-        # Build lookup: lowercase name -> list of Player records
+        # Build lookup: lowercase name -> list of Player records,
+        # plus a (last_name, birth_date) fallback so e.g. FG's
+        # "Leodalis De Vries" can match our DB's "Leo De Vries"
+        # (MLBAM uses the short form).
         all_players = session.query(Player).all()
         name_lookup: dict[str, list[Player]] = defaultdict(list)
+        last_dob_lookup: dict[tuple[str, str], list[Player]] = defaultdict(list)
         for p in all_players:
             key = p.name_full.strip().lower()
             name_lookup[key].append(p)
+            if p.birth_date:
+                # Index under both the bare last token AND the full
+                # last name (in case a multi-word last name like
+                # "De Vries" comes through). FG's LastName field
+                # keeps "De Vries"; MLBAM stores "Leo De Vries" as
+                # name_full so the bare last token is "vries".
+                tokens = p.name_full.strip().split()
+                last_token = tokens[-1].lower()
+                last_dob_lookup[(last_token, p.birth_date.isoformat())].append(p)
+                if len(tokens) >= 3:
+                    last_two = " ".join(tokens[-2:]).lower()
+                    last_dob_lookup[(last_two, p.birth_date.isoformat())].append(p)
 
         matched = 0
+        matched_via_lastname_dob = 0
         created = 0
         updated = 0
         bonus_backfilled = 0
@@ -958,6 +1006,16 @@ def ingest_scouting_grades(year: int | None = None) -> dict:
                         break
                 if not player:
                     player = candidates[0]  # fallback to first match
+
+            # Last-name + birth-date fallback for international amateurs
+            # whose FG full name is the long-form Spanish (Leodalis) but
+            # whose MLBAM record is the nickname (Leo).
+            if not player and fg_birth:
+                key = (last.lower(), fg_birth.isoformat())
+                lastdob = last_dob_lookup.get(key, [])
+                if len(lastdob) == 1:
+                    player = lastdob[0]
+                    matched_via_lastname_dob += 1
 
             if not player:
                 continue
@@ -1019,12 +1077,16 @@ def ingest_scouting_grades(year: int | None = None) -> dict:
 
         session.commit()
         logger.info(
-            "Scouting grades: %d FG prospects, %d matched, %d created, %d updated, %d bonuses backfilled",
-            len(prospects), matched, created, updated, bonus_backfilled,
+            "Scouting grades: %d FG prospects, %d matched (%d via "
+            "lastname+dob fallback), %d created, %d updated, %d bonuses "
+            "backfilled",
+            len(prospects), matched, matched_via_lastname_dob,
+            created, updated, bonus_backfilled,
         )
         return {
             "total_fg": len(prospects),
             "matched": matched,
+            "matched_via_lastname_dob": matched_via_lastname_dob,
             "created": created,
             "updated": updated,
             "bonus_backfilled": bonus_backfilled,

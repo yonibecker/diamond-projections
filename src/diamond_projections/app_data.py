@@ -218,23 +218,62 @@ except ImportError:
     pass
 
 
+# Volume floors for "trustworthy" dev_stage selection. A stage below
+# these is a thin sample (e.g., a current-year cup of coffee), and
+# projection from it is dominated by small-sample noise. When the
+# highest-rank stage is thin, walk back to the highest-rank stage
+# that clears the floor. Top-100 alignment audit, 2026-05-07.
+_TRUSTED_STAGE_MIN_PA = 200.0
+_TRUSTED_STAGE_MIN_IP = 50.0
+
+
+def _is_trusted_stage(row: pd.Series) -> bool:
+    pa = row.get("total_pa")
+    if pd.notna(pa) and float(pa) >= _TRUSTED_STAGE_MIN_PA:
+        return True
+    ip = row.get("total_ip")
+    if pd.notna(ip) and float(ip) >= _TRUSTED_STAGE_MIN_IP:
+        return True
+    return False
+
+
 def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
     """Pick a single feature row for one player to feed into the comp
-    model. Default is the highest ``dev_stage_rank`` row.
+    model. Prefer the highest-rank dev_stage that clears the volume
+    floor; fall back to the absolute max-rank row if no stage qualifies.
     """
     if player_feat.empty:
         raise ValueError("empty player_feat")
     sorted_g = player_feat.sort_values("dev_stage_rank", ascending=False)
+    for _, row in sorted_g.iterrows():
+        if _is_trusted_stage(row):
+            return row
     return sorted_g.iloc[0]
 
 
 def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
-    """Pick one feature row per player for projection — the row at
-    the highest ``dev_stage_rank`` (their most mature stage)."""
+    """Pick one feature row per player for projection — the highest-rank
+    dev_stage that clears the volume floor (or the max-rank stage if
+    no row qualifies)."""
     if feat.empty:
         return feat
-    idx = feat.groupby("player_id")["dev_stage_rank"].idxmax()
-    return feat.loc[idx]
+    sorted_feat = feat.sort_values(
+        ["player_id", "dev_stage_rank"], ascending=[True, False]
+    )
+    pa = sorted_feat.get("total_pa")
+    ip = sorted_feat.get("total_ip")
+    pa_ok = (pa.fillna(0) >= _TRUSTED_STAGE_MIN_PA) if pa is not None else False
+    ip_ok = (ip.fillna(0) >= _TRUSTED_STAGE_MIN_IP) if ip is not None else False
+    sorted_feat = sorted_feat.assign(_trusted=(pa_ok | ip_ok))
+    # First pass: highest-rank trusted stage per player.
+    trusted = sorted_feat[sorted_feat["_trusted"]].drop_duplicates("player_id")
+    # Fallback: any player without a trusted row gets their max-rank row.
+    fallback = (
+        sorted_feat[~sorted_feat["player_id"].isin(trusted["player_id"])]
+        .drop_duplicates("player_id")
+    )
+    out = pd.concat([trusted, fallback]).drop(columns="_trusted")
+    return out.sort_index()
 
 
 def load_player_meta() -> pd.DataFrame:

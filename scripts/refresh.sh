@@ -75,9 +75,17 @@ PY="${DIAMOND_PYTHON:-python3}"
   #     90-day cohort window slowly empties as the tracked board ages
   #     past the cutoff. Both endpoints are cheap (single FG fetch,
   #     single GraphQL POST) — non-fatal if either is unreachable.
-  echo "--- ingest-amateur-class --year $CURRENT_YEAR"
-  $PY -m diamond_projections.cli ingest-amateur-class --year "$CURRENT_YEAR" \
-      || echo "ingest-amateur-class failed (non-fatal); FG ranks won't refresh"
+  # Pull current draft class plus the prior two — recently-signed
+  # draftees (Willits / Holliday / Griffin / Yesavage) keep their
+  # FG draft-board scouting grades on the class-year board until FG
+  # promotes them to the main prospect board, sometimes a year+ after
+  # signing. Without backfilling prior years, their FV stays NULL and
+  # the comp model's FV-prior nudge can't fire.
+  for AY in "$CURRENT_YEAR" "$((CURRENT_YEAR - 1))" "$((CURRENT_YEAR - 2))"; do
+    echo "--- ingest-amateur-class --year $AY"
+    $PY -m diamond_projections.cli ingest-amateur-class --year "$AY" \
+        || echo "ingest-amateur-class --year $AY failed (non-fatal)"
+  done
   echo "--- ingest-pipeline-class --year $CURRENT_YEAR"
   $PY -m diamond_projections.cli ingest-pipeline-class --year "$CURRENT_YEAR" \
       || echo "ingest-pipeline-class failed (non-fatal); Pipeline ranks won't refresh"
