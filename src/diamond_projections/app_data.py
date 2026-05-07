@@ -1103,7 +1103,6 @@ def build_card_payload(
         "fb_grade": sg.fb_grade if sg else None,
         "cmd_grade": sg.cmd_grade if sg else None,
         "milbe_factor_is_fallback": bool(row.get("milbe_factor_is_fallback", False)),
-        "is_two_way": bool(row.get("is_two_way", False)),
         # Sample-quality / coverage fields used by the card badges
         # (Tier 6C #15): "No FV grade", "MLB-only sample". Surfaced
         # separately from the projection because they describe the

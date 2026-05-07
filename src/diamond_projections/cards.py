@@ -500,8 +500,6 @@ def _draw_bio(ax, y_top, data, fig=None):
     badge_specs = []
     if data.get("milbe_factor_is_fallback"):
         badge_specs.append(("Low-confidence MiLBe", ACCENT_GOLD))
-    if data.get("is_two_way"):
-        badge_specs.append(("Two-way", ACCENT_GREEN))
     # Tier 6B #10. False when the player hasn't cleared the MiLBe
     # sample floor in the current year — their card visually looks
     # like a 2026 projection but is internally 2025-translated.
