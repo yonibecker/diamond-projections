@@ -611,25 +611,42 @@ def _upsert_grades(session, player: Player,
     """Insert or update ScoutingGrades.
 
     Design choice: when an existing FG-sourced ScoutingGrades row is
-    present, DO NOT overwrite. The FG payload is richer (full grade
-    splits, school_type, variance, signing bonus). For Pipeline-only
-    prospects we INSERT a fresh row tagged data_source='mlb_pipeline'.
+    present, DO NOT overwrite the FG-rich fields (full grade splits,
+    school_type, variance, signing bonus). But DO write Pipeline's
+    Overall grade into the dedicated ``pipeline_fv`` column so both
+    scouting houses' headline grades are visible to the model when
+    they disagree (De-Paula-class cases). For Pipeline-only prospects
+    we INSERT a fresh row tagged data_source='mlb_pipeline' with both
+    ``fv`` and ``pipeline_fv`` set to the same value (Pipeline is the
+    only source).
+
     Returns one of: 'created' / 'updated' / 'skipped_fg'.
     """
+    pipeline_overall = grade_kwargs.get("fv")
     existing_sg = session.execute(
         select(ScoutingGrades).where(ScoutingGrades.player_id == player.id)
     ).scalar_one_or_none()
     if existing_sg is None:
-        sg = ScoutingGrades(player_id=player.id, **grade_kwargs)
+        # Pipeline-only — store the same value in both columns so
+        # downstream readers don't need to special-case.
+        kwargs = dict(grade_kwargs)
+        kwargs["pipeline_fv"] = pipeline_overall
+        sg = ScoutingGrades(player_id=player.id, **kwargs)
         session.add(sg)
         return "created"
     if existing_sg.data_source == "fangraphs":
-        # Honor FG as authoritative — see module docstring.
+        # Honor FG as authoritative for the FG-rich fields, but write
+        # Pipeline's Overall into pipeline_fv so disagreements are
+        # available to the comp model.
+        if pipeline_overall is not None:
+            existing_sg.pipeline_fv = pipeline_overall
         return "skipped_fg"
     # Existing row from Pipeline (or another non-FG source) — refresh.
     for k, v in grade_kwargs.items():
         if v is not None:
             setattr(existing_sg, k, v)
+    if pipeline_overall is not None:
+        existing_sg.pipeline_fv = pipeline_overall
     return "updated"
 
 
@@ -765,3 +782,85 @@ def ingest_pipeline_class(
 
     time.sleep(rate_limit_s)
     return report
+
+
+def ingest_pipeline_top100(
+    year: int,
+    rate_limit_s: float = _DEFAULT_RATE_LIMIT_S,
+) -> dict:
+    """Ingest scouting grades from MLB Pipeline's Top 100 prospects list.
+
+    Unlike ``ingest_pipeline_class`` (which works on draft-amateur
+    synthetic IDs), the Top 100 entries carry REAL MLB IDs since
+    they're already-signed pros. We match by mlb_id and write
+    ``pipeline_fv`` (and other Pipeline grades) into the existing
+    ScoutingGrades row — without touching FG-sourced fields.
+
+    Returns counts dict.
+    """
+    logger.info("Fetching MLB Pipeline Top-100: sel-pr-%d-top100", year)
+    entries = fetch_mlb_pipeline_top100(year)
+    logger.info("  parsed %d entries", len(entries))
+
+    counts = {
+        "fetched": len(entries),
+        "matched": 0,
+        "grades_created": 0,
+        "grades_updated": 0,
+        "grades_skipped_fg": 0,
+        "skipped_no_match": 0,
+        "skipped_no_grades": 0,
+    }
+
+    session = Session()
+    try:
+        # mlb_id → Player lookup
+        mlb_to_player: dict[int, Player] = {}
+        for p in session.execute(select(Player)).scalars().all():
+            if p.mlb_id is not None:
+                mlb_to_player[int(p.mlb_id)] = p
+
+        for entry in entries:
+            pe = entry.get("playerEntity") or {}
+            inner = pe.get("player") or {}
+            mlb_id = inner.get("id")
+            if mlb_id is None:
+                counts["skipped_no_match"] += 1
+                continue
+            player = mlb_to_player.get(int(mlb_id))
+            if player is None:
+                counts["skipped_no_match"] += 1
+                continue
+            counts["matched"] += 1
+
+            grade_kwargs = _build_grade_kwargs(entry)
+            if grade_kwargs.get("fv") is None:
+                counts["skipped_no_grades"] += 1
+                continue
+
+            g_status = _upsert_grades(session, player, grade_kwargs)
+            if g_status == "created":
+                counts["grades_created"] += 1
+            elif g_status == "updated":
+                counts["grades_updated"] += 1
+            else:
+                counts["grades_skipped_fg"] += 1
+
+        session.commit()
+        logger.info(
+            "Pipeline Top-100 ingest: matched %d, grades %d created / "
+            "%d updated / %d FG-present (pipeline_fv stamped); "
+            "%d skipped no-match, %d skipped no-grades",
+            counts["matched"], counts["grades_created"],
+            counts["grades_updated"], counts["grades_skipped_fg"],
+            counts["skipped_no_match"], counts["skipped_no_grades"],
+        )
+    except Exception:
+        session.rollback()
+        logger.exception("Pipeline Top-100 ingest commit failed; rolled back.")
+        raise
+    finally:
+        session.close()
+
+    time.sleep(rate_limit_s)
+    return counts

@@ -1923,6 +1923,32 @@ def ingest_pipeline_class_cmd(year: int, rate_limit_s: float, limit: int):
                f"missing Scouting grades line: {report.no_grades_count}")
 
 
+@cli.command("ingest-pipeline-top100")
+@click.option("--year", type=int, default=2026,
+              help="Top-100 selection year (sel-pr-<year>-top100).")
+@click.option("--rate-limit-s", type=float, default=2.5)
+def ingest_pipeline_top100_cmd(year: int, rate_limit_s: float):
+    """Ingest scouting grades from MLB Pipeline's Top 100 prospects list.
+
+    Unlike the draft-class command, these are already-signed pros
+    matched by real MLB ID. Writes ``pipeline_fv`` (and other Pipeline
+    grades) into the existing ScoutingGrades row alongside FG's grades.
+    Targets the De-Paula-class gap where FG and Pipeline disagree.
+    """
+    from diamond_projections.pipeline_ingest import ingest_pipeline_top100
+    if rate_limit_s < 2.5:
+        rate_limit_s = 2.5
+    counts = ingest_pipeline_top100(year=year, rate_limit_s=rate_limit_s)
+    click.echo(f"Fetched: {counts['fetched']}")
+    click.echo(f"  Matched to DB Player: {counts['matched']}")
+    click.echo(f"  ScoutingGrades created: {counts['grades_created']}")
+    click.echo(f"  ScoutingGrades updated: {counts['grades_updated']}")
+    click.echo(f"  ScoutingGrades skipped (FG present, pipeline_fv stamped): "
+               f"{counts['grades_skipped_fg']}")
+    click.echo(f"  Skipped (no DB match): {counts['skipped_no_match']}")
+    click.echo(f"  Skipped (no grades parsed): {counts['skipped_no_grades']}")
+
+
 @cli.command("fit-ensemble")
 def fit_ensemble_cmd():
     """Train the gradient-boosting baseline for each player type and save."""

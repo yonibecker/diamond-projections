@@ -263,7 +263,12 @@ class ScoutingGrades(Base):
     player_id = Column(Integer, ForeignKey("players.id"), unique=True, nullable=False, index=True)
     fg_player_id = Column(String)
     fg_minor_master_id = Column(String)
-    fv = Column(Integer)  # Future Value (20-80 scale)
+    fv = Column(Integer)  # Future Value (20-80 scale, FG-sourced)
+    # MLB Pipeline's Overall grade — second FV source. Stored
+    # alongside FG's fv so disagreements between scouting houses
+    # (De Paula-class cases where Pipeline rates higher than FG) are
+    # visible to the model. NULL until pipeline_ingest writes it.
+    pipeline_fv = Column(Integer)
     ovr_rank = Column(Integer)
     org_rank = Column(Integer)
     # Hitter tool grades (present / future, 20-80 scale)

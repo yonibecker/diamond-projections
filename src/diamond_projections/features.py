@@ -150,29 +150,36 @@ def _derive_hitter_age_by_pos_level(
 
 _ARM_INJURY_TAGS = frozenset({"tj", "shoulder", "elbow", "forearm"})
 
+# Window for "recent" injury aggregates (in years). 2-year window
+# captures TJ-recovery prospects (typically 14-18 month rehab) and
+# excludes long-ago injuries that didn't impede development.
+_RECENT_INJURY_WINDOW_YEARS = 2
+
 _ZERO_INJURY = {
     "il_days_career": 0.0,
     "il_count_career": 0.0,
     "arm_injury_count": 0.0,
     "tj_history": 0.0,
+    "recent_il_days": 0.0,
+    "recent_arm_count": 0.0,
 }
 
 
 def _load_injury_aggregates(
     session, as_of_year: int | None = None,
-) -> dict[int, list[tuple[int, dict[str, float]]]]:
-    """Per-player sorted timeline of cumulative injury aggregates.
+) -> dict[int, list[tuple[int, dict[str, int | float]]]]:
+    """Per-player sorted timeline of *per-year* injury increments.
 
-    Returns ``{player_id: [(year, agg), ...]}`` where each ``agg`` is
-    cumulative through ``year`` and the list is sorted ascending by
-    year. Keyed only on years the player had an injury — callers
-    should use ``_injury_at_year`` to forward-fill to any target year.
+    Returns ``{player_id: [(year, increments), ...]}`` where each
+    ``increments`` is a dict of:
+      - ``days``: IL days that year
+      - ``count``: IL stints that year
+      - ``arm``: arm-related stints that year
+      - ``tj``: TJ events that year
 
-    Aggregate fields:
-      - ``il_days_career``: cumulative IL days
-      - ``il_count_career``: cumulative IL stints
-      - ``arm_injury_count``: cumulative TJ/shoulder/elbow/forearm
-      - ``tj_history``: 0/1 — has had at least one TJ event
+    These are PER-YEAR additions (not cumulative). ``_injury_at_year``
+    aggregates them on demand into both cumulative-career and
+    recent-window views, so a single timeline backs both metrics.
 
     Pass ``as_of_year`` to clip the feed at a cutoff (walk-forward
     freezing).
@@ -191,61 +198,67 @@ def _load_injury_aggregates(
         return {}
 
     # Group rows by (player, year)
-    by_pid_year: dict[tuple[int, int], dict[str, float]] = {}
+    by_pid_year: dict[tuple[int, int], dict[str, int | float]] = {}
     for pid, year, itype, days in rows:
         key = (int(pid), int(year))
         slot = by_pid_year.setdefault(key, {
-            "_days": 0.0, "_count": 0, "_arm": 0, "_tj": 0,
+            "days": 0.0, "count": 0, "arm": 0, "tj": 0,
         })
-        slot["_days"] += float(days or 0)
-        slot["_count"] += 1
+        slot["days"] += float(days or 0)
+        slot["count"] += 1
         if itype:
             t = itype.lower()
             if t in _ARM_INJURY_TAGS:
-                slot["_arm"] += 1
+                slot["arm"] += 1
             if t == "tj":
-                slot["_tj"] += 1
+                slot["tj"] += 1
 
-    # Per-player sorted cumulative timeline
-    out: dict[int, list[tuple[int, dict[str, float]]]] = {}
+    # Per-player sorted timeline of per-year increments
+    out: dict[int, list[tuple[int, dict[str, int | float]]]] = {}
     pid_years: dict[int, list[int]] = {}
     for (pid, year), _ in by_pid_year.items():
         pid_years.setdefault(pid, []).append(year)
     for pid, years in pid_years.items():
         years.sort()
-        cum_days = cum_count = cum_arm = cum_tj = 0
-        timeline = []
-        for year in years:
-            year_agg = by_pid_year[(pid, year)]
-            cum_days += year_agg["_days"]
-            cum_count += year_agg["_count"]
-            cum_arm += year_agg["_arm"]
-            cum_tj += year_agg["_tj"]
-            timeline.append((year, {
-                "il_days_career": cum_days,
-                "il_count_career": float(cum_count),
-                "arm_injury_count": float(cum_arm),
-                "tj_history": 1.0 if cum_tj > 0 else 0.0,
-            }))
-        out[pid] = timeline
+        out[pid] = [(y, by_pid_year[(pid, y)]) for y in years]
     return out
 
 
 def _injury_at_year(
-    timelines: dict[int, list[tuple[int, dict[str, float]]]],
+    timelines: dict[int, list[tuple[int, dict[str, int | float]]]],
     pid: int, year: int,
 ) -> dict[str, float]:
-    """Forward-fill aggregate lookup. Bisect on the player's timeline
-    to find the most recent (year, agg) at or before ``year``.
-    Returns zero-filled dict when the player has no injury history."""
+    """Aggregate a player's injury timeline through ``year`` into
+    cumulative-career and recent-window features.
+
+    Returns zero-filled dict when the player has no injury history.
+    Recent-window covers the last ``_RECENT_INJURY_WINDOW_YEARS``
+    years (inclusive of ``year``).
+    """
     timeline = timelines.get(pid)
     if not timeline:
-        return _ZERO_INJURY
-    import bisect
-    idx = bisect.bisect_right([t[0] for t in timeline], year) - 1
-    if idx < 0:
-        return _ZERO_INJURY
-    return timeline[idx][1]
+        return dict(_ZERO_INJURY)
+    cum_days = cum_count = cum_arm = cum_tj = 0
+    recent_days = recent_arm = 0
+    recent_cutoff = year - _RECENT_INJURY_WINDOW_YEARS
+    for y, inc in timeline:
+        if y > year:
+            break
+        cum_days += inc["days"]
+        cum_count += inc["count"]
+        cum_arm += inc["arm"]
+        cum_tj += inc["tj"]
+        if y >= recent_cutoff:
+            recent_days += inc["days"]
+            recent_arm += inc["arm"]
+    return {
+        "il_days_career": float(cum_days),
+        "il_count_career": float(cum_count),
+        "arm_injury_count": float(cum_arm),
+        "tj_history": 1.0 if cum_tj > 0 else 0.0,
+        "recent_il_days": float(recent_days),
+        "recent_arm_count": float(recent_arm),
+    }
 
 
 # Minimum volume thresholds per dev stage (sum across all leagues in that stage)
@@ -510,6 +523,7 @@ def build_hitter_features(
                 BattingStats.home_runs, BattingStats.walks,
                 BattingStats.strikeouts, BattingStats.hbp,
                 ScoutingGrades.fv,
+                ScoutingGrades.pipeline_fv,
                 ScoutingGrades.hit_future, ScoutingGrades.raw_future,
                 ScoutingGrades.spd_future, ScoutingGrades.fld_future,
                 ScoutingGrades.game_future,
@@ -541,7 +555,8 @@ def build_hitter_features(
         "bats", "primary_position",
         "pa", "ab", "hits", "doubles", "triples", "home_runs",
         "walks", "strikeouts", "hbp",
-        "fg_fv", "hit_future", "raw_future", "spd_future",
+        "fg_fv", "pipeline_fv",
+        "hit_future", "raw_future", "spd_future",
         "fld_future", "game_future",
     ])
 
@@ -801,8 +816,12 @@ def build_hitter_features(
             "signing_bonus_log": (np.log1p(top["signing_bonus"])
                                   if pd.notna(top.get("signing_bonus")) else np.nan),
 
-            # Scouting grades (nullable)
+            # Scouting grades (nullable). FG FV is the primary source;
+            # ``pipeline_fv`` is MLB Pipeline's Overall, populated by
+            # pipeline_ingest as a separate column so disagreements
+            # between scouting houses are visible to the comp model.
             "fg_fv": top.get("fg_fv") if pd.notna(top.get("fg_fv")) else np.nan,
+            "pipeline_fv": top.get("pipeline_fv") if pd.notna(top.get("pipeline_fv")) else np.nan,
             "hit_future": top.get("hit_future") if pd.notna(top.get("hit_future")) else np.nan,
             "raw_future": top.get("raw_future") if pd.notna(top.get("raw_future")) else np.nan,
             "spd_future": top.get("spd_future") if pd.notna(top.get("spd_future")) else np.nan,
@@ -930,6 +949,7 @@ def build_pitcher_features(
                 PitchingStats.strikeouts, PitchingStats.home_runs_allowed,
                 PitchingStats.games_started, PitchingStats.games_pitched,
                 ScoutingGrades.fv,
+                ScoutingGrades.pipeline_fv,
                 ScoutingGrades.fb_grade, ScoutingGrades.cb_grade,
                 ScoutingGrades.sl_grade, ScoutingGrades.ch_grade,
                 ScoutingGrades.cmd_grade,
@@ -957,7 +977,8 @@ def build_pitcher_features(
         "primary_position",
         "ip", "hits_allowed", "earned_runs", "walks", "strikeouts",
         "home_runs_allowed", "games_started", "games_pitched",
-        "fg_fv", "fb_grade", "cb_grade", "sl_grade", "ch_grade", "cmd_grade",
+        "fg_fv", "pipeline_fv",
+        "fb_grade", "cb_grade", "sl_grade", "ch_grade", "cmd_grade",
     ])
 
     def _pl(r):
@@ -1136,6 +1157,7 @@ def build_pitcher_features(
                                   if pd.notna(top.get("signing_bonus")) else np.nan),
 
             "fg_fv": top.get("fg_fv") if pd.notna(top.get("fg_fv")) else np.nan,
+            "pipeline_fv": top.get("pipeline_fv") if pd.notna(top.get("pipeline_fv")) else np.nan,
             "fb_grade": top.get("fb_grade") if pd.notna(top.get("fb_grade")) else np.nan,
             "cb_grade": top.get("cb_grade") if pd.notna(top.get("cb_grade")) else np.nan,
             "sl_grade": top.get("sl_grade") if pd.notna(top.get("sl_grade")) else np.nan,

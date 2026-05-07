@@ -90,6 +90,13 @@ PY="${DIAMOND_PYTHON:-python3}"
   $PY -m diamond_projections.cli ingest-pipeline-class --year "$CURRENT_YEAR" \
       || echo "ingest-pipeline-class failed (non-fatal); Pipeline ranks won't refresh"
 
+  # Pipeline Top-100 (already-signed prospects). Stamps pipeline_fv
+  # onto ScoutingGrades for prospects FG already grades, so the comp
+  # distance can match on FG-vs-Pipeline disagreements.
+  echo "--- ingest-pipeline-top100 --year $CURRENT_YEAR"
+  $PY -m diamond_projections.cli ingest-pipeline-top100 --year "$CURRENT_YEAR" \
+      || echo "ingest-pipeline-top100 failed (non-fatal); pipeline_fv stays stale"
+
   # 1d. Pull current-year IL placements from MLB StatsAPI transactions.
   #     Injuries happen in-season continuously; daily refresh keeps the
   #     comp-distance injury features fresh. Idempotent on tx id —

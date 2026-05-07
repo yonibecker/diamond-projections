@@ -208,8 +208,12 @@ HITTER_COMP_FEATURES = [
     # feature gives the comp distance a way to keep them separate
     # without relying on is_international alone.
     "signed_age",
-    # Scouting grades — nullable, imputed by median per dev stage
-    "fg_fv", "hit_future", "raw_future", "game_future",
+    # Scouting grades — nullable, imputed by median per dev stage.
+    # ``pipeline_fv`` is MLB Pipeline's Overall, separate from FG's
+    # ``fg_fv`` so disagreements between scouting houses are visible
+    # to the kNN. Both are 20-80 scale.
+    "fg_fv", "pipeline_fv",
+    "hit_future", "raw_future", "game_future",
     "spd_future", "fld_future",
     # Signing-bonus signal — log1p($) from the Player.signing_bonus
     # column populated by ``bonus_backfill``. Heavy stage-decay
@@ -277,7 +281,9 @@ PITCHER_COMP_FEATURES = [
     # Scouting grade — nullable, imputed by median per dev stage.
     # fb_grade / cmd_grade are in the schema but not yet populated by our
     # ingestion, so they're omitted until data is available.
-    "fg_fv",
+    # ``pipeline_fv`` is MLB Pipeline's Overall (separate from FG's
+    # ``fg_fv``) so scouting-source disagreements feed into kNN.
+    "fg_fv", "pipeline_fv",
     # Signing-bonus signal (see HITTER_COMP_FEATURES note).
     "signing_bonus_log",
     # Sample-size signal — see HITTER_COMP_FEATURES note. log1p(total_ip).
@@ -287,6 +293,16 @@ PITCHER_COMP_FEATURES = [
     # single strongest "this comp's outcome is weighted by injury
     # luck" indicator we have. Heavy weight on tj_history; lighter
     # on aggregate IL counts.
+    #
+    # NOTE: ``injury_recent_il_days`` and ``injury_recent_arm_count``
+    # are computed at feature-build time but DELIBERATELY NOT in the
+    # comp-distance set. The historical pool's injury data starts at
+    # 2010, so pre-2010 comps look "healthy" (zero recent IL) by
+    # construction — adding recent-window features creates a coverage
+    # asymmetry that regressed pitcher P(MLBer) AUC by 0.014 in
+    # walk-forward (2026-05-07 test). Cumulative tj_history already
+    # captures recent-TJ prospects (TJ flag fires immediately), so
+    # the additional recent signal mostly amplified noise.
     "injury_tj_history",
     "injury_arm_injury_count",
     "injury_il_days_career",
@@ -350,6 +366,7 @@ HITTER_FEATURE_WEIGHTS = {
     # artificially push Anthony-type prospects toward recent, still-
     # developing comps rather than matured 2005-2015 ones.
     "fg_fv": 1.0,
+    "pipeline_fv": 1.0,
     # Scouting-tool weights doubled (Top-100 alignment audit follow-up,
     # 2026-05-07). The De-Paula-class gap (tools-heavy teen prospects
     # ranked low by us, high by MLB Pipeline) is partially because raw
@@ -416,6 +433,7 @@ PITCHER_FEATURE_WEIGHTS = {
     "signed_age": 1.5,
     # Scouting grade — lightweight (see hitter weights comment).
     "fg_fv": 1.0,
+    "pipeline_fv": 1.0,
     # Signing-bonus base weight (Tier 6D #22). Same logic as hitter.
     "signing_bonus_log": 1.0,
     # Sample-size base weight (Step 1d). See hitter comment.
@@ -460,7 +478,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
         # one of the few strong signals available.
         "age_vs_level": 1.2,
         "highest_level_rank": 0.8,
-        "fg_fv": 1.8,           "hit_future": 1.6,
+        "fg_fv": 1.8, "pipeline_fv": 1.8, "hit_future": 1.6,
         "raw_future": 1.5,      "game_future": 1.5,
         # Bonus signal is at peak informativeness pre-debut: it
         # encodes the team's collective scouting view at draft time.
@@ -479,7 +497,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     },
     "Draft+1": {
         "age_adjusted_milbe_woba": 0.85,     "age_adjusted_milbe_fip": 0.85,
-        "fg_fv": 1.4,           "hit_future": 1.2,
+        "fg_fv": 1.4, "pipeline_fv": 1.4, "hit_future": 1.2,
         "signing_bonus_log": 1.4,
         "sample_pa_log": 1.8,   "sample_ip_log": 1.8,
         "pos_def_value": 0.0,   "position_stickiness": 0.0,
@@ -493,7 +511,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+3": {
         "age_adjusted_milbe_woba": 1.15,     "age_adjusted_milbe_fip": 1.15,
         "highest_level_rank": 1.15,
-        "fg_fv": 0.8,
+        "fg_fv": 0.8, "pipeline_fv": 0.8,
         "signing_bonus_log": 0.7,
         # By Draft+3 sample sizes have largely converged; pro rate
         # stats themselves carry the volume signal implicitly.
@@ -504,7 +522,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+4": {
         "age_adjusted_milbe_woba": 1.25,     "age_adjusted_milbe_fip": 1.25,
         "highest_level_rank": 1.25,
-        "fg_fv": 0.6,           "hit_future": 0.6,
+        "fg_fv": 0.6, "pipeline_fv": 0.6, "hit_future": 0.6,
         "signing_bonus_log": 0.5,
         "sample_pa_log": 0.3,   "sample_ip_log": 0.3,
         "pos_def_value": 1.4,   "position_stickiness": 1.3,
@@ -512,7 +530,7 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
     "Draft+5+": {
         "age_adjusted_milbe_woba": 1.30,     "age_adjusted_milbe_fip": 1.30,
         "highest_level_rank": 1.30,
-        "fg_fv": 0.5,           "hit_future": 0.5,
+        "fg_fv": 0.5, "pipeline_fv": 0.5, "hit_future": 0.5,
         # By Draft+5+ the bonus is stale — pro stats own the projection.
         "signing_bonus_log": 0.3,
         "sample_pa_log": 0.2,   "sample_ip_log": 0.2,
