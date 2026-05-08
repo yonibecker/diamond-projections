@@ -197,8 +197,8 @@ def _format_rank(v) -> str:
     return f"#{int(v)}"
 
 
-tab_side, tab_scatter, tab_diff, tab_combined = st.tabs(
-    ["Side-by-side", "Scatter plot", "Disagreements", "Combined table"],
+tab_side, tab_bars, tab_diff, tab_combined = st.tabs(
+    ["Side-by-side", "Rank delta", "Disagreements", "Combined table"],
 )
 
 with tab_side:
@@ -252,67 +252,71 @@ with tab_side:
             height=720,
         )
 
-with tab_scatter:
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import TwoSlopeNorm
+with tab_bars:
+    import altair as alt
 
-    overlap_only = cmp_df[cmp_df["in_both"]].copy()
-    if overlap_only.empty:
-        st.info("No players appear on both lists.")
+    bars_df = cmp_df[cmp_df["in_mlb"] | cmp_df["in_ours"]].copy()
+    if bars_df.empty:
+        st.info("No players to chart.")
     else:
         st.caption(
-            "Each point is a player who appears on both lists. The "
-            "diagonal is perfect agreement; points above-right mean "
-            "we rank them higher than MLB (low rank = better), points "
-            "below-left mean MLB ranks them higher than us. Color "
-            "encodes the rank delta — red = we like more, blue = MLB "
-            "likes more."
+            "One bar per player on either list. Bar length is the rank "
+            "delta — bars to the **right** (mint) are players we rank "
+            "higher than MLB Pipeline; bars to the **left** (red) are "
+            "players MLB ranks higher than us. Off-list players are "
+            f"treated as rank {_TOP_N + 1} for the delta math."
         )
-        fig, ax = plt.subplots(figsize=(8, 8))
-        norm = TwoSlopeNorm(
-            vmin=-_TOP_N, vcenter=0.0, vmax=_TOP_N,
+        bars_df["delta"] = bars_df["rank_delta"].astype(float)
+        bars_df["direction"] = bars_df["delta"].apply(
+            lambda d: "We like more" if d > 0
+            else ("MLB likes more" if d < 0 else "Agree")
         )
-        sc = ax.scatter(
-            overlap_only["mlb_rank"],
-            overlap_only["our_rank"],
-            c=overlap_only["rank_delta"],
-            cmap="RdBu", norm=norm,
-            s=140, alpha=0.85,
-            edgecolors="black", linewidths=0.4,
-        )
-        # Diagonal reference (perfect agreement).
-        ax.plot(
-            [1, _TOP_N], [1, _TOP_N],
-            color="#888", linestyle="--", linewidth=1, alpha=0.5,
-        )
-        ax.set_xlim(0, _TOP_N + 1)
-        ax.set_ylim(_TOP_N + 1, 0)  # reversed: rank 1 at top
-        ax.set_xlabel("MLB Pipeline rank")
-        ax.set_ylabel("Our rank")
-        ax.set_aspect("equal", adjustable="box")
-        ax.set_xticks([1, 25, 50, 75, 100])
-        ax.set_yticks([1, 25, 50, 75, 100])
-        ax.grid(alpha=0.25)
+        bars_df["mlb_rank_disp"] = bars_df["mlb_rank"].map(_format_rank)
+        bars_df["our_rank_disp"] = bars_df["our_rank"].map(_format_rank)
 
-        # Player labels next to each point — with 31 overlapping
-        # players the chart's still readable; no fancy collision
-        # avoidance needed.
-        for _, r in overlap_only.iterrows():
-            label = (r.get("name_mlb") or r.get("name_ours") or "")
-            if not label:
-                continue
-            ax.annotate(
-                label.split()[-1],  # last name only — fits next to the dot
-                xy=(r["mlb_rank"], r["our_rank"]),
-                xytext=(6, -2), textcoords="offset points",
-                fontsize=8, alpha=0.8,
+        # Sort: largest positive delta at top → largest negative at
+        # bottom. Y-axis takes the resulting order.
+        bars_df = bars_df.sort_values("delta", ascending=False).reset_index(drop=True)
+        order = bars_df["name"].tolist()
+
+        # 22px per bar keeps last names readable without crowding;
+        # min height handles the empty-list case cleanly.
+        height = max(360, 22 * len(bars_df))
+
+        chart = (
+            alt.Chart(bars_df)
+            .mark_bar(cornerRadius=4)
+            .encode(
+                y=alt.Y(
+                    "name:N",
+                    sort=order,
+                    title=None,
+                    axis=alt.Axis(labelLimit=180, labelFontWeight="bold"),
+                ),
+                x=alt.X(
+                    "delta:Q",
+                    title="Rank Δ  (positive = we like more)",
+                    scale=alt.Scale(domain=[-_TOP_N, _TOP_N]),
+                ),
+                color=alt.Color(
+                    "direction:N",
+                    scale=alt.Scale(
+                        domain=["We like more", "Agree", "MLB likes more"],
+                        range=["#5EEDB8", "#9AA7BE", "#FF6B7A"],
+                    ),
+                    legend=alt.Legend(title=None, orient="top"),
+                ),
+                tooltip=[
+                    alt.Tooltip("name:N", title="Player"),
+                    alt.Tooltip("mlb_rank_disp:N", title="MLB"),
+                    alt.Tooltip("our_rank_disp:N", title="Ours"),
+                    alt.Tooltip("delta:Q", title="Δ", format=".0f"),
+                    alt.Tooltip("headline:N", title="Projection"),
+                ],
             )
-
-        cbar = fig.colorbar(sc, ax=ax, shrink=0.7,
-                            label="MLB − Ours (rank Δ)")
-        cbar.ax.tick_params(labelsize=8)
-        fig.tight_layout()
-        st.pyplot(fig, width="content")
+            .properties(height=height)
+        )
+        st.altair_chart(chart, use_container_width=True)
 
 with tab_diff:
     st.caption(
