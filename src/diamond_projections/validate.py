@@ -678,9 +678,22 @@ def write_report(
             "",
             "Secondary cohorts test whether the model's accuracy holds "
             "across draft eras. Each row repeats the regime (lookback / "
-            "maturity-buffer / freeze) at a different ``as_of_year``. "
-            "AUC drift between cohorts indicates feature-set bias toward "
-            "one era's data conventions.",
+            "maturity-buffer / freeze) at a different ``as_of_year``.",
+            "",
+            "**Caveat:** AUCs on more recent cohorts are partially "
+            "artifactual. As ``as_of_year`` moves later, holdout-cohort "
+            "career outcomes are still maturing — career WAR ≥ 20 "
+            "(Star threshold) takes 8-10+ years and most 2016-2020 "
+            "draftees haven't had time. Star-rate is sometimes <0.02 in "
+            "the holdout, so AUC is computed against single-digit "
+            "positive-class counts and can swing wildly. Use the most "
+            "recent ``as_of_year`` as a generalization sanity check, "
+            "but anchor the production headline to the oldest cohort "
+            "whose Star rate is in line with the production population "
+            "(typically ``as_of_year`` 6-8 years before today). Pool "
+            "composition does drive a real component of the lift: "
+            "older cohorts have smaller pools and 3-6× less FG-FV "
+            "coverage in the comp population.",
             "",
             "| as_of_year | hitter MLBer AUC | hitter Star AUC | "
             "pitcher MLBer AUC | pitcher Star AUC | n hitter | n pitcher |",

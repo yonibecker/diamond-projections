@@ -172,11 +172,11 @@ factors frozen at 2018. No future leakage. 95% bootstrap CIs from
 
 | metric          | hitter                  | pitcher                 |
 |-----------------|-------------------------|-------------------------|
-| P(MLBer) AUC    | 0.707 [0.662, 0.761]    | 0.694 [0.632, 0.740]    |
-| P(Star) AUC     | **0.918** [0.865, 0.953]| **0.803** [0.667, 0.914]|
-| P(MLBer) Brier  | 0.213                   | 0.242                   |
+| P(MLBer) AUC    | 0.724 [0.681, 0.771]    | 0.687 [0.631, 0.739]    |
+| P(Star) AUC     | **0.916** [0.871, 0.954]| **0.832** [0.694, 0.925]|
+| P(MLBer) Brier  | 0.210                   | 0.240                   |
 | P(Star) Brier   | 0.059                   | 0.033                   |
-| Career WAR RMSE | 6.83                    | 4.07                    |
+| Career WAR RMSE | 6.80                    | 4.11                    |
 
 These are the production AUCs — what the YOUNG-cap (≤500 PA / ≤200
 IP) prospects table actually sees. The earlier "Tier 8 AUC" numbers
@@ -185,10 +185,17 @@ rate stats; for a pure-prospect model that's mostly cheating since
 the holdout includes mature MLBers. Pure raw AUCs reflect the model
 honestly.
 
-Across-cohort robustness check (as_of=2015/2018/2020) in
-``data/validation/multi_year_walk_forward.md``: pitcher P(Star) ≥
-0.80 at every cohort; hitter P(Star) varies more (0.73 at 2015, 0.91
-at 2018/2020) — pre-Statcast era has thinner features.
+**Cross-era validation** — secondary cohort at as_of=2020 also
+runs in ``data/validation/walk_forward.md``. AUCs come out higher
+on 2020 (hitter MLBer 0.760, pitcher Star 0.962) but this is
+PARTIALLY ARTIFACTUAL: 2020 holdout has pitcher Star rate 0.011
+(5 stars in 457 pitchers!) and hitter Star rate 0.037 (15 in 409),
+so the AUC is computed against tiny positive-class counts. Younger
+holdout cohorts haven't accumulated career WAR yet — most stars
+haven't materialized. The 2020 numbers are useful as a
+generalization sanity check but the 2018 cohort remains the
+production-relevant headline. Pool composition does help though:
+2020 pool has 25% more comps and 3x more FG-FV-graded comps.
 
 ### Pure-prospect mode (Phases 1-4, shipped 2026-05-07)
 
@@ -225,6 +232,84 @@ prospects only:
 Net effect: ~3,000 lines of code removed across modules / tests /
 schema, AUCs published are now production AUCs (no validation-only
 lift), mental model simpler ("comp model + calibrator").
+
+### Top-100 alignment + signal additions (shipped 2026-05-07 PM)
+
+After the pure-prospect cleanup, an audit comparing our top 100 to
+MLB Pipeline's surfaced an honest-disagreement gap: only 30/100
+overlap, Spearman ρ = 0.244. A multi-step push closed the gap:
+
+**Top-100 alignment (~commits 6b2f5c6, ff134b3):**
+1. Cleared the stale feature parquet cache — Phase 4 removed intl
+   loaders but didn't invalidate the content-hash, so foreign-pro
+   vets like Murakami (NPB), Okamoto (NPB), Akiyama (NPB), Chan Ho
+   Park were still in the cached prospects table. Cache rebuild
+   removed them from top 100 entirely.
+2. Bumped ``age_vs_level`` weight 2.5 → 4.0 (hitter) / 3.5 (pitcher);
+   Draft+0 stage multiplier 0.8x → 1.2x. Single strongest separator
+   between "17yo at AA" and "23yo at AA."
+3. Volume-floor dev_stage selection: pick highest-rank stage
+   clearing 200 PA / 50 IP, fall back to absolute max-rank only when
+   no stage qualifies. Stops mid-season cup-of-coffee thin samples
+   from overriding prior full-season stages.
+4. Scouting-grade ingest now fetches three FG board URLs:
+   ``draft={year}``, ``draft={year-1}``, ``draft=0`` (all-prospects).
+   Plus last-name + birth-date fallback matching for FG-vs-MLBAM
+   spelling differences ("Leodalis" vs "Leo De Vries").
+   ``refresh.sh`` runs ``ingest-amateur-class`` for current + prior
+   2 years.
+
+**Modeling signals added on top:**
+5. ``age_adjusted_milbe_woba/fip/kbb`` features (commit ff134b3):
+   adds developmental premium of 0.018 wOBA / -0.10 FIP / 0.012 kbb
+   per year young-for-level. Coefficient empirically calibrated from
+   regression of career_WAR ~ milbe + age_premium + interaction on
+   1995-2010 hitter pool. The kNN cannot learn this from neighbor-
+   finding alone — historical pool is sparse on young-for-level
+   prospects, so encoding the premium in the production signal lets
+   it find appropriate elite-producer comps.
+6. **Injury data ingest** (commit ff92c6f): ``injury_ingest.py``
+   parses MLB StatsAPI ``/api/v1/transactions`` IL events. 47,883
+   events ingested across 2010-2026, covering 16,863 distinct
+   players. Per-player cumulative timeline aggregated at
+   feature-build time. New comp-distance features for pitchers
+   (tj_history weight 2.5, arm_injury_count 1.5, il_days_career
+   0.5, il_count_career 0.5) and lighter for hitters (il_days 0.5,
+   il_count 0.3). Pitcher P(Star) AUC 0.810 → 0.835 (+0.025).
+7. ``ingest-pipeline-top100`` path (commit e56dafe): stamps
+   ``pipeline_fv`` onto ScoutingGrades for the 100 already-signed
+   Top-100 prospects (FG kept authoritative for grade splits;
+   pipeline_fv added as parallel field). Real disagreements
+   surfaced — Made FG=37 vs Pipeline=55, Griffin FG=47 vs Pipeline=60.
+8. ``fv_blend = mean(fg_fv, pipeline_fv)`` single column (commit
+   d24f7e8): replaces separate fg_fv + pipeline_fv kNN features.
+   Pipeline_fv has 0% historical-pool coverage so as a separate
+   column it median-imputed uniformly and was inert; the blend
+   inherits fg_fv's 30% pool coverage as the dominant signal while
+   admitting Pipeline data where both exist.
+9. **Recent-injury post-comp adjustment** (commit d24f7e8): an
+   earlier kNN-feature attempt regressed pitcher P(MLBer) AUC by
+   0.014 because pre-2010 historical pool has zero injury coverage,
+   creating an asymmetry. Moving the signal to AFTER the comp
+   model fires sidesteps it — the adjustment doesn't depend on
+   pool injury data, just the prospect's own recent IL history.
+   30-day grace, linear ramp 30→180 days to 0.20 max mass-shift
+   toward Bust. Pitcher-only.
+10. **Cross-era validation cohort** (commit d24f7e8):
+    ``--secondary-cohorts`` CLI flag adds cohort runs at additional
+    ``as_of_year`` values to the report, useful as a generalization
+    sanity check. The 2020 cohort ships in the daily run.
+
+Cumulative AUC progression today (Honest Design A, as_of=2018):
+- Hitter P(MLBer) 0.707 → 0.724 (+0.017)
+- Hitter P(Star)  0.918 → 0.916 (flat)
+- Pitcher P(MLBer) 0.694 → 0.687 (within bootstrap CI; ceiling
+  at ~0.69 across the day's six pitcher-applicable feature changes
+  — strongly suggests MiLB Statcast is the unlock for breaking
+  this floor)
+- Pitcher P(Star) 0.803 → 0.832 (+0.029)
+
+Top-100 vs MLB Pipeline: overlap 30 → 43, Spearman ρ 0.244 → 0.445.
 
 ### Overhaul (shipped 2026-05-06)
 
