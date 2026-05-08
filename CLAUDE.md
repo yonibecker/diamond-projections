@@ -455,19 +455,36 @@ by expected impact / effort — not in priority order within a group.
   to build a robust scraper + wire into the comp distance. Expected
   +0.02-0.05 on pitcher raw P(MLBer) and P(Star) AUC. The single
   largest "real signal we're not using."
-- **MiLB Statcast (2023+).** Statcast rolled out to all MiLB levels
-  in 2023. Savant has the data on player pages but the ``minor=true``
-  CSV endpoint silently returns MLB data — would need StatsAPI-style
-  ingestion by sportId (11=AAA, 12=AA, 13=A+, 14=A, 16=Rookie). 2-4
-  years of MiLB Statcast + a bilateral-gated comp-distance feature
-  would step-change pitch-quality matching for current pitcher
-  prospects. Step 5's enable was MLB-only and didn't move walk-
-  forward at as_of=2018; this would.
-- **Pitcher Statcast 2020 gap (single year).** ``statcast_pitching``
-  has 2016-2025 except 2020 (pandemic-shortened season — most pitchers
-  failed the 100-IP qualification). Loader is healthy; only that one
-  year is genuinely missing. (Earlier note in this section claimed a
-  silent 2016-2019-only gap; that was wrong — 2020 is the lone hole.)
+- **MiLB Statcast (2023+) — confirmed not publicly scrapeable
+  (2026-05-07).** Investigated thoroughly. Savant's CSV / leaderboard
+  endpoints reject `sport_id` / `sportId` / `level` / `league` /
+  `minor` / `minor_id` / `minor_lg` (all silently return MLB data).
+  Per-player page embedded `statcast: [...]` JSON is MLB-only — the
+  `?stats=statcast-r-{hitting|pitching}-milb` URL flavor only changes
+  which UI tab is highlighted; comparison of MLB vs MiLB URL flavors
+  for Skenes returned identical data and Skenes' 2023 AAA season was
+  missing entirely from both. pybaseball 2.2.7 has zero MiLB
+  functions. The MiLB-tab content appears to be standard counting
+  stats (table IDs `pitchingStandardMiLB`, `standard-milb-pitching-
+  stats`), not Statcast. Remaining paths: headless browser to capture
+  the AJAX the MiLB tab fires on click (~3-5h, fragile, no guarantee
+  the response carries Statcast at all), or a paid feed
+  (FanGraphs+ etc.). Moved to "Won't-do without paid data."
+
+- **Pitcher Statcast 2020 backfill ✅ shipped 2026-05-07.**
+  The 60-game 2020 season meant no pitcher reached the loader's
+  hardcoded `min=100` Savant threshold. ``fetch_savant_pitching_
+  leaderboard`` now takes a ``min_threshold`` arg; called with 25
+  for 2020 it landed 217 pitcher rows with all four comp-distance
+  fields (``avg_fb_velo``, ``avg_fb_spin``, ``xera``,
+  ``xwoba_allowed``) populated. Closes the only year-hole in
+  statcast_pitching (2016-2025 now contiguous). Surfaced a
+  recurring footgun: ``_cache_version`` in ``features.py`` keyed
+  on factor / outcome / scouting / max-year counts but NOT on
+  Statcast row counts, so any Statcast ingest required a manual
+  parquet cache clear. Folded ``statcast_batting`` and
+  ``statcast_pitching`` counts into the cache key in the same
+  session — Statcast ingest now auto-invalidates.
 - **Methodology page is stale.** Lines 131 / 294 still reference
   the pre-overhaul "2011-2014 holdout cohort" and the looser
   "200 PA + 50 IP" two-way threshold. Update to reflect Design A
@@ -540,6 +557,9 @@ by expected impact / effort — not in priority order within a group.
 
 - **DRS at AAA / catcher framing** — requires FanGraphs+ paid feed.
 - **Stuff+ at MiLB** — paid feed.
+- **MiLB Statcast (2023+)** — confirmed unscrapeable from public
+  Savant surfaces (2026-05-07; see "MiLB Statcast" entry above).
+  Available via paid feeds; deferred until one is in scope.
 - **Pitch-shape clustering** — marginal beyond existing per-stat
   Statcast bonus.
 - **Year-aware Season.org backfill** — needs PDP-shuffle history

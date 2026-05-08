@@ -51,7 +51,7 @@ SAVANT_BAT_URL = (
 )
 SAVANT_PIT_URL = (
     "https://baseballsavant.mlb.com/leaderboard/custom"
-    "?year={year}&type=pitcher&filter=&min=100&selections="
+    "?year={year}&type=pitcher&filter=&min={min_threshold}&selections="
     "player_id,year,ff_avg_speed,ff_max_speed,ff_avg_spin,"
     "bb_avg_spin,xera,xwoba"
     "&chart=false&x=player_name&y=player_name&r=no&chartType=beeswarm&csv=true"
@@ -159,9 +159,15 @@ def fetch_savant_batting_leaderboard(year: int) -> int:
     return load_batting_csv(tmp_path, source=f"baseball_savant_{year}")
 
 
-def fetch_savant_pitching_leaderboard(year: int) -> int:
+def fetch_savant_pitching_leaderboard(year: int, min_threshold: int = 100) -> int:
     """Fetch one season of pitching Statcast (fastball velo / spin, xERA,
-    xwOBA allowed) from Savant's custom leaderboard."""
+    xwOBA allowed) from Savant's custom leaderboard.
+
+    ``min_threshold`` controls Savant's batters-faced / pitches floor.
+    100 is the default, matching the rest of the catalog. The 2020
+    pandemic-shortened 60-game season needs a relaxed floor (~25) since
+    no pitcher faced 100 batters in such a short window.
+    """
     raw_dir = DATA_DIR / "statcast" / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     raw_path = raw_dir / f"savant_pitching_{year}.csv"
@@ -169,7 +175,9 @@ def fetch_savant_pitching_leaderboard(year: int) -> int:
     if not raw_path.exists():
         try:
             with httpx.Client(timeout=30.0, follow_redirects=True) as client:
-                resp = client.get(SAVANT_PIT_URL.format(year=year))
+                resp = client.get(SAVANT_PIT_URL.format(
+                    year=year, min_threshold=min_threshold,
+                ))
         except Exception as e:
             logger.warning("Savant pitcher fetch failed (%s): %s", year, e)
             return 0

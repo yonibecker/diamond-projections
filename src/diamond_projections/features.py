@@ -404,10 +404,15 @@ def _cache_version() -> str:
         ).scalar() or 0
         n_outcomes = session.execute(select(func.count(MLBOutcome.id))).scalar() or 0
         n_scouting = session.execute(select(func.count(ScoutingGrades.id))).scalar() or 0
+        n_sc_bat = session.execute(select(func.count(StatcastBatting.id))).scalar() or 0
+        n_sc_pit = session.execute(select(func.count(StatcastPitching.id))).scalar() or 0
         max_year = session.execute(select(func.max(Season.year))).scalar() or 0
     finally:
         session.close()
-    key = f"v2_f{n_factors}_o{n_outcomes}_s{n_scouting}_y{max_year}"
+    key = (
+        f"v2_f{n_factors}_o{n_outcomes}_s{n_scouting}"
+        f"_b{n_sc_bat}_p{n_sc_pit}_y{max_year}"
+    )
     return hashlib.md5(key.encode()).hexdigest()[:8]
 
 
