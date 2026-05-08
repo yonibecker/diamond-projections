@@ -485,11 +485,16 @@ by expected impact / effort — not in priority order within a group.
   parquet cache clear. Folded ``statcast_batting`` and
   ``statcast_pitching`` counts into the cache key in the same
   session — Statcast ingest now auto-invalidates.
-- **Methodology page is stale.** Lines 131 / 294 still reference
-  the pre-overhaul "2011-2014 holdout cohort" and the looser
-  "200 PA + 50 IP" two-way threshold. Update to reflect Design A
-  (2014-2018 holdout), volume-only Star definitions, the 1000/200
-  two-way threshold, and the multi-year robustness numbers.
+- **Methodology page Tier 8 removal ✅ shipped 2026-05-07.**
+  Page still had "Step 7 — Tier 8: observed-outcome adjustment"
+  + the hard-floor section, but ``observed_outcome.py`` was
+  deleted in Phase 3 (pure-prospect mode). Removed the entire
+  Step 7 block; the page now reflects the 6-step pipeline that
+  actually runs (input → MiLBe → comp model → GBM blend →
+  calibrator → FV prior). The earlier audit's "lines 131 / 294
+  stale" note was wrong — those lines already had the correct
+  2014-2018 holdout / 1000-200 two-way / volume-only Star
+  references; the real staleness was Tier 8.
 
 ### Medium-impact
 

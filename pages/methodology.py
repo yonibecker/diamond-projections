@@ -155,40 +155,6 @@ the prior dominates when there's no pro signal, fades out as
 pro stats accumulate. $P_{\\text{FV}}$ is itself a learned Platt
 curve fit on `(FV → is_mlber)` per player_type (Wave 3 #1).
 
-**Step 7 — Tier 8: observed-outcome adjustment.** For prospects who
-have already accumulated MLB plate appearances or innings, we apply
-a Bayesian update against per-tier rate-stat likelihoods (Gaussian
-Naive Bayes on WAR/PA, wOBA, K%, ISO for hitters; WAR/IP, FIP, K%,
-BB% for pitchers):
-"""
-)
-st.latex(
-    r"P_{\text{post}}(\text{tier}) \propto "
-    r"P_{\text{prior}}(\text{tier}) \cdot "
-    r"\mathcal{L}(\text{observed stats} \mid \text{tier})^w, \quad "
-    r"w = \frac{n}{n + n_0}"
-)
-st.markdown(
-    """
-where $n$ is observed MLB volume (PA or IP) and $n_0$ is a
-shrinkage strength so a 50-IP hot start can't dominate the prior.
-The soft update only fires above ≥400 PA / 50 IP — small-sample
-rate stats are too noisy below that.
-
-**Hard floor.** A prospect who's crossed the unambiguous-MLBer
-threshold:
-"""
-)
-st.latex(
-    r"P(\text{MLBer}) = 1 \quad \text{if} \quad "
-    r"\text{mlb\_pa} \geq 500 \text{ (or } \text{mlb\_ip} \geq 200) "
-    r"\text{ AND } \text{mlb\_war} \geq 2"
-)
-st.markdown(
-    """
-…has $P(\\text{Bust})$ zeroed and probability mass redistributed
-across the four MLBer tiers. **They ARE an MLBer.**
-
 **Output.** Per-tier probability vector, headline $P(\\text{MLBer})$
 and $P(\\text{Star})$, projected career WAR + peak WAR, and the top
 30 historical comps with similarity scores.
