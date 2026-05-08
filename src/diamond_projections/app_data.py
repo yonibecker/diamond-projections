@@ -446,6 +446,7 @@ def _calibrated_project(
             level_rank=level_rank_now,
             fg_fv=fv_for_prior,
             dev_stage=row.get("dev_stage"),
+            position_group=row.get("position_group"),
         )
 
     # Recent-injury post-comp adjustment (pitcher only). The kNN
@@ -1141,6 +1142,7 @@ def build_card_payload(
                 level_rank=stage_level.get(entry.get("dev_stage")),
                 fg_fv=fg_fv,
                 dev_stage=entry.get("dev_stage"),
+                position_group=row.get("position_group"),
             )
             new_entry = dict(entry)
             for t, k in _TIER_KEY.items():

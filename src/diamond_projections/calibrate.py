@@ -214,9 +214,16 @@ class TierCalibrator:
         self.condition_feature = condition_feature
         self.mlber: _PlattCalibrator | None = None
         self.star: _PlattCalibrator | None = None
-        # Conditional: per-bucket curves
+        # Conditional: per-bucket curves keyed on level_rank only.
         self.mlber_by_bucket: dict[int, _PlattCalibrator] = {}
         self.star_by_bucket: dict[int, _PlattCalibrator] = {}
+        # Per-(level_rank, position_group) curves for hitters. Catchers
+        # at AA make MLB at a different rate than OF at AA; this lets
+        # the calibrator anchor each position to its own positional
+        # base rate. Sparse cells (e.g. catcher at MLB) fall back to
+        # the level-only curve. Empty for pitcher calibrators.
+        self.mlber_by_pos_bucket: dict[tuple[int, str], _PlattCalibrator] = {}
+        self.star_by_pos_bucket: dict[tuple[int, str], _PlattCalibrator] = {}
         # Learned FV→outcome Platts (Wave 3 #1, shipped 2026-05-06).
         # Replace the hand-coded _FV_PRIOR_TABLE when fit. None when
         # backwards-loading an older pickle that predates this field.
@@ -244,6 +251,19 @@ class TierCalibrator:
             return 3
         return int(level_rank)
 
+    def _pos_bucket(
+        self, level_rank: float | None, position_group: str | None,
+    ) -> tuple[int, str] | None:
+        """Compose ``(level_rank, position_group)`` for hitter per-pos
+        lookup. Returns None when position is missing/unknown — caller
+        falls back to the level-only curve."""
+        if position_group is None or pd.isna(position_group):
+            return None
+        pos = str(position_group).upper()
+        if pos not in {"C", "MI", "CI", "OF"}:
+            return None
+        return (self._bucket(level_rank), pos)
+
     def fit(self, predictions: pd.DataFrame, actuals: pd.DataFrame) -> None:
         # Align on (player_id, dev_stage) — historical players contribute
         # one row per developmental stage they reached, not just their
@@ -258,6 +278,10 @@ class TierCalibrator:
                         self.condition_feature]
         if "fg_fv" in actuals.columns:
             actuals_cols.append("fg_fv")
+        # Hitter calibrators carry position_group; pitchers don't.
+        # Presence in the actuals frame is the discriminator.
+        if "position_group" in actuals.columns:
+            actuals_cols.append("position_group")
         merged = predictions.merge(
             actuals[actuals_cols],
             on=["player_id", "dev_stage"],
@@ -304,6 +328,35 @@ class TierCalibrator:
                 " (fallback blanket always fit)",
                 len(self.mlber_by_bucket), len(self.star_by_bucket),
             )
+
+            # Per-(level_rank, position_group) curves for hitters.
+            # Same min-15 floor as the level-only fits — sparse cells
+            # (e.g. catcher at MLB with <15 holdout rows) fall back to
+            # the level-only curve at transform time.
+            if "position_group" in merged.columns:
+                merged["_pos_bucket"] = list(zip(
+                    merged["_bucket"].astype(int),
+                    merged["position_group"].astype(str).str.upper(),
+                ))
+                for (lvl, pos), g in merged.groupby("_pos_bucket"):
+                    if pos not in {"C", "MI", "CI", "OF"}:
+                        continue
+                    if len(g) < 15:
+                        continue
+                    im = _PlattCalibrator()
+                    im.fit(g["p_mlber"].values.astype(float),
+                           g["is_mlber"].astype(float).values)
+                    self.mlber_by_pos_bucket[(int(lvl), pos)] = im
+                    if g["is_star"].sum() >= 5:
+                        ist = _PlattCalibrator()
+                        ist.fit(g["p_star"].values.astype(float),
+                                g["is_star"].astype(float).values)
+                        self.star_by_pos_bucket[(int(lvl), pos)] = ist
+                logger.info(
+                    "Per-position buckets: %d MLBer + %d Star",
+                    len(self.mlber_by_pos_bucket),
+                    len(self.star_by_pos_bucket),
+                )
 
         logger.info(
             "Calibrated on %d samples (mlber rate=%.3f, star rate=%.3f)",
@@ -367,22 +420,46 @@ class TierCalibrator:
                     float(fv_star.predict(arr)[0]))
         return _fv_prior(fv)
 
-    def transform_mlber(self, p: float, level_rank: float | None = None) -> float:
-        if self.conditional and self.mlber_by_bucket and level_rank is not None:
-            bucket = self._bucket(level_rank)
-            im = self.mlber_by_bucket.get(bucket)
-            if im is not None:
-                return float(im.predict(np.array([p]))[0])
+    def transform_mlber(
+        self, p: float,
+        level_rank: float | None = None,
+        position_group: str | None = None,
+    ) -> float:
+        if self.conditional:
+            # Per-(level, pos) takes precedence when fit is available.
+            if self.mlber_by_pos_bucket and level_rank is not None:
+                pb = self._pos_bucket(level_rank, position_group)
+                if pb is not None:
+                    im = self.mlber_by_pos_bucket.get(pb)
+                    if im is not None:
+                        return float(im.predict(np.array([p]))[0])
+            # Fall back to level-only.
+            if self.mlber_by_bucket and level_rank is not None:
+                bucket = self._bucket(level_rank)
+                im = self.mlber_by_bucket.get(bucket)
+                if im is not None:
+                    return float(im.predict(np.array([p]))[0])
         if self.mlber is None:
             return p
         return float(self.mlber.predict(np.array([p]))[0])
 
-    def transform_star(self, p: float, level_rank: float | None = None) -> float:
-        if self.conditional and self.star_by_bucket and level_rank is not None:
-            bucket = self._bucket(level_rank)
-            ist = self.star_by_bucket.get(bucket)
-            if ist is not None:
-                return float(ist.predict(np.array([p]))[0])
+    def transform_star(
+        self, p: float,
+        level_rank: float | None = None,
+        position_group: str | None = None,
+    ) -> float:
+        if self.conditional:
+            if self.star_by_pos_bucket and level_rank is not None:
+                pb = self._pos_bucket(level_rank, position_group)
+                if pb is not None:
+                    ist = self.star_by_pos_bucket.get(pb)
+                    if ist is not None:
+                        return float(ist.predict(np.array([p]))[0])
+            if self.star_by_bucket and level_rank is not None:
+                bucket = self._bucket(level_rank)
+                ist = self.star_by_bucket.get(bucket)
+                if ist is not None:
+                    return float(ist.predict(np.array([p]))[0])
         if self.star is None:
             return p
         return float(self.star.predict(np.array([p]))[0])
@@ -393,6 +470,7 @@ class TierCalibrator:
         level_rank: float | None = None,
         fg_fv: float | int | None = None,
         dev_stage: str | None = None,
+        position_group: str | None = None,
     ) -> dict[str, float]:
         """Apply calibration to a full tier-probability dict.
 
@@ -410,8 +488,12 @@ class TierCalibrator:
         raw_mlber = sum(v for t, v in probs.items() if t != "Bust")
         raw_star = probs.get("Elite", 0) + probs.get("All-Star", 0)
 
-        cal_mlber = self.transform_mlber(raw_mlber, level_rank=level_rank)
-        cal_star = self.transform_star(raw_star, level_rank=level_rank)
+        cal_mlber = self.transform_mlber(
+            raw_mlber, level_rank=level_rank, position_group=position_group,
+        )
+        cal_star = self.transform_star(
+            raw_star, level_rank=level_rank, position_group=position_group,
+        )
 
         # FV-conditioned scouting prior. Applied AFTER isotonic so the
         # blend operates on already-calibrated probabilities (which are

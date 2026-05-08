@@ -872,6 +872,7 @@ def generate_cards(player: str | None, player_id: int | None,
                     level_rank=level_rank_now,
                     fg_fv=row.get("fg_fv"),
                     dev_stage=row.get("dev_stage"),
+                    position_group=row.get("position_group"),
                 )
             proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
             proj["p_star"] = (
@@ -915,6 +916,7 @@ def generate_cards(player: str | None, player_id: int | None,
                         level_rank=entry_level,
                         fg_fv=fg_fv,
                         dev_stage=entry.get("dev_stage"),
+                        position_group=row.get("position_group"),
                     )
                     new_entry = dict(entry)
                     for t, k in _TIER_KEY.items():

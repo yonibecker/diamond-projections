@@ -516,12 +516,17 @@ by expected impact / effort — not in priority order within a group.
   2014-2018 holdout, so the test set has to be constructed
   manually (e.g., backtesting projections for Yamamoto / Senga /
   Imanaga at their NPB peaks against their actual MLB outcomes).
-- **Per-position calibrator.** Calibrator is keyed on
-  ``(level_rank, fv_tier)`` only. Adding ``position_group``
-  (C/MI/CI/OF) for hitters would let catchers be calibrated against
-  the catcher-specific MLBer rate (positionally adjusted) rather
-  than the global hitter rate. Stage 3's tier threshold work was
-  pool-side; this would be calibrator-side. ~1-2h.
+- **Per-position calibrator ✅ shipped 2026-05-07.** Hitter
+  calibrator now fits an additional ``(level_rank, position_group)``
+  Platt curve per cell with a min-15-row floor; sparse cells
+  (e.g. catcher at MLB) fall back to the level-only curve, then
+  blanket. Pitchers unchanged (no position_group). Brier on the
+  2014-2018 hitter holdout (n=2208): blanket 0.1786 → level-only
+  0.1757 → **level+pos 0.1717** (-2.3% relative). All four
+  positions improve, catchers most (-0.0061). Largest single
+  effect: AA catchers at raw P(MLBer)=0.50 calibrate to 0.517
+  vs the level-only 0.367. Walk-forward AUC unchanged
+  (calibration-invariant by design).
 - **Position-stratified walk-forward report.** The current report
   has stage-stratified AUC; adding position-stratified would let
   us see which position groups the model is best/worst at. Would
