@@ -1118,6 +1118,28 @@ def build_card_payload(
     # every stage's calibration is now just the per-bucket Platt
     # transform applied to that stage's raw tier probs.
     history = build_odds_history(model, feats, int(player_id), n_comps=n_comps)
+    # Apply the same volume-floor filter that `_pick_projection_row`
+    # uses for the headline. Without this, a thin-sample current-year
+    # stage (e.g., one month into the new season) shows a noisy bust-
+    # heavy projection in the trajectory even though the headline
+    # correctly falls back to the prior trusted stage — exactly the
+    # Marcelo Mayer Draft+5+ 92-PA → 69% bust artifact. Fall back to
+    # the full history if the player has zero trusted stages so we
+    # never blank the trajectory entirely.
+    player_rows = feats[feats["player_id"] == int(player_id)]
+    pa_by_stage = dict(zip(player_rows["dev_stage"], player_rows.get("total_pa", [])))
+    ip_by_stage = dict(zip(player_rows["dev_stage"], player_rows.get("total_ip", [])))
+    def _stage_trusted(stage: str) -> bool:
+        pa = pa_by_stage.get(stage)
+        if pa is not None and not pd.isna(pa) and float(pa) >= _TRUSTED_STAGE_MIN_PA:
+            return True
+        ip = ip_by_stage.get(stage)
+        if ip is not None and not pd.isna(ip) and float(ip) >= _TRUSTED_STAGE_MIN_IP:
+            return True
+        return False
+    trusted_history = [h for h in history if _stage_trusted(h["dev_stage"])]
+    if trusted_history:
+        history = trusted_history
     if calibrator is not None and history:
         _TIER_KEY = {
             "Elite": "p_elite", "All-Star": "p_allstar",
