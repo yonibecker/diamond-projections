@@ -63,13 +63,41 @@ def _name_lookup() -> dict[int, str]:
     return name_lookup()
 
 
+def _model_artifact_stamp() -> float:
+    """A cache-buster — the latest mtime across the comp model,
+    calibrator, and GBM pickles. Pass it as a kwarg to Streamlit-
+    cached helpers so a model retrain (e.g., from an offseason
+    ``refresh.sh``) invalidates the cached card PNG / projection,
+    instead of serving the pre-retrain render until the cloud
+    container restarts. Audit fix 2026-05-13.
+    """
+    import os
+    paths = [
+        "data/models/hitter_comp_model.pkl",
+        "data/models/pitcher_comp_model.pkl",
+        "data/models/hitter_calibrator.pkl",
+        "data/models/pitcher_calibrator.pkl",
+        "data/models/hitter_gbm.pkl",
+        "data/models/pitcher_gbm.pkl",
+    ]
+    mtimes = []
+    for p in paths:
+        try:
+            mtimes.append(os.path.getmtime(p))
+        except OSError:
+            continue
+    return max(mtimes) if mtimes else 0.0
+
+
 @st.cache_data(show_spinner="Projecting…")
-def _project_for(player_id: int, player_type: str) -> dict | None:
+def _project_for(player_id: int, player_type: str,
+                  _cache_buster: float = 0.0) -> dict | None:
     return project_one(int(player_id), player_type, n_comps=30)
 
 
 @st.cache_data(show_spinner="Rendering card…")
-def _card_path(player_id: int, player_type: str) -> str | None:
+def _card_path(player_id: int, player_type: str,
+                _cache_buster: float = 0.0) -> str | None:
     p = render_card_to_path(int(player_id), player_type)
     return str(p) if p else None
 
@@ -456,7 +484,8 @@ def _render_top_card_viewer(
     r = full.iloc[0]
     player_type = r["player_type"]
 
-    proj = _project_for(int(pid), player_type)
+    _buster = _model_artifact_stamp()
+    proj = _project_for(int(pid), player_type, _cache_buster=_buster)
     if proj is None:
         st.warning(f"No feature data for {r['name']}.")
         return
@@ -486,7 +515,8 @@ def _render_top_card_viewer(
     card_col, tools_col = st.columns([0.42, 0.58], gap="large")
 
     with card_col:
-        card_path_str = _card_path(int(pid), player_type)
+        card_path_str = _card_path(int(pid), player_type,
+                                    _cache_buster=_buster)
         if card_path_str and Path(card_path_str).exists():
             st.image(card_path_str, width="stretch")
             st.download_button(
@@ -661,7 +691,9 @@ def _render_compare(player_ids: list[int], current_df: pd.DataFrame) -> None:
     if len(rows) < 2:
         return
 
-    projs = [_project_for(int(pid), r["player_type"]) for r, pid in rows]
+    _buster = _model_artifact_stamp()
+    projs = [_project_for(int(pid), r["player_type"], _cache_buster=_buster)
+             for r, pid in rows]
     n = len(rows)
 
     st.subheader(f"Compare — {n} prospects")

@@ -176,8 +176,13 @@ fi
   fi
 
   # 6. Re-render top-100 cards.
+  # Generate 200 per player type (400 total) so the deployed app
+  # serves fresh cards for everyone in the typical Top-100 + the
+  # "next 100" most-likely-to-be-viewed prospects. Streamlit's
+  # ``_card_path`` cache-buster also re-renders on-demand whenever
+  # model artifacts change, so this is a warm-cache pre-render.
   echo "--- generate-cards"
-  $PY -m diamond_projections.cli generate-cards --top-n 100
+  $PY -m diamond_projections.cli generate-cards --top-n 200
 
   # 7. Rebuild rankings and org-strength boards.
   echo "--- rankings + org-strength"
