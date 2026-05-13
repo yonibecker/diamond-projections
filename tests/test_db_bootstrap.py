@@ -15,6 +15,8 @@ from unittest import mock
 
 import pytest
 
+import pytest
+
 
 class TestReadToken:
     def test_env_var_wins(self, monkeypatch):
@@ -44,13 +46,34 @@ class TestVerifyDbIntegrity:
         from diamond_projections.db_bootstrap import _verify_db_integrity
         db = tmp_path / "good.db"
         conn = sqlite3.connect(str(db))
-        conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY)")
-        conn.execute("INSERT INTO t VALUES (1)")
+        # Create the full set of core tables the bootstrap requires.
+        # Schema details don't matter here — just the table names.
+        for tbl in ("players", "seasons", "batting_stats", "pitching_stats",
+                    "mlb_outcomes", "league_season_factors",
+                    "cached_prospects_table"):
+            conn.execute(f"CREATE TABLE {tbl} (id INTEGER PRIMARY KEY)")
         conn.commit()
         conn.close()
         # Should not raise
         _verify_db_integrity(db)
         assert db.exists()
+
+    def test_raises_on_missing_core_table(self, tmp_path):
+        """A SQLite file that passes integrity_check but is missing
+        core tables (e.g. from a truncated streaming download) should
+        be rejected and removed."""
+        from diamond_projections.db_bootstrap import _verify_db_integrity
+        db = tmp_path / "partial.db"
+        conn = sqlite3.connect(str(db))
+        # Only some core tables — simulates partial decompression
+        # writing the first N pages then cutting off.
+        conn.execute("CREATE TABLE players (id INTEGER PRIMARY KEY)")
+        conn.execute("CREATE TABLE seasons (id INTEGER PRIMARY KEY)")
+        conn.commit()
+        conn.close()
+        with pytest.raises(RuntimeError, match="core tables are missing"):
+            _verify_db_integrity(db)
+        assert not db.exists()
 
     def test_raises_on_truncated_db(self, tmp_path):
         """A truncated SQLite file fails integrity_check; the bootstrap
@@ -74,9 +97,13 @@ class TestEnsureDbFastPath:
         from diamond_projections.db_bootstrap import ensure_db
 
         db = tmp_path / "diamond.db"
-        # Make a real (empty schema) SQLite DB so the file is non-zero
+        # Build a DB with the core tables ``_verify_db_integrity``
+        # expects, so the fast path doesn't fall through to bootstrap.
         conn = sqlite3.connect(str(db))
-        conn.execute("CREATE TABLE t (id INTEGER)")
+        for tbl in ("players", "seasons", "batting_stats", "pitching_stats",
+                    "mlb_outcomes", "league_season_factors",
+                    "cached_prospects_table"):
+            conn.execute(f"CREATE TABLE {tbl} (id INTEGER PRIMARY KEY)")
         conn.commit()
         conn.close()
         assert db.stat().st_size > 0

@@ -193,14 +193,25 @@ def _download_and_decompress(asset_api_url: str, token: str,
 
 
 def _verify_db_integrity(db_path: Path) -> None:
-    """Run ``PRAGMA integrity_check`` against the SQLite DB. Raises
-    ``RuntimeError`` if the file isn't a valid SQLite DB or if the
-    integrity check fails."""
+    """Validate the on-disk SQLite database.
+
+    Runs ``PRAGMA integrity_check`` AND verifies the core tables are
+    present. The table-presence check catches truncated downloads —
+    gzip's streaming decompression silently writes a partial DB when
+    the HTTP stream cuts off mid-transfer, integrity_check passes on
+    a partial-but-valid SQLite file, and the deployed app crashes
+    hours later at first query (audit fix 2026-05-13).
+    """
     import sqlite3
     try:
         conn = sqlite3.connect(str(db_path))
         try:
             result = conn.execute("PRAGMA integrity_check").fetchone()
+            present = {
+                row[0] for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )
+            }
         finally:
             conn.close()
     except sqlite3.DatabaseError as e:
@@ -219,6 +230,19 @@ def _verify_db_integrity(db_path: Path) -> None:
         raise RuntimeError(
             f"DB integrity check failed: {result!r}. "
             f"Removed {db_path}; will re-download on next call."
+        )
+
+    expected = {
+        "players", "seasons", "batting_stats", "pitching_stats",
+        "mlb_outcomes", "league_season_factors", "cached_prospects_table",
+    }
+    missing = expected - present
+    if missing:
+        db_path.unlink(missing_ok=True)
+        raise RuntimeError(
+            f"DB integrity check passed but {len(missing)} core tables "
+            f"are missing: {sorted(missing)}. Likely a truncated "
+            f"snapshot download. Removed {db_path}; will re-download."
         )
 
 
@@ -257,14 +281,26 @@ def ensure_db(db_path: Path | None = None) -> Path:
     is needed but no token is configured.
     """
     db_path = db_path or _DEFAULT_DB_PATH
-    stamp_file = db_path.parent.parent / "refresh_stamp.txt"
+    # Stamp file sits next to the DB at ``data/refresh_stamp.txt`` —
+    # ``refresh.sh`` writes it there. Previously this read
+    # ``parent.parent`` which pointed at PROJECT_ROOT and never found
+    # the stamp, masking on-disk-release-tag mismatches.
+    stamp_file = db_path.parent / "refresh_stamp.txt"
     on_disk_tag = _on_disk_release_tag(stamp_file)
 
     # Fast path: DB present + no bootstrap stamp = local-dev DB the
-    # user maintains via ``refresh.sh``. Don't touch it.
+    # user maintains via ``refresh.sh``. Validate it has the expected
+    # tables before trusting it — a partial DB left over from a prior
+    # truncated bootstrap should be discarded so the next call re-
+    # downloads cleanly.
     if (db_path.exists() and db_path.stat().st_size > 0
             and on_disk_tag is None):
-        return db_path
+        try:
+            _verify_db_integrity(db_path)
+            return db_path
+        except RuntimeError as e:
+            logger.warning("on-disk DB rejected by integrity check (%s); "
+                           "falling through to bootstrap", e)
 
     token = _read_token()
     if not token:
