@@ -361,6 +361,112 @@ def validate_model(
     }
 
 
+def validate_model_e2e(
+    player_type: str = "hitter",
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    n_comps: int = 30,
+) -> dict:
+    """End-to-end walk-forward — runs the FULL production pipeline
+    (comp + GBM blend + Platt calibrator + FV prior) on the holdout
+    instead of raw comp output.
+
+    Use this when tuning anything DOWNSTREAM of the comp model:
+    GBM blend weight, FV prior weights, calibrator config. The raw-
+    comp walk-forward (``validate_model``) is structurally invariant
+    under those changes (monotone transforms preserve AUC). The E2E
+    AUC reflects the final ``p_mlber`` users see.
+
+    Honest design: a fresh CompModel is fit on the walk-forward pool;
+    the GBM and calibrator come from the production pickles. The
+    production calibrator was fit on drafts ~2014-2017 with as_of=
+    today, which OVERLAPS the test holdout (drafts 2014-2018) — so
+    there is some look-ahead from the labeled cohort into calibrator
+    parameters. The leakage is bounded (label-only, no holdout-row
+    features), but the E2E AUC should be read as an upper bound on
+    production discrimination, not a strictly honest measurement.
+    """
+    from diamond_projections.app_data import _calibrated_project
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm
+
+    features = _build_frozen_features(player_type, as_of_year=as_of_year)
+    pool = _fit_temporal_pool(
+        features, as_of_year, holdout_lookback, maturity_buffer,
+        player_type=player_type,
+    )
+    if pool.empty:
+        return {"error": f"empty pool for {player_type}"}
+    model = CompModel(player_type)
+    model.fit(pool)
+
+    gbm = load_gbm(player_type)
+    calibrator = load_calibrator(player_type)
+    if calibrator is None:
+        return {"error": f"no calibrator pickle for {player_type} — "
+                         "run `diamond fit-calibration` first"}
+
+    holdout = _holdout_rows(features, as_of_year, holdout_lookback)
+    if holdout.empty:
+        return {"error": f"no holdout rows for {player_type}"}
+
+    p_mlber_list: list[float] = []
+    p_star_list: list[float] = []
+    y_mlber_list: list[bool] = []
+    y_star_list: list[bool] = []
+    war_pred: list[float] = []
+    war_actual: list[float] = []
+    for _, row in holdout.iterrows():
+        try:
+            proj = _calibrated_project(
+                model, gbm, calibrator, row,
+                n_comps=n_comps, player_type=player_type,
+            )
+        except Exception:
+            continue
+        if proj["p_mlber"] is None or np.isnan(proj["p_mlber"]):
+            continue
+        p_mlber_list.append(float(proj["p_mlber"]))
+        p_star_list.append(float(proj["p_star"]))
+        y_mlber_list.append(bool(row["is_mlber"]))
+        y_star_list.append(bool(row["is_star"]))
+        war_pred.append(float(proj["projected_career_war"]))
+        war_actual.append(float(row["career_war"]))
+    if not p_mlber_list:
+        return {"error": "no successful projections"}
+
+    y_mlber = np.array(y_mlber_list)
+    y_star = np.array(y_star_list)
+    p_m = np.array(p_mlber_list)
+    p_s = np.array(p_star_list)
+    war_a = np.array(war_actual)
+    war_p = np.array(war_pred)
+
+    mlber_pt, mlber_lo, mlber_hi = _bootstrap_auc_ci(y_mlber, p_m)
+    star_pt, star_lo, star_hi = _bootstrap_auc_ci(y_star, p_s)
+    lo, hi = _holdout_window(as_of_year, holdout_lookback)
+    return {
+        "player_type": player_type,
+        "as_of_year": as_of_year,
+        "holdout_drafts": f"{lo}-{hi}",
+        "n_pool": int(len(pool)),
+        "n_holdout": int(len(p_m)),
+        "mlber_base_rate": float(y_mlber.mean()),
+        "star_base_rate": float(y_star.mean()),
+        "p_mlber_auc": mlber_pt,
+        "p_mlber_auc_lo": mlber_lo,
+        "p_mlber_auc_hi": mlber_hi,
+        "p_mlber_brier": _brier(y_mlber, p_m),
+        "p_star_auc": star_pt,
+        "p_star_auc_lo": star_lo,
+        "p_star_auc_hi": star_hi,
+        "p_star_brier": _brier(y_star, p_s),
+        "career_war_rmse": _rmse(war_a, war_p),
+        "career_war_mae": float(np.mean(np.abs(war_p - war_a))),
+    }
+
+
 def validate_model_stratified(
     player_type: str = "hitter",
     as_of_year: int = DEFAULT_AS_OF_YEAR,

@@ -55,7 +55,12 @@ _LEVEL_RANK = {"MLB": 7, "AAA": 6, "AA": 5, "A+": 4, "A": 3, "Rookie": 2, "Colle
 # rookie-eligible here. The affected population is small (most callups
 # generate at least some PAs/IPs), but the gap is documented on the
 # Methodology page.
-ROOKIE_PA_LIMIT = 130
+# MLB's official rookie cap is **130 at-bats**, not PA. BB / HBP /
+# sacs add ~10-15% to PA, so 130 AB ≈ 145 PA in practice. Using the
+# 130 PA threshold incorrectly dropped current-season debuts like
+# Konnor Griffin (144 MLB PA, MLB Pipeline #1) from our top 100
+# even though they were still rookie-eligible under MLB's rule.
+ROOKIE_PA_LIMIT = 145
 ROOKIE_IP_LIMIT = 50
 
 # Stricter "actual prospect" cutoff — anyone whose MLB time is more than

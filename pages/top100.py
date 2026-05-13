@@ -255,48 +255,54 @@ with tab_side:
 with tab_bars:
     import altair as alt
 
-    bars_df = cmp_df[cmp_df["in_mlb"] | cmp_df["in_ours"]].copy()
-    if bars_df.empty:
+    pts_df = cmp_df[cmp_df["in_mlb"] | cmp_df["in_ours"]].copy()
+    if pts_df.empty:
         st.info("No players to chart.")
     else:
         st.caption(
-            "One bar per player on either list. Bar length is the rank "
-            "delta — bars to the **right** (mint) are players we rank "
-            "higher than MLB Pipeline; bars to the **left** (red) are "
-            "players MLB ranks higher than us. Off-list players are "
-            f"treated as rank {_TOP_N + 1} for the delta math."
+            "Each dot is one prospect. The **diagonal line** is "
+            "perfect agreement (we rank them the same as MLB Pipeline). "
+            "Dots **above** the line are players MLB ranks higher than "
+            "we do; dots **below** are players we rank higher. Off-list "
+            f"players are plotted at rank {_TOP_N + 1}."
         )
-        bars_df["delta"] = bars_df["rank_delta"].astype(float)
-        bars_df["direction"] = bars_df["delta"].apply(
+        pts_df["delta"] = pts_df["rank_delta"].astype(float)
+        # Plot positions: off-list → _TOP_N + 1
+        off = _TOP_N + 1
+        pts_df["mlb_plot"] = pts_df["mlb_rank"].fillna(off).astype(float)
+        pts_df["our_plot"] = pts_df["our_rank"].fillna(off).astype(float)
+        pts_df["direction"] = pts_df["delta"].apply(
             lambda d: "We like more" if d > 0
             else ("MLB likes more" if d < 0 else "Agree")
         )
-        bars_df["mlb_rank_disp"] = bars_df["mlb_rank"].map(_format_rank)
-        bars_df["our_rank_disp"] = bars_df["our_rank"].map(_format_rank)
+        pts_df["mlb_rank_disp"] = pts_df["mlb_rank"].map(_format_rank)
+        pts_df["our_rank_disp"] = pts_df["our_rank"].map(_format_rank)
+        # Magnitude of disagreement controls point size — bigger dots
+        # surface the largest disagreements at a glance.
+        pts_df["abs_delta"] = pts_df["delta"].abs()
 
-        # Sort: largest positive delta at top → largest negative at
-        # bottom. Y-axis takes the resulting order.
-        bars_df = bars_df.sort_values("delta", ascending=False).reset_index(drop=True)
-        order = bars_df["name"].tolist()
+        diag = pd.DataFrame({"x": [0, off], "y": [0, off]})
+        diag_chart = (
+            alt.Chart(diag)
+            .mark_line(color="#666", strokeDash=[4, 4])
+            .encode(x="x:Q", y="y:Q")
+        )
 
-        # 22px per bar keeps last names readable without crowding;
-        # min height handles the empty-list case cleanly.
-        height = max(360, 22 * len(bars_df))
-
-        chart = (
-            alt.Chart(bars_df)
-            .mark_bar(cornerRadius=4)
+        scatter = (
+            alt.Chart(pts_df)
+            .mark_circle(opacity=0.75)
             .encode(
-                y=alt.Y(
-                    "name:N",
-                    sort=order,
-                    title=None,
-                    axis=alt.Axis(labelLimit=180, labelFontWeight="bold"),
-                ),
                 x=alt.X(
-                    "delta:Q",
-                    title="Rank Δ  (positive = we like more)",
-                    scale=alt.Scale(domain=[-_TOP_N, _TOP_N]),
+                    "mlb_plot:Q",
+                    title="MLB Pipeline rank  →  off-list (right)",
+                    scale=alt.Scale(domain=[0, off], reverse=False),
+                    axis=alt.Axis(values=[1, 25, 50, 75, 100, off]),
+                ),
+                y=alt.Y(
+                    "our_plot:Q",
+                    title="Our rank  →  off-list (top)",
+                    scale=alt.Scale(domain=[0, off], reverse=True),
+                    axis=alt.Axis(values=[1, 25, 50, 75, 100, off]),
                 ),
                 color=alt.Color(
                     "direction:N",
@@ -306,6 +312,11 @@ with tab_bars:
                     ),
                     legend=alt.Legend(title=None, orient="top"),
                 ),
+                size=alt.Size(
+                    "abs_delta:Q",
+                    legend=None,
+                    scale=alt.Scale(range=[30, 400]),
+                ),
                 tooltip=[
                     alt.Tooltip("name:N", title="Player"),
                     alt.Tooltip("mlb_rank_disp:N", title="MLB"),
@@ -314,9 +325,10 @@ with tab_bars:
                     alt.Tooltip("headline:N", title="Projection"),
                 ],
             )
-            .properties(height=height)
+            .properties(height=560)
         )
-        st.altair_chart(chart, use_container_width=True)
+
+        st.altair_chart(diag_chart + scatter, use_container_width=True)
 
 with tab_diff:
     st.caption(

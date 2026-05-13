@@ -319,25 +319,11 @@ class InternationalLeague(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
-# ---------------------------------------------------------------------------
-# Park factors lookup table
-# ---------------------------------------------------------------------------
-
-
-class ParkFactor(Base):
-    __tablename__ = "park_factors"
-    __table_args__ = (
-        UniqueConstraint("team_name", "year", name="uq_park_factor_team_year"),
-    )
-
-    id = Column(Integer, primary_key=True, autoincrement=True)
-    team_name = Column(String, nullable=False)
-    year = Column(Integer, nullable=False)
-    park_factor_batting = Column(Float, default=1.0)
-    park_factor_pitching = Column(Float, default=1.0)
-
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+# ``ParkFactor`` ORM model and the empty ``park_factors`` table were
+# removed 2026-05-13. The runtime ``park_factor()`` helper in
+# ``park_factors.py`` reads from hardcoded MLB / MiLB dicts, so the DB
+# table never had a real role. Schema-without-purpose was confusing
+# every time we did a sparsity scan.
 
 
 class StatcastBatting(Base):
