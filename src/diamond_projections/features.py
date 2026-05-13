@@ -396,26 +396,38 @@ def _position_def_value(pos: str | None) -> float:
 # Cache helpers (content-addressed — cache invalidates when upstream changes)
 # ---------------------------------------------------------------------------
 def _cache_version() -> str:
+    # Defensive: if the DB is missing tables (truncated bootstrap, a
+    # very-fresh container before the bootstrap completes, etc.), each
+    # COUNT query raises an OperationalError that crashes the whole
+    # page. Wrap each lookup so a missing table just falls back to 0
+    # — the cache version is then "no upstream signal" which builds a
+    # consistent default key. The downstream feature build will fail
+    # loudly (with a clearer error) if the DB is actually empty.
+    from sqlalchemy.exc import OperationalError
+
+    def _scalar(q):
+        try:
+            return session.execute(q).scalar() or 0
+        except OperationalError:
+            return 0
+
     session = Session()
     try:
-        n_factors = session.execute(
+        n_factors = _scalar(
             select(func.count(LeagueSeasonFactor.id))
             .where(LeagueSeasonFactor.version == "v2")
-        ).scalar() or 0
-        n_outcomes = session.execute(select(func.count(MLBOutcome.id))).scalar() or 0
-        n_scouting = session.execute(select(func.count(ScoutingGrades.id))).scalar() or 0
-        n_sc_bat = session.execute(select(func.count(StatcastBatting.id))).scalar() or 0
-        n_sc_pit = session.execute(select(func.count(StatcastPitching.id))).scalar() or 0
-        n_inj = session.execute(select(func.count(PlayerInjury.id))).scalar() or 0
-        max_year = session.execute(select(func.max(Season.year))).scalar() or 0
-        # Track signing_bonus updates (bonus_backfill can change this
-        # without touching any of the other tables we hash). Use a
-        # cheap aggregate: count of nonzero bonuses post-2005.
-        n_bonus = session.execute(
+        )
+        n_outcomes = _scalar(select(func.count(MLBOutcome.id)))
+        n_scouting = _scalar(select(func.count(ScoutingGrades.id)))
+        n_sc_bat = _scalar(select(func.count(StatcastBatting.id)))
+        n_sc_pit = _scalar(select(func.count(StatcastPitching.id)))
+        n_inj = _scalar(select(func.count(PlayerInjury.id)))
+        max_year = _scalar(select(func.max(Season.year)))
+        n_bonus = _scalar(
             select(func.count(Player.id))
             .where(Player.draft_year >= 2005)
             .where(Player.signing_bonus > 0)
-        ).scalar() or 0
+        )
     finally:
         session.close()
     # Code-version stamp — any change to model.py or features.py
