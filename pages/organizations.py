@@ -16,8 +16,18 @@ _SRC = Path(__file__).resolve().parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-import pandas as pd
 import streamlit as st
+
+# Same MPA-v1-bypass story for the DB bootstrap: app.py's ensure_db()
+# call doesn't run when a user hits /organizations directly. Idempotent.
+try:
+    from diamond_projections.db_bootstrap import ensure_db
+    ensure_db()
+except Exception as exc:  # noqa: BLE001
+    st.error(f"Could not bootstrap the database: {exc}")
+    st.stop()
+
+import pandas as pd
 
 from diamond_projections.app_data import (
     ROOKIE_IP_LIMIT,
