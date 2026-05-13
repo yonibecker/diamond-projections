@@ -304,10 +304,24 @@ def ensure_db(db_path: Path | None = None) -> Path:
 
     token = _read_token()
     if not token:
+        # No-token fallback path. Verify what's on disk has the core
+        # tables — if it does, serve it (CI / dev case). If it doesn't,
+        # we have a partial DB and no way to re-download, so RAISE so
+        # the deployed app shows a clear error rather than crashing
+        # deep in the SQL layer.
         if db_path.exists() and db_path.stat().st_size > 0:
-            # Have a DB but no token — can't check for updates; serve
-            # what we have. Common in CI / dev without GH auth.
-            return db_path
+            try:
+                _verify_db_integrity(db_path)
+                return db_path
+            except RuntimeError as e:
+                raise RuntimeError(
+                    f"On-disk DB is partial / corrupt and GITHUB_TOKEN "
+                    f"is not set, so we can't re-download. "
+                    f"({e}) Set GITHUB_TOKEN in your Streamlit Cloud "
+                    f"app secrets (Settings → Secrets) to enable "
+                    f"automatic bootstrap from "
+                    f"github.com/{_REPO}/releases."
+                ) from e
         raise RuntimeError(
             "data/diamond.db is missing and no GITHUB_TOKEN is set. "
             "Set GITHUB_TOKEN in env or .streamlit/secrets.toml so "
