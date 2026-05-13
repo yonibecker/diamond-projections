@@ -222,9 +222,15 @@ except ImportError:
 # these is a thin sample (e.g., a current-year cup of coffee), and
 # projection from it is dominated by small-sample noise. When the
 # highest-rank stage is thin, walk back to the highest-rank stage
-# that clears the floor. Top-100 alignment audit, 2026-05-07.
+# that clears the floor.
 _TRUSTED_STAGE_MIN_PA = 200.0
 _TRUSTED_STAGE_MIN_IP = 50.0
+# Promotion-window floor: a thin-sample stage IS trusted if it
+# represents a promotion to a HIGHER level than any earlier
+# trusted stage. The 100 PA / 25 IP floor only kicks in via
+# `_pick_projection_row`'s promotion check below.
+_PROMOTION_MIN_PA = 100.0
+_PROMOTION_MIN_IP = 25.0
 
 
 def _is_trusted_stage(row: pd.Series) -> bool:
@@ -237,17 +243,69 @@ def _is_trusted_stage(row: pd.Series) -> bool:
     return False
 
 
+def _is_promotion_stage(row: pd.Series, prior_max_level: int) -> bool:
+    """A thin-sample stage counts as trusted IF it represents a
+    promotion to a higher level than the player has reached at any
+    fully-sampled stage. Lets Josue De Paula's mid-May AA sample
+    (147 PA) be picked over his stall year at A+, while leaving
+    Mayer's 121 MLB PA in 2026 alone (he was already at MLB in his
+    Draft+4 stage with 329 trusted PA, so it's not a promotion).
+    """
+    lvl = row.get("highest_level_rank")
+    if lvl is None or pd.isna(lvl):
+        return False
+    if int(lvl) <= prior_max_level:
+        return False
+    pa = row.get("total_pa")
+    if pd.notna(pa) and float(pa) >= _PROMOTION_MIN_PA:
+        return True
+    ip = row.get("total_ip")
+    if pd.notna(ip) and float(ip) >= _PROMOTION_MIN_IP:
+        return True
+    return False
+
+
 def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
     """Pick a single feature row for one player to feed into the comp
-    model. Prefer the highest-rank dev_stage that clears the volume
-    floor; fall back to the absolute max-rank row if no stage qualifies.
+    model.
+
+    Selection rules (in order):
+      1. Latest stage if it's a thin-sample PROMOTION to a higher
+         level than any earlier trusted stage. Lets De Paula's
+         mid-season AA promotion override his prior-year A+ stall.
+      2. Highest-rank dev_stage that clears the standard volume
+         floor (200 PA / 50 IP).
+      3. Fallback: absolute max-rank row.
     """
     if player_feat.empty:
         raise ValueError("empty player_feat")
     sorted_g = player_feat.sort_values("dev_stage_rank", ascending=False)
+
+    # Pass 1: standard volume-floor pick.
+    trusted_pick = None
     for _, row in sorted_g.iterrows():
         if _is_trusted_stage(row):
+            trusted_pick = row
+            break
+
+    # Pass 2: does the player have a later, thin-sample stage at a
+    # HIGHER level than `trusted_pick`? If yes, prefer the promotion.
+    prior_max_level = 0
+    if trusted_pick is not None:
+        lvl = trusted_pick.get("highest_level_rank")
+        if lvl is not None and not pd.isna(lvl):
+            prior_max_level = int(lvl)
+    # Walk from most-recent down to the trusted pick's stage.
+    for _, row in sorted_g.iterrows():
+        if trusted_pick is not None and (
+            row["dev_stage_rank"] <= trusted_pick["dev_stage_rank"]
+        ):
+            break
+        if _is_promotion_stage(row, prior_max_level):
             return row
+
+    if trusted_pick is not None:
+        return trusted_pick
     return sorted_g.iloc[0]
 
 
@@ -265,6 +323,26 @@ def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
     pa_ok = (pa.fillna(0) >= _TRUSTED_STAGE_MIN_PA) if pa is not None else False
     ip_ok = (ip.fillna(0) >= _TRUSTED_STAGE_MIN_IP) if ip is not None else False
     sorted_feat = sorted_feat.assign(_trusted=(pa_ok | ip_ok))
+
+    # Promotion-window upgrade: per-player, walk later stages back
+    # toward the trusted pick. If a later stage has a strictly higher
+    # `highest_level_rank` AND clears the lower promotion floor, treat
+    # it as trusted so the pick picks IT over the trusted pick. Mirrors
+    # `_pick_projection_row`'s pass 2.
+    lvl = sorted_feat.get("highest_level_rank")
+    pa_prom = (pa.fillna(0) >= _PROMOTION_MIN_PA) if pa is not None else False
+    ip_prom = (ip.fillna(0) >= _PROMOTION_MIN_IP) if ip is not None else False
+    promotable = pa_prom | ip_prom
+    if lvl is not None:
+        # Among each player's trusted rows, the maximum level reached.
+        trusted_max = sorted_feat.assign(
+            _lvl=lvl.fillna(0).astype(float),
+        ).where(sorted_feat["_trusted"]).groupby("player_id")["_lvl"].max()
+        trusted_max = trusted_max.reindex(sorted_feat["player_id"]).fillna(-1).values
+        is_promotion = (
+            promotable & (lvl.fillna(-1).astype(float).values > trusted_max)
+        )
+        sorted_feat["_trusted"] = sorted_feat["_trusted"] | is_promotion
     # First pass: highest-rank trusted stage per player.
     trusted = sorted_feat[sorted_feat["_trusted"]].drop_duplicates("player_id")
     # Fallback: any player without a trusted row gets their max-rank row.
