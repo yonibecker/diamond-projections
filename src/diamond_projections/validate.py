@@ -159,9 +159,14 @@ def _holdout_rows(
     as_of_year: int,
     holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
 ) -> pd.DataFrame:
-    """One row per holdout player at their most mature dev stage at
-    ``as_of_year``. Companion to the stratified variant.
+    """One row per holdout player using the SAME picker as production —
+    `_latest_per_player` from `app_data` (volume-floor + promotion-
+    window rule). This makes walk-forward AUC measure the model's
+    discrimination on the rows users actually see, not idxmax-picked
+    rows that may diverge from production for thin-MLB-stint or
+    never-reached players (audit fix 2026-05-12).
     """
+    from diamond_projections.app_data import _latest_per_player
     lo, hi = _holdout_window(as_of_year, holdout_lookback)
     mask = (
         (features["effective_draft_year"] >= lo)
@@ -171,8 +176,7 @@ def _holdout_rows(
     held = features[mask].copy()
     if held.empty:
         return held
-    idx = held.groupby("player_id")["dev_stage_rank"].idxmax()
-    return held.loc[idx]
+    return _latest_per_player(held)
 
 
 def _holdout_rows_stratified(

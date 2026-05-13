@@ -141,6 +141,15 @@ fi
     echo "--- train-comp-models"
     $PY -m diamond_projections.cli train-comp-models
 
+    # GBM baseline (the blend partner of the comp model). Was missing
+    # from the offseason refresh — pre-2026-05-12, the GBM kept
+    # whatever cohort it was trained on the first time and only got
+    # retrained by manual fit-ensemble invocations. Critical to retrain
+    # when the labeled cohort or features change.
+    echo "--- fit-ensemble"
+    $PY -m diamond_projections.cli fit-ensemble || \
+      echo "fit-ensemble failed (non-fatal); blend will use prior GBM"
+
     echo "--- fit-calibration"
     $PY -m diamond_projections.cli fit-calibration || \
       echo "fit-calibration failed (non-fatal); cards will use prior calibrator"

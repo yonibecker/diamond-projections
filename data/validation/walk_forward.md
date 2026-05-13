@@ -16,39 +16,12 @@ One row per holdout player at their most mature dev stage.
 | Holdout size | 3444 | 3606 |
 | MLBer base rate | 0.052 | 0.036 |
 | Star base rate | 0.010 | 0.004 |
-| P(MLBer) AUC [95% CI] | 0.923  [0.897, 0.943] | 0.908  [0.883, 0.934] |
-| P(MLBer) Brier | 0.033 | 0.033 |
-| P(Star) AUC [95% CI] | 0.981  [0.969, 0.991] | 0.961  [0.930, 0.989] |
-| P(Star) Brier | 0.008 | 0.005 |
-| Career WAR RMSE | 2.596 | 1.723 |
-| Career WAR MAE | 0.812 | 0.590 |
-
-## Stage-stratified (matches production calibrator)
-
-Production ``TierCalibrator`` is fit on every stage a historical player passed through. The headline above uses one row per player at their most mature stage, which over-weights AAA/MLB-stage prospects. Per-stage AUC shows the model's actual difficulty curve.
-
-**Hitter** (pool 23939, 8142 stratified rows / 3444 unique players):
-
-| stage | n | P(MLBer) AUC | P(Star) AUC |
-|---|---|---|---|
-| Draft+0 | 2944 | 0.878 | 0.838 |
-| Draft+1 | 2598 | 0.902 | 0.923 |
-| Draft+2 | 1534 | 0.916 | 0.976 |
-| Draft+3 | 763 | 0.940 | 0.995 |
-| Draft+4 | 303 | 0.976 | 0.981 |
-| **pooled** | 8142 | **0.908** | **0.943** |
-
-**Pitcher** (pool 22509, 7705 stratified rows / 3606 unique players):
-
-| stage | n | P(MLBer) AUC | P(Star) AUC |
-|---|---|---|---|
-| Draft+0 | 2539 | 0.798 | 0.914 |
-| Draft+1 | 2548 | 0.823 | 0.835 |
-| Draft+2 | 1507 | 0.847 | 0.955 |
-| Draft+3 | 792 | 0.855 | 0.926 |
-| Draft+4 | 319 | 0.878 | 0.916 |
-| **pooled** | 7705 | **0.843** | **0.917** |
-
+| P(MLBer) AUC [95% CI] | 0.923  [0.896, 0.941] | 0.914  [0.890, 0.937] |
+| P(MLBer) Brier | 0.034 | 0.034 |
+| P(Star) AUC [95% CI] | 0.979  [0.966, 0.990] | 0.959  [0.923, 0.988] |
+| P(Star) Brier | 0.008 | 0.006 |
+| Career WAR RMSE | 2.610 | 1.739 |
+| Career WAR MAE | 0.865 | 0.610 |
 
 ## Position-stratified
 
@@ -58,17 +31,17 @@ P(MLBer) and P(Star) AUC broken down by position group. Hitters split C / MI / C
 
 | position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
 |---|---|---|---|---|
-| C | 577 | 0.826 | 0.986 | 0.024 |
-| MI | 818 | 0.892 | 0.996 | 0.031 |
-| CI | 706 | 0.937 | 0.995 | 0.067 |
-| OF | 1343 | 0.931 | 0.969 | 0.069 |
+| C | 577 | 0.835 | 0.986 | 0.024 |
+| MI | 818 | 0.898 | 0.996 | 0.031 |
+| CI | 706 | 0.946 | 0.995 | 0.067 |
+| OF | 1343 | 0.921 | 0.968 | 0.069 |
 
 **Pitcher**:
 
 | position | n | P(MLBer) AUC | P(Star) AUC | MLBer rate |
 |---|---|---|---|---|
-| SP | 1184 | 0.854 | 0.922 | 0.077 |
-| RP | 2422 | 0.933 | 0.994 | 0.016 |
+| SP | 1302 | 0.867 | 0.923 | 0.071 |
+| RP | 2304 | 0.946 | 0.994 | 0.016 |
 
 
 ## Cross-era validation
@@ -79,8 +52,8 @@ Secondary cohorts test whether the model's accuracy holds across draft eras. Eac
 
 | as_of_year | hitter MLBer AUC | hitter Star AUC | pitcher MLBer AUC | pitcher Star AUC | n hitter | n pitcher |
 |---|---|---|---|---|---|---|
-| 2018 (primary) | 0.923 | 0.981 | 0.908 | 0.961 | 3444 | 3606 |
-| 2020 | 0.912 | 0.968 | 0.919 | 0.961 | 1858 | 1986 |
+| 2018 (primary) | 0.923 | 0.979 | 0.914 | 0.959 | 3444 | 3606 |
+| 2020 | 0.901 | 0.967 | 0.914 | 0.960 | 1858 | 1986 |
 
 ## Interpretation
 
