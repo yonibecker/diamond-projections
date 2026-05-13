@@ -621,6 +621,61 @@ by expected impact / effort — not in priority order within a group.
 - Manual inspection of methodology page against current model
   state (walk-forward year, two-way thresholds, Star definition).
 
+### Architectural audit findings (2026-05-12)
+
+A post-fix-bundle architecture review surfaced several worthwhile
+observations. None required code changes beyond what already shipped;
+documented here so future-me knows they were checked.
+
+- **Walk-forward AUC measures RAW comp only.** ``predict_prospects``
+  in ``model.py`` calls ``model.project()``, not the full pipeline
+  (no GBM blend, no calibrator, no FV prior). This is per-design —
+  AUC is invariant under monotone calibration changes — but it means
+  we have NO measurement of GBM-blend / calibrator tuning quality
+  on the holdout. Re-tuning ``comp_weight=0.4`` would need a new
+  evaluation harness that runs through ``_calibrated_project`` and
+  refits the GBM/calibrator on the walk-forward pool to avoid future
+  leakage. Sweep at comp_weight ∈ [0, 1.0] shows IDENTICAL walk-
+  forward AUC as confirmation that the validation doesn't hit the
+  GBM at all.
+
+- **n_comps sweep:** hitter peaks slightly at n=20 (0.9221 P(MLBer)),
+  pitcher monotonically improves toward n=100 (0.9190 / 0.9715).
+  Differences are within bootstrap CI; n_comps=30 default retained.
+
+- **FV / scouting tools are 99.6% NaN in the pool, but removing them
+  from comp distance hurts AUC** (0.9216 → 0.9132 hitter MLBer). The
+  kNN gets useful signal from the 0.4% real-FV comps standing out
+  against the imputed background — removing the features collapses
+  that signal entirely.
+
+- **GBM Star sample sizes are sparse** (50-93 Stars per stage in
+  pool). Star AUC bootstrap CI is wide (P(Star) AUC 0.96 has CI
+  [0.88, 0.99]) so the model's Star ranking is harder to validate
+  rigorously. Could disable Star GBM and use comp-only for the Star
+  target, but no evidence the GBM blend is hurting.
+
+- **Bimodal WAR projections** (e.g. Shane Drohan: p_mlber=0.16,
+  projected_career_war=15.9) look paradoxical on dashboards. The
+  unconditional ``projected_career_war`` is a comp-weighted mean
+  across all comps including busts. For low-p_mlber prospects
+  this can be dominated by a few elite-WAR comps. The card payload
+  also computes ``conditional_career_war`` (career WAR if MLBer);
+  the cached table could surface that for low-p_mlber prospects
+  in a future UX pass.
+
+- **The pool's stage-by-stage is_mlber rate climbs monotonically
+  with stage**, from 4.9% at Draft+0 to 18.8% at Draft+5+ for
+  hitters. This is the survivor signal — players who reach later
+  stages have already proven they can. The per-bucket Platt
+  calibrator uses these stage-specific empirical rates as the
+  target, so projections are anchored to "MLBer rate at this stage"
+  not "MLBer rate among all drafted."
+
+- **Hitter asymm re-tested post-fix:** still symmetric is correct.
+  Every asymmetric variant regressed AUC slightly. Pitcher 4-feature
+  asymm still helps marginally (+0.007 P(Star) over symmetric).
+
 ---
 
 ## Audit History (Tiers 1-6, complete except deferrals)
