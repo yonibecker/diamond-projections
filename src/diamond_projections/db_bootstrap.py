@@ -288,6 +288,13 @@ def ensure_db(db_path: Path | None = None) -> Path:
     stamp_file = db_path.parent / "refresh_stamp.txt"
     on_disk_tag = _on_disk_release_tag(stamp_file)
 
+    print(
+        f"[db_bootstrap] ensure_db: path={db_path} exists={db_path.exists()} "
+        f"size={db_path.stat().st_size if db_path.exists() else 0} "
+        f"stamp_tag={on_disk_tag}",
+        flush=True,
+    )
+
     # Fast path: DB present + no bootstrap stamp = local-dev DB the
     # user maintains via ``refresh.sh``. Validate it has the expected
     # tables before trusting it — a partial DB left over from a prior
@@ -297,12 +304,16 @@ def ensure_db(db_path: Path | None = None) -> Path:
             and on_disk_tag is None):
         try:
             _verify_db_integrity(db_path)
+            print("[db_bootstrap] fast-path: on-disk DB verified, "
+                  "no bootstrap needed", flush=True)
             return db_path
         except RuntimeError as e:
-            logger.warning("on-disk DB rejected by integrity check (%s); "
-                           "falling through to bootstrap", e)
+            print(f"[db_bootstrap] fast-path verify FAILED ({e}); "
+                  f"falling through to bootstrap", flush=True)
 
     token = _read_token()
+    print(f"[db_bootstrap] token resolved: {'YES' if token else 'NO'}",
+          flush=True)
     if not token:
         # No-token fallback path. Verify what's on disk has the core
         # tables — if it does, serve it (CI / dev case). If it doesn't,
@@ -332,6 +343,7 @@ def ensure_db(db_path: Path | None = None) -> Path:
     release = _latest_db_release(token)
     asset_url = _gz_asset_url(release)
     tag = release["tag_name"]
+    print(f"[db_bootstrap] latest release tag: {tag}", flush=True)
     if on_disk_tag == tag and db_path.exists() and db_path.stat().st_size > 0:
         # Already-at-latest fast path. Still verify the on-disk DB
         # has its core tables — a previous bootstrap that completed
@@ -340,6 +352,8 @@ def ensure_db(db_path: Path | None = None) -> Path:
         # the bad DB indefinitely.
         try:
             _verify_db_integrity(db_path)
+            print(f"[db_bootstrap] already at latest tag {tag}, verified",
+                  flush=True)
             return db_path
         except RuntimeError as e:
             print(f"[db_bootstrap] on-disk DB matches tag {tag} but "
@@ -347,6 +361,8 @@ def ensure_db(db_path: Path | None = None) -> Path:
 
     print(f"[db_bootstrap] downloading {tag} from {asset_url}", flush=True)
     _download_and_decompress(asset_url, token, db_path)
+    print(f"[db_bootstrap] download + verify OK for {tag}, "
+          f"final size={db_path.stat().st_size}", flush=True)
 
     # Pull bundled feature parquets too (best-effort) so the deployed
     # app skips the slow live feature build on first card render.
