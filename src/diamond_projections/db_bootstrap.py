@@ -319,11 +319,19 @@ def ensure_db(db_path: Path | None = None) -> Path:
     asset_url = _gz_asset_url(release)
     tag = release["tag_name"]
     if on_disk_tag == tag and db_path.exists() and db_path.stat().st_size > 0:
-        # Already on the latest release — skip the download.
-        return db_path
+        # Already-at-latest fast path. Still verify the on-disk DB
+        # has its core tables — a previous bootstrap that completed
+        # under a truncated download would have written this same
+        # stamp, and "skipping the download" would just re-serve
+        # the bad DB indefinitely.
+        try:
+            _verify_db_integrity(db_path)
+            return db_path
+        except RuntimeError as e:
+            print(f"[db_bootstrap] on-disk DB matches tag {tag} but "
+                  f"fails integrity ({e}); re-downloading", flush=True)
 
-    logger.info("Bootstrapping DB from release %s (was %s)",
-                tag, on_disk_tag or "<missing>")
+    print(f"[db_bootstrap] downloading {tag} from {asset_url}", flush=True)
     _download_and_decompress(asset_url, token, db_path)
 
     # Pull bundled feature parquets too (best-effort) so the deployed
