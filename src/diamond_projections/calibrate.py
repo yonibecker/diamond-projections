@@ -527,23 +527,33 @@ class TierCalibrator:
         cal_star = min(cal_star, cal_mlber)
 
         out = dict(probs)
-        # Rescale All-Star / Elite to sum to cal_star
+        # Rescale All-Star / Elite to sum to cal_star. When raw_star=0
+        # the proportional rescale collapses; fall back to dropping the
+        # cal_star mass into All-Star (Elite gets nothing without raw
+        # signal — it's the harder tier and would over-claim with no
+        # neighbor support).
         if raw_star > 0:
             k = cal_star / raw_star
             out["Elite"] = probs.get("Elite", 0) * k
             out["All-Star"] = probs.get("All-Star", 0) * k
         else:
             out["Elite"] = 0.0
-            out["All-Star"] = 0.0
-        # Rescale Starter + Platoon-Bench to fill (cal_mlber − cal_star)
+            out["All-Star"] = max(0.0, cal_star)
+        # Rescale Starter + Platoon-Bench to fill (cal_mlber − cal_star).
+        # When raw_mid=0 (all 30 comps are Bust), fall back to dropping
+        # the residual MLBer mass into Starter — without this, the final
+        # renormalization step would erase cal_mlber entirely because
+        # the un-normalized tier dict sums to just `out["Bust"]`. Pre-
+        # never-reached-labeling this rarely fired; the broader base
+        # rate (9% MLBer) makes raw_mid=0 common, exposing the bug.
         raw_mid = probs.get("Starter", 0) + probs.get("Platoon-Bench", 0)
-        target_mid = cal_mlber - cal_star
-        if raw_mid > 0 and target_mid >= 0:
+        target_mid = max(0.0, cal_mlber - cal_star)
+        if raw_mid > 0:
             k = target_mid / raw_mid
             out["Starter"] = probs.get("Starter", 0) * k
             out["Platoon-Bench"] = probs.get("Platoon-Bench", 0) * k
         else:
-            out["Starter"] = 0.0
+            out["Starter"] = target_mid
             out["Platoon-Bench"] = 0.0
         out["Bust"] = max(0.0, 1.0 - cal_mlber)
         # Normalize any drift

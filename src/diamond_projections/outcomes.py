@@ -581,6 +581,75 @@ def label_outcomes(through_year: int | None = None) -> dict:
                     computed_at=now,
                 ))
 
+        # -----------------------------------------------------------------
+        # Never-reached-MLB labeling pass (audit fix 2026-05-12).
+        #
+        # The MLB-reaching loop above only labels players who had at least
+        # one MLB season. Drafted-with-seasons players who never reached
+        # MLB get no `mlb_outcomes` row at all — so `has_outcome=False`,
+        # which excludes them from the walk-forward holdout AND from the
+        # comp pool. That structural bias made the published AUC measure
+        # discrimination among MLB-reaching players only (12-16% of the
+        # cohort) and meant the comp pool had 0% never-reached comps.
+        #
+        # Fix: insert `is_mlber=False` rows for every drafted-with-seasons
+        # player whose first pro year is far enough back that their non-
+        # arrival in MLB is a settled outcome. Default gate: 8 years
+        # post-first-pro-season. A 2018 draftee whose first pro season was
+        # 2018 is settled by 2026; a 2024 draftee is not.
+        # -----------------------------------------------------------------
+        from sqlalchemy import func as _f
+        from diamond_projections.models import (
+            Player as _Player, Season as _Season,
+            BattingStats as _Bat, PitchingStats as _Pit,
+        )
+        _NEVER_REACHED_MATURITY_YEARS = 8
+
+        # Players with at least one batting OR pitching season row, and
+        # their earliest pro year. Excludes players who reached MLB
+        # (those are already in `all_pids` from the loop above).
+        first_pro = dict(session.execute(
+            select(
+                _Season.player_id,
+                _f.min(_Season.year).label("first_year"),
+            ).group_by(_Season.player_id)
+        ).all())
+        # Restrict to players with actual stat rows (excludes coaches /
+        # roster entries that somehow got a Season row but no stats).
+        with_bat = set(r[0] for r in session.execute(
+            select(_Season.player_id)
+            .join(_Bat, _Bat.season_id == _Season.id)
+            .group_by(_Season.player_id)
+        ).all())
+        with_pit = set(r[0] for r in session.execute(
+            select(_Season.player_id)
+            .join(_Pit, _Pit.season_id == _Season.id)
+            .group_by(_Season.player_id)
+        ).all())
+        with_stats = with_bat | with_pit
+        mature_cutoff = through_year - _NEVER_REACHED_MATURITY_YEARS
+
+        never_reached = (with_stats - all_pids)
+        n_never_reached = 0
+        for pid in never_reached:
+            fp = first_pro.get(pid)
+            if fp is None or fp > mature_cutoff:
+                continue  # not mature yet — leave unlabeled
+            session.add(MLBOutcome(
+                player_id=pid,
+                career_pa=0, career_ip=0.0,
+                career_war=0.0, peak_season_war=0.0,
+                is_mlber=False, is_star=False,
+                model_version=MODEL_VERSION,
+                computed_at=now,
+            ))
+            n_never_reached += 1
+        logger.info(
+            "Never-reached-MLB labeled: %d players (first_pro_year ≤ %d, "
+            "8y maturity gate)",
+            n_never_reached, mature_cutoff,
+        )
+
         session.commit()
 
         summary = {
@@ -590,6 +659,7 @@ def label_outcomes(through_year: int | None = None) -> dict:
             "star_batters": n_star_bat,
             "mlber_pitchers": n_mlber_pitch,
             "star_pitchers": n_star_pitch,
+            "never_reached_labeled": n_never_reached,
             "bat_star_threshold": bat_star_threshold,
             "pitch_star_threshold": pitch_star_threshold,
             "bat_threshold_source": bat_threshold_source,
@@ -599,8 +669,9 @@ def label_outcomes(through_year: int | None = None) -> dict:
         }
 
         logger.info(
-            "Outcomes labeled: %d MLBer batters (%d stars), %d MLBer pitchers (%d stars)",
+            "Outcomes labeled: %d MLBer batters (%d stars), %d MLBer pitchers (%d stars), %d never-reached busts",
             n_mlber_bat, n_star_bat, n_mlber_pitch, n_star_pitch,
+            n_never_reached,
         )
 
         return summary

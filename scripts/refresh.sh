@@ -49,7 +49,19 @@ LOG_FILE="$LOG_DIR/refresh_${MODE}_${DATE_STAMP}.log"
 
 export PYTHONPATH="$PROJECT_DIR/src:${PYTHONPATH:-}"
 
-PY="${DIAMOND_PYTHON:-python3}"
+# Default to the repo's .venv interpreter when DIAMOND_PYTHON isn't set
+# explicitly. Without this, manual runs from a shell where ``python3``
+# resolves to a system / anaconda interpreter pick up a different
+# sklearn / pandas than the venv. Unpickling models fit under the venv
+# then blows up with attribute errors (e.g. LogisticRegression missing
+# ``multi_class``). The launchd plist sets DIAMOND_PYTHON explicitly,
+# so this only kicks in for manual invocations.
+_VENV_PY="$PROJECT_DIR/.venv/bin/python"
+if [ -z "${DIAMOND_PYTHON:-}" ] && [ -x "$_VENV_PY" ]; then
+    PY="$_VENV_PY"
+else
+    PY="${DIAMOND_PYTHON:-python3}"
+fi
 
 {
   echo "=== Diamond Projections refresh ($MODE) @ $(date -Iseconds) ==="
@@ -143,6 +155,15 @@ PY="${DIAMOND_PYTHON:-python3}"
     # pick up freshly recomputed factors.
     echo "--- clear-cache"
     $PY -m diamond_projections.cli clear-cache
+
+    # Rebuild the prebuilt prospects table so the dashboard's fast-path
+    # reads the SAME projections the card-payload pipeline produces.
+    # Without this, daily ingest writes new 2026 stats → live features
+    # change → live card payload diverges from the stale cached table.
+    # Audit fix 2026-05-12.
+    echo "--- prebuild-prospects"
+    $PY -m diamond_projections.cli prebuild-prospects || \
+      echo "prebuild-prospects failed (non-fatal); table will read stale until next refresh"
   fi
 
   # 6. Re-render top-100 cards.

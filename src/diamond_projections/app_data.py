@@ -819,11 +819,26 @@ def build_prospects_table(
         | (is_pitcher & (df["mlb_ip"] <= YOUNG_IP_LIMIT))
     )
 
+    # "Graduated MLB" filter — past rookie status AND clearly past
+    # prospect age. Without this, players like Evan White (28yo, debut
+    # 2020, 306 MLB PA, washed out, currently on a Rookie-level rehab
+    # stint) appear in the prospects table at a high p_mlber because
+    # the volume-floor walks back to their earlier MLB stage and
+    # projects forward — ignoring the already-known outcome. The age
+    # 27 + past-rookie-PA gate catches them without touching young
+    # established rookies like Caminero (22) or Mayer (24).
+    df["is_graduated_mlb"] = (
+        ((is_hitter & (df["mlb_pa"] > ROOKIE_PA_LIMIT))
+         | (is_pitcher & (df["mlb_ip"] > ROOKIE_IP_LIMIT)))
+        & (df["latest_age"].fillna(0) >= 27)
+    )
+
     # Outer cap — established MLBers (career PA > YOUNG_PA_LIMIT or
-    # IP > YOUNG_IP_LIMIT) don't enter the prospects database at all.
-    # The comp pool is unaffected (Trout / Judge / Scherzer / Kershaw
-    # are still in the historical pool — that's where they belong).
-    df = df[df["is_young_player"]].copy()
+    # IP > YOUNG_IP_LIMIT) and "graduated MLB" veterans don't enter
+    # the prospects database at all. The comp pool is unaffected
+    # (Trout / Judge / Scherzer / Kershaw are still in the historical
+    # pool — that's where they belong).
+    df = df[df["is_young_player"] & ~df["is_graduated_mlb"]].copy()
 
     df = df.sort_values("upside", ascending=False).reset_index(drop=True)
     df.insert(0, "rank", df.index + 1)

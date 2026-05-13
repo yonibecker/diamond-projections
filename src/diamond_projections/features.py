@@ -406,12 +406,34 @@ def _cache_version() -> str:
         n_scouting = session.execute(select(func.count(ScoutingGrades.id))).scalar() or 0
         n_sc_bat = session.execute(select(func.count(StatcastBatting.id))).scalar() or 0
         n_sc_pit = session.execute(select(func.count(StatcastPitching.id))).scalar() or 0
+        n_inj = session.execute(select(func.count(PlayerInjury.id))).scalar() or 0
         max_year = session.execute(select(func.max(Season.year))).scalar() or 0
+        # Track signing_bonus updates (bonus_backfill can change this
+        # without touching any of the other tables we hash). Use a
+        # cheap aggregate: count of nonzero bonuses post-2005.
+        n_bonus = session.execute(
+            select(func.count(Player.id))
+            .where(Player.draft_year >= 2005)
+            .where(Player.signing_bonus > 0)
+        ).scalar() or 0
     finally:
         session.close()
+    # Code-version stamp — any change to model.py or features.py
+    # invalidates the cache. This catches feature-set additions,
+    # weight changes, asymm config edits, etc., that don't show up
+    # in any DB-state count.
+    import pathlib
+    src_dir = pathlib.Path(__file__).parent
+    code_mtime = max(
+        (p.stat().st_mtime for p in src_dir.glob("*.py")),
+        default=0.0,
+    )
+    code_key = f"{int(code_mtime)}"
+
     key = (
-        f"v2_f{n_factors}_o{n_outcomes}_s{n_scouting}"
-        f"_b{n_sc_bat}_p{n_sc_pit}_y{max_year}"
+        f"v3_f{n_factors}_o{n_outcomes}_s{n_scouting}"
+        f"_b{n_sc_bat}_p{n_sc_pit}_i{n_inj}_sb{n_bonus}_y{max_year}"
+        f"_c{code_key}"
     )
     return hashlib.md5(key.encode()).hexdigest()[:8]
 
