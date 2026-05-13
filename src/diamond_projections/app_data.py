@@ -70,28 +70,42 @@ ROOKIE_IP_LIMIT = 50
 STRICT_PROSPECT_PA_LIMIT = 50
 STRICT_PROSPECT_IP_LIMIT = 20
 
-# "Young player" cap — captures players in their first full MLB season
-# but still excludes established MLBers. Roughly: completed first
-# season-ish, still has 3+ years of team control. Captures Skenes,
-# Langford, Schwellenbach class; excludes Trout / Judge / Soto. This
-# is the OUTER bound on the prospects table — players past this cap
-# don't enter the pre-built prospects projection at all (database-
-# level exclusion, not just a filter — keeps the displayed prospects
-# focused on actually-developing players).
+# Service-time-based "young player" definition (replaces the prior
+# PA/IP-only cap). A prospect counts as "young" if:
+#   - they're rookie-eligible (≤145 PA / ≤50 IP), OR
+#   - they debuted within ``YOUNG_SERVICE_YEARS`` AND age ≤ ``YOUNG_AGE_CAP``.
+# This is closer to MLB's industry concept of "pre-arbitration talent
+# under team control" than the old PA-only cap, which arbitrarily
+# dropped fast-tracked teens like Caminero (debut 2024, age 22,
+# 1000+ MLB PA → past 500 cap) even though they're squarely in
+# the "young controllable player" cohort. The PA-only cap kept
+# 28-year-old AAAA types like Evan White (debut 2020, 306 MLB PA)
+# in the pool — those are now correctly filtered by the age cap.
+YOUNG_SERVICE_YEARS = 3   # ≈ pre-arb window
+YOUNG_AGE_CAP = 27        # backstop against AAAA / fringe-MLB veterans
+# Kept for back-compat with code paths that haven't migrated to the
+# service-time definition yet.
 YOUNG_PA_LIMIT = 500
 YOUNG_IP_LIMIT = 200
 
 
 def load_mlb_service() -> pd.DataFrame:
-    """Per-player MLB-career service: total PAs (hitters) + IPs (pitchers).
+    """Per-player MLB-career service signals.
 
-    Used to exclude already-established big-leaguers from the
-    "actual prospects" view. Standard rookie-eligibility threshold:
-    >130 MLB PAs (hitters) or >50 MLB IPs (pitchers) ends prospect status.
+    Returns DataFrame with:
+      * ``mlb_pa`` — career MLB plate appearances (hitter signal)
+      * ``mlb_ip`` — career MLB innings pitched (pitcher signal)
+      * ``mlb_debut_year`` — first year with ANY MLB stat row
 
-    Returns a DataFrame with columns ``player_id``, ``mlb_pa``, ``mlb_ip``.
-    Players with no MLB time are NOT in the result (left-join elsewhere
-    handles them as 0).
+    Service days are not exposed by MLB StatsAPI's `Person` endpoint
+    (only ``mlbDebutDate``, no roster-day tally), so we approximate
+    service time via debut year — `current_year - mlb_debut_year`
+    overestimates true service slightly (players go on/off roster)
+    but is the right shape: 0 = rookie / sophomore, 3+ = arb-eligible.
+
+    Combined with age, this lets the prospects-table scope key on
+    "young player still developing" rather than just MLB PA volume
+    (the prior brittle threshold dropped fast-tracked teen rookies).
     """
     from sqlalchemy import func, select as sa_select
 
@@ -113,14 +127,26 @@ def load_mlb_service() -> pd.DataFrame:
             .where(Season.level == "MLB")
             .group_by(Season.player_id)
         ).all()
+        debut_rows = sess.execute(
+            sa_select(Season.player_id,
+                      func.min(Season.year).label("mlb_debut_year"))
+            .where(Season.level == "MLB")
+            .group_by(Season.player_id)
+        ).all()
     finally:
         sess.close()
 
     h_df = pd.DataFrame(h_rows, columns=["player_id", "mlb_pa"])
     p_df = pd.DataFrame(p_rows, columns=["player_id", "mlb_ip"])
-    out = h_df.merge(p_df, on="player_id", how="outer")
+    d_df = pd.DataFrame(debut_rows, columns=["player_id", "mlb_debut_year"])
+    out = (
+        h_df.merge(p_df, on="player_id", how="outer")
+            .merge(d_df, on="player_id", how="outer")
+    )
     out["mlb_pa"] = out["mlb_pa"].fillna(0).astype(int)
     out["mlb_ip"] = out["mlb_ip"].fillna(0.0).astype(float)
+    # mlb_debut_year is intentionally nullable — caller distinguishes
+    # "never debuted" from "debuted in year X".
     return out
 
 
@@ -869,6 +895,11 @@ def build_prospects_table(
     df = df.merge(svc, on="player_id", how="left")
     df["mlb_pa"] = df["mlb_pa"].fillna(0).astype(int)
     df["mlb_ip"] = df["mlb_ip"].fillna(0.0).astype(float)
+    # Years since MLB debut — approximation of service time. NaN
+    # debut_year means "never debuted" → treat as 0 service years.
+    df["years_since_mlb_debut"] = (
+        cur_year - df["mlb_debut_year"]
+    ).clip(lower=0)
 
     # Current-year qualifying-sample flag (Tier 6B #10). Hitters
     # qualify by PA, pitchers by IP — same floors MiLBe uses to
@@ -897,30 +928,36 @@ def build_prospects_table(
         (is_hitter & (df["mlb_pa"] <= STRICT_PROSPECT_PA_LIMIT))
         | (is_pitcher & (df["mlb_ip"] <= STRICT_PROSPECT_IP_LIMIT))
     )
-    df["is_young_player"] = (
-        (is_hitter & (df["mlb_pa"] <= YOUNG_PA_LIMIT))
-        | (is_pitcher & (df["mlb_ip"] <= YOUNG_IP_LIMIT))
+    # "Young player" — rookie-eligible OR (still pre-arb AND under
+    # the age cap). The service-time leg (debut year + age) replaces
+    # the old PA-only YOUNG_PA_LIMIT cap, which dropped fast-tracked
+    # young rookies like Caminero (22yo, 1000+ MLB PA) while keeping
+    # 28yo AAAA types like Evan White (306 MLB PA, debut 2020). Now
+    # the boundary tracks MLB's industry concept of "young
+    # controllable talent under team control."
+    df["is_young_player"] = df["is_rookie_eligible"] | (
+        (df["years_since_mlb_debut"].fillna(0) <= YOUNG_SERVICE_YEARS)
+        & (df["latest_age"].fillna(99) <= YOUNG_AGE_CAP)
     )
 
-    # "Graduated MLB" filter — past rookie status AND clearly past
-    # prospect age. Without this, players like Evan White (28yo, debut
-    # 2020, 306 MLB PA, washed out, currently on a Rookie-level rehab
-    # stint) appear in the prospects table at a high p_mlber because
-    # the volume-floor walks back to their earlier MLB stage and
-    # projects forward — ignoring the already-known outcome. The age
-    # 27 + past-rookie-PA gate catches them without touching young
-    # established rookies like Caminero (22) or Mayer (24).
+    # "Graduated MLB" — past rookie status AND (age past prospect age
+    # OR debuted more than ``YOUNG_SERVICE_YEARS`` ago). The
+    # service-time arm catches established big-leaguers under 27 (e.g.
+    # a 25yo three-year MLB regular); the age arm catches older fringe
+    # MLB / AAAA types regardless of how long ago they debuted.
     df["is_graduated_mlb"] = (
         ((is_hitter & (df["mlb_pa"] > ROOKIE_PA_LIMIT))
          | (is_pitcher & (df["mlb_ip"] > ROOKIE_IP_LIMIT)))
-        & (df["latest_age"].fillna(0) >= 27)
+        & (
+            (df["latest_age"].fillna(0) >= YOUNG_AGE_CAP)
+            | (df["years_since_mlb_debut"].fillna(0) > YOUNG_SERVICE_YEARS)
+        )
     )
 
-    # Outer cap — established MLBers (career PA > YOUNG_PA_LIMIT or
-    # IP > YOUNG_IP_LIMIT) and "graduated MLB" veterans don't enter
-    # the prospects database at all. The comp pool is unaffected
-    # (Trout / Judge / Scherzer / Kershaw are still in the historical
-    # pool — that's where they belong).
+    # Outer cap — established MLBers and "graduated MLB" veterans
+    # don't enter the prospects database at all. The comp pool is
+    # unaffected (Trout / Judge / Scherzer / Kershaw are still in the
+    # historical pool — that's where they belong).
     df = df[df["is_young_player"] & ~df["is_graduated_mlb"]].copy()
 
     df = df.sort_values("upside", ascending=False).reset_index(drop=True)
