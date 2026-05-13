@@ -915,28 +915,36 @@ def build_prospects_table(
            & (df["current_year_ip"] >= MIN_IP_PITCHING))
     )
 
-    # Rookie-eligibility flags. Each row is one player_type, so the
-    # appropriate limit applies cleanly. Two-way prospects appear once
-    # per side and are evaluated independently on each.
+    # Rookie-eligibility flags. Require BOTH MLB PA AND MLB IP to be
+    # below the rookie cap, regardless of player_type. Hitters
+    # naturally have 0 IP so the IP check is a no-op; pitchers
+    # naturally have low PA so the PA check is a no-op. The bilateral
+    # check catches HITTER → pitcher converters (e.g., Tyler Naquin
+    # — primary_position now 'P' so we classify him as pitcher, but
+    # he has 2153 career hitter PA from his earlier OF career). A
+    # pitcher-only IP check incorrectly flagged him as rookie-
+    # eligible because his pitching IP is near zero.
     is_hitter = df["player_type"] == "hitter"
     is_pitcher = df["player_type"] == "pitcher"
     df["is_rookie_eligible"] = (
-        (is_hitter & (df["mlb_pa"] <= ROOKIE_PA_LIMIT))
-        | (is_pitcher & (df["mlb_ip"] <= ROOKIE_IP_LIMIT))
+        (df["mlb_pa"] <= ROOKIE_PA_LIMIT)
+        & (df["mlb_ip"] <= ROOKIE_IP_LIMIT)
     )
     df["is_strict_prospect"] = (
-        (is_hitter & (df["mlb_pa"] <= STRICT_PROSPECT_PA_LIMIT))
-        | (is_pitcher & (df["mlb_ip"] <= STRICT_PROSPECT_IP_LIMIT))
+        (df["mlb_pa"] <= STRICT_PROSPECT_PA_LIMIT)
+        & (df["mlb_ip"] <= STRICT_PROSPECT_IP_LIMIT)
     )
-    # "Young player" — rookie-eligible OR (still pre-arb AND under
-    # the age cap). The service-time leg (debut year + age) replaces
-    # the old PA-only YOUNG_PA_LIMIT cap, which dropped fast-tracked
-    # young rookies like Caminero (22yo, 1000+ MLB PA) while keeping
-    # 28yo AAAA types like Evan White (306 MLB PA, debut 2020). Now
-    # the boundary tracks MLB's industry concept of "young
-    # controllable talent under team control."
-    df["is_young_player"] = df["is_rookie_eligible"] | (
-        (df["years_since_mlb_debut"].fillna(0) <= YOUNG_SERVICE_YEARS)
+    # "Young player" — (rookie-eligible OR pre-arb by service time)
+    # AND under the age cap. The age cap applies in BOTH branches:
+    # without it, 35-39yo career-MiLB players with brief MLB callups
+    # (e.g., Ali Solis age 39, debut 2012, brief MLB time) slip
+    # through the rookie-eligible leg because their mlb_pa stays
+    # under the 145-PA cap. The age cap is the backstop against any
+    # "technically rookie-eligible by paperwork but clearly post-
+    # prospect by every other measure" cases.
+    df["is_young_player"] = (
+        (df["is_rookie_eligible"]
+         | (df["years_since_mlb_debut"].fillna(0) <= YOUNG_SERVICE_YEARS))
         & (df["latest_age"].fillna(99) <= YOUNG_AGE_CAP)
     )
 
