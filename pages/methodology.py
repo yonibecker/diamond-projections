@@ -233,6 +233,17 @@ deltas. Distance is L2 in standardized feature space; a Statcast bonus
 sharpens MLB-level matches when both the prospect and a comp have real
 batted-ball or velocity data. Comps are weighted by `similarity^2`.
 
+For pitchers, a few comp-distance features are **asymmetric** — a comp
+that's "worse than the prospect" along a noise-relevant dimension gets
+penalized harder than the reverse. Specifically: a comp with much less
+career IP (noisier outcome label), a declining K-BB / K% trajectory, or
+a worsening BB% trajectory all get an extra penalty on that column's
+L2 contribution. The intuition is that a thin-IP or declining-trajectory
+comp's eventual career tier is a less applicable projection target for
+a higher-volume or improving prospect. Hitter side is symmetric — the
+same experiment regressed catcher P(MLBer) AUC by 4 points, so hitter
+careers don't have the same noise-vs-trajectory asymmetry.
+
 Outputs:
 - **P(Tier)** — weighted probability across `Elite / All-Star / Starter
   / Platoon-Bench / Bust` from the comp pool.

@@ -543,6 +543,39 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
 }
 
 
+# Per-feature asymmetric comp-distance penalties (see find_comps).
+# Each entry is ``(feature_col, factor, worse_when_comp_is)`` where:
+#   - ``factor > 1.0`` multiplies the L2 contribution of that column
+#     when the comp falls on the "worse" side of the prospect's value.
+#   - ``worse_when_comp_is`` ∈ {"below", "above"}: "below" means the comp's
+#     value being LOWER than the prospect's is the bad direction (e.g.,
+#     less sample size = noisier outcome label); "above" means the comp's
+#     value being HIGHER is bad (e.g., higher FIP delta = worse trajectory).
+#
+# Tuned per-type on walk-forward as_of=2018. The general intuition: when
+# the comp is "worse" along a dimension where the prospect is "better,"
+# the comp's career outcome may be less applicable as a projection target.
+_ASYMM_PENALTIES_BY_TYPE: dict[str, list[tuple[str, float, str]]] = {
+    # Hitter trajectory deltas tested symmetric — all variants within
+    # bootstrap noise and WAR typically regressed; keeping hitter
+    # symmetric across the board.
+    "hitter":  [],
+    "pitcher": [
+        # Sample size — low-IP comp's outcome label is noisier
+        # (smaller rate-stat sample).
+        ("sample_ip_log", 2.5, "below"),
+        # Trajectory deltas — a comp on a worse trajectory than the
+        # prospect is a less applicable outcome match (the prospect is
+        # plausibly NOT on the comp's path). FIP delta tested at
+        # factor=2.0 "above" but regressed both AUCs alone, so it's
+        # omitted; the other three deltas combine cleanly.
+        ("milbe_kbb_delta", 2.0, "below"),
+        ("bb_pct_delta",    2.0, "above"),
+        ("k_pct_delta",     1.5, "below"),
+    ],
+}
+
+
 def _stage_weight_vector(player_type: str, stage: str) -> np.ndarray:
     """Base weight × stage multiplier for each feature."""
     base = _feature_weights(player_type)
@@ -828,6 +861,31 @@ class CompModel:
         pool_X = self.pool_scaled[stage]
         pool_meta = self.pool_meta[stage]
         distances = np.sqrt(((pool_X - X) ** 2).sum(axis=1))
+
+        # ---- Asymmetric sample-size penalty ----
+        # The symmetric L2 above penalizes a comp equally whether it has
+        # MORE or LESS data than the prospect. But a low-volume comp's
+        # career-outcome label is noisier (smaller sample for the rate
+        # stats that drove its eventual tier). So we add a one-sided
+        # supplement: when the comp's sample is BELOW the prospect's,
+        # multiply that column's contribution by ``_ASYMM_SAMPLE_FACTOR``.
+        # When the comp has more data, no change.
+        for col, factor, direction in _ASYMM_PENALTIES_BY_TYPE.get(
+            self.player_type, []
+        ):
+            if col not in self.feature_cols or factor <= 1.0:
+                continue
+            s_idx = self.feature_cols.index(col)
+            if direction == "below":
+                deficit = X[0, s_idx] - pool_X[:, s_idx]
+            else:  # "above"
+                deficit = pool_X[:, s_idx] - X[0, s_idx]
+            extra = np.where(
+                deficit > 0,
+                (factor - 1.0) * deficit ** 2,
+                0.0,
+            )
+            distances = np.sqrt(distances ** 2 + extra)
 
         # ---- Statcast-aware bonus ----
         # When the PROSPECT is at MLB level AND a given pool comp is

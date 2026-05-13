@@ -42,7 +42,7 @@ logger = logging.getLogger(__name__)
 
 _BASE = "https://www.baseball-reference.com/draft/"
 _USER_AGENT = "diamond-projections/research (+https://github.com/yonibecker/diamond-projections)"
-_DEFAULT_RATE_LIMIT_S = 1.5
+_DEFAULT_RATE_LIMIT_S = 4.0
 _DEFAULT_MAX_ROUND = 15  # >=15 captures ~90% of bonuses; later rounds are mostly $0/unknown
 _RETRY_ATTEMPTS = 3
 
@@ -336,7 +336,6 @@ def backfill(
     session = Session()
     try:
         for year in years:
-            year_picks_before = report.fetched_picks
             try:
                 for rd in range(1, max_round + 1):
                     logger.info("fetching %d round %d", year, rd)
@@ -345,20 +344,18 @@ def backfill(
                     report.fetched_picks += len(picks)
                     for pick in picks:
                         _apply_pick(session, pick, report)
+                    # Commit per-round so a rate-limit failure mid-year
+                    # doesn't roll back hours of work. _apply_pick is
+                    # idempotent (skips already-set values), so re-runs
+                    # are safe and cheap.
+                    session.commit()
                     time.sleep(rate_limit_s)
-                # Commit per-year so a mid-run failure (rate limit, network
-                # blip) doesn't roll back already-fetched years.
-                session.commit()
-                logger.info(
-                    "committed %d: %d picks fetched in this year",
-                    year, report.fetched_picks - year_picks_before,
-                )
             except Exception:
                 session.rollback()
                 logger.exception(
-                    "year %d failed mid-run; %d earlier years already "
-                    "committed. Re-run with --years %d-<end> to resume.",
-                    year, year - min(years), year,
+                    "year %d failed mid-run; earlier rounds and years "
+                    "already committed. Re-run to resume from this round.",
+                    year,
                 )
                 raise
     finally:

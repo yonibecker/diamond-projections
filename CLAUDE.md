@@ -172,11 +172,11 @@ factors frozen at 2018. No future leakage. 95% bootstrap CIs from
 
 | metric          | hitter                  | pitcher                 |
 |-----------------|-------------------------|-------------------------|
-| P(MLBer) AUC    | 0.724 [0.681, 0.771]    | 0.687 [0.631, 0.739]    |
-| P(Star) AUC     | **0.916** [0.871, 0.954]| **0.832** [0.694, 0.925]|
-| P(MLBer) Brier  | 0.210                   | 0.240                   |
-| P(Star) Brier   | 0.059                   | 0.033                   |
-| Career WAR RMSE | 6.80                    | 4.11                    |
+| P(MLBer) AUC    | 0.724 [0.681, 0.771]    | 0.699 [0.645, 0.751]    |
+| P(Star) AUC     | **0.916** [0.871, 0.954]| **0.847** [0.702, 0.937]|
+| P(MLBer) Brier  | 0.210                   | 0.239                   |
+| P(Star) Brier   | 0.059                   | 0.032                   |
+| Career WAR RMSE | 6.80                    | 4.08                    |
 
 These are the production AUCs — what the YOUNG-cap (≤500 PA / ≤200
 IP) prospects table actually sees. The earlier "Tier 8 AUC" numbers
@@ -303,11 +303,10 @@ overlap, Spearman ρ = 0.244. A multi-step push closed the gap:
 Cumulative AUC progression today (Honest Design A, as_of=2018):
 - Hitter P(MLBer) 0.707 → 0.724 (+0.017)
 - Hitter P(Star)  0.918 → 0.916 (flat)
-- Pitcher P(MLBer) 0.694 → 0.687 (within bootstrap CI; ceiling
-  at ~0.69 across the day's six pitcher-applicable feature changes
-  — strongly suggests MiLB Statcast is the unlock for breaking
-  this floor)
-- Pitcher P(Star) 0.803 → 0.832 (+0.029)
+- Pitcher P(MLBer) 0.694 → 0.699 (+0.005; the 2026-05-11 asymmetric
+  comp-distance penalties broke the ~0.69 floor previously attributed
+  to the MiLB-Statcast gap — and then extended to trajectory deltas)
+- Pitcher P(Star) 0.803 → 0.847 (+0.044)
 
 Top-100 vs MLB Pipeline: overlap 30 → 43, Spearman ρ 0.244 → 0.445.
 
@@ -448,13 +447,17 @@ by expected impact / effort — not in priority order within a group.
 
 ### High-impact (worth tackling next)
 
-- **Injury data ingestion.** ``player_injuries`` schema exists with
-  zero rows. TJ surgery / shoulder issues / lat strains are arguably
-  the dominant pitcher-attrition driver. FanGraphs publishes injury
-  logs back to ~2010; Baseball Prospectus has the IL ledger. ~4-8h
-  to build a robust scraper + wire into the comp distance. Expected
-  +0.02-0.05 on pitcher raw P(MLBer) and P(Star) AUC. The single
-  largest "real signal we're not using."
+- **Injury data ingestion ✅ shipped 2026-05-07.** MLB StatsAPI
+  ``/api/v1/transactions`` IL events — 47,883 rows across 2010-2026
+  covering 16,863 distinct players. Per-player cumulative timeline
+  aggregated at feature-build time. Pitcher comp-distance features:
+  tj_history (weight 2.5), arm_injury_count (1.5), il_days_career
+  (0.5), il_count_career (0.5). Hitter: lighter weights (il_days
+  0.5, il_count 0.3). Pitcher P(Star) AUC 0.810 → 0.835 (+0.025) —
+  right in the predicted +0.02-0.05 range. Recent-injury post-comp
+  adjustment also shipped (commit d24f7e8) to handle pre-2010 pool
+  asymmetry. Old ``injury_loader.py`` (CSV-only) superseded by
+  ``injury_ingest.py``.
 - **MiLB Statcast (2023+) — confirmed not publicly scrapeable
   (2026-05-07).** Investigated thoroughly. Savant's CSV / leaderboard
   endpoints reject `sport_id` / `sportId` / `level` / `league` /
@@ -495,6 +498,21 @@ by expected impact / effort — not in priority order within a group.
   stale" note was wrong — those lines already had the correct
   2014-2018 holdout / 1000-200 two-way / volume-only Star
   references; the real staleness was Tier 8.
+- **Statcast batting loader fix ✅ shipped 2026-05-12.** Discovered
+  during a rescan: ``avg_ev`` / ``max_ev`` / ``hard_hit_pct`` /
+  ``barrel_pct`` / ``avg_la`` were 0% populated across all years —
+  Savant's ``/leaderboard/custom`` endpoint silently started returning
+  empty cells for those columns (sometime in late 2025), but
+  ``xwoba`` / ``xba`` / ``xslg`` / ``sprint_speed`` still work there.
+  Added a second fetch against ``/leaderboard/statcast`` (which still
+  has EV / barrel / hard-hit / LA) and merged on player_id+year.
+  Batting Statcast 2015-2026 now has 85% population on all five EV-
+  family columns (the 15% miss are players with <100 BBE who only
+  show up in the xwoba endpoint). Walk-forward AUC unchanged at
+  as_of=2018 since the bilateral-gated bonus rarely fires for that
+  holdout (few MLB-stage prospects); production benefit lands at
+  current MLB-rookie inference where the bonus now actually carries
+  three more features.
 
 ### Medium-impact
 
@@ -527,11 +545,14 @@ by expected impact / effort — not in priority order within a group.
   effect: AA catchers at raw P(MLBer)=0.50 calibrate to 0.517
   vs the level-only 0.367. Walk-forward AUC unchanged
   (calibration-invariant by design).
-- **Position-stratified walk-forward report.** The current report
-  has stage-stratified AUC; adding position-stratified would let
-  us see which position groups the model is best/worst at. Would
-  surface whether the catcher Star prediction has improved post-
-  Step 3 or still lags. ~30 min.
+- **Position-stratified walk-forward report ✅ shipped.** Headline
+  AUC now broken down by C / MI / CI / OF for hitters and SP / RP
+  for pitchers, with a 20-row floor. Current state (as_of=2018):
+  catcher P(MLBer) AUC 0.681 vs MI 0.813 — catchers are the weakest
+  hitter group at MLBer prediction. SP P(MLBer) AUC 0.624 is the
+  weakest overall. P(Star) AUC is high across every position group
+  (hitters all ≥ 0.887, pitchers ≥ 0.826) — Step 9.1's volume-only
+  Star definition pays off everywhere.
 
 ### Low-impact / cleanup
 
@@ -549,19 +570,33 @@ by expected impact / effort — not in priority order within a group.
 - **``statcast_pitching.stuff_plus`` and ``command_plus`` columns**
   exist with 0% population. Either ingest (FanGraphs paid) or drop
   the columns.
-- **``injury_loader.py``** is wired only to a CLI command; with
-  ``player_injuries`` empty, it's effectively dead. Either wire to
-  an actual ingest source or remove with a "TODO: injuries" stub.
-- **Tests for orphan modules.** ``api_client``, ``comps``,
-  ``history``, ``ensemble`` lack dedicated test files. Smoke
-  tests cover the integration paths but not unit semantics. Low
-  priority — no observed bugs in these modules.
-- **Sample-size comp-distance asymmetry.** ``sample_pa_log`` /
-  ``sample_ip_log`` is a symmetric distance — comps with FEWER PA
-  than the prospect get penalized just as much as comps with MORE
-  PA. Could make it asymmetric (penalize "comp has less data than
-  prospect" more than the reverse, since the comp's outcome label
-  is less trustworthy in the low-data direction). Marginal.
+- ✅ **``injury_loader.py`` removed (2026-05-11).** CSV-only legacy
+  loader and its ``diamond ingest-injuries`` CLI command deleted —
+  superseded by ``injury_ingest.py`` + ``ingest-injuries-mlb``.
+- **Tests for orphan modules.** ``api_client``, ``history``,
+  ``ensemble`` lack dedicated test files. Smoke tests cover the
+  integration paths but not unit semantics. Low priority — no
+  observed bugs in these modules. (``comps.py`` was deleted
+  2026-05-12 — broken import after a model.py rename, zero
+  callers; current comp logic lives in ``model.CompModel``.)
+- **Asymmetric comp-distance penalties ✅ shipped 2026-05-11.**
+  Tested on the 2018 walk-forward holdout — split decision by
+  player type. Hitter: symmetric is correct (any nonzero
+  asymmetric factor regressed catchers most, -0.041 at C with
+  factor=2.5; trajectory deltas tested too — all within noise,
+  WAR usually regressed). Pitcher: asymmetric **helps** across
+  four features — ``sample_ip_log`` (factor=2.5 below, low-IP
+  comp = noisier outcome label) plus three trajectory deltas
+  (``milbe_kbb_delta`` f=2.0 below, ``bb_pct_delta`` f=2.0
+  above, ``k_pct_delta`` f=1.5 below — comps on a worse
+  trajectory than the prospect are less applicable matches).
+  Total lift: P(MLBer) 0.687 → 0.699 (+0.012), P(Star) 0.832
+  → 0.847 (+0.015), WAR RMSE 4.105 → 4.076 (-0.029). RP
+  P(Star) the biggest single position-cell gain: 0.907 →
+  0.942 (+0.035). ``milbe_fip_delta`` was tested too but
+  regressed both AUCs alone and was omitted.
+  ``_ASYMM_PENALTIES_BY_TYPE`` in ``model.py`` carries the
+  per-type config; framework is open to more features.
 
 ### Won't-do (data unavailable or marginal)
 

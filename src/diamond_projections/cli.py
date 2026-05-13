@@ -1670,15 +1670,6 @@ def compare(player_a: str, player_b: str, n_comps: int):
 # ===========================================================================
 # Validation
 # ===========================================================================
-@cli.command("ingest-injuries")
-@click.argument("path", type=click.Path(exists=True))
-def ingest_injuries(path: str):
-    """Load injury records from a CSV into the player_injuries table."""
-    from diamond_projections.injury_loader import load_injury_csv
-    n = load_injury_csv(path)
-    click.echo(f"Ingested {n} injury rows.")
-
-
 @cli.command("ingest-injuries-mlb")
 @click.option("--start", type=int, default=2010,
               help="First year to fetch (default 2010).")
@@ -1742,8 +1733,9 @@ def ingest_statcast(start: int, end: int | None, kind: str):
               help="Year range, e.g. '2005-2014' or '2010-2012' or '2014'.")
 @click.option("--max-round", type=int, default=15,
               help="Skip rounds past this. Default 15 (≥90% of bonus signal).")
-@click.option("--rate-limit-s", type=float, default=1.5,
-              help="Seconds between requests to baseball-reference.com.")
+@click.option("--rate-limit-s", type=float, default=4.0,
+              help="Seconds between requests to baseball-reference.com. "
+                   "BR rate-limits at ~20 req/min; 4s = ~11 req/min, safe.")
 def backfill_bonuses_cmd(years: str, max_round: int, rate_limit_s: float):
     """Scrape historical signing bonuses from Baseball Reference and
     populate Player.signing_bonus where currently NULL or 0. Idempotent."""

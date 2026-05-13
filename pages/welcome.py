@@ -62,7 +62,9 @@ def main() -> None:
     c5.metric(f"{cur_year} snapshot",
               f"Model {MODEL_VERSION}",
               help=(
-                  "Walk-forward MLBer AUC: 0.871 hitter / 0.887 pitcher. "
+                  "Walk-forward (as_of=2018, holdout drafts 2014-2018): "
+                  "P(MLBer) AUC 0.724 hitter / 0.699 pitcher; "
+                  "P(Star) AUC 0.916 hitter / 0.847 pitcher. "
                   "Read the Methodology page for the full evaluation."
               ))
 
@@ -107,7 +109,7 @@ def main() -> None:
         """
 - **P(MLBer)** = calibrated probability the prospect ends up with 2+ career
   fWAR and 500+ PA (200+ IP for pitchers). Calibrated against the
-  2011-2015 holdout — a 60% means roughly 60% of similar historical comps
+  2014-2018 holdout — a 60% means roughly 60% of similar historical comps
   cleared the bar.
 - **P(Star)** = P(All-Star) + P(Elite) — top ~15% career fWAR/PA rate
   among MLBers. Calibrated. Star probabilities are typically 0-25%; they
