@@ -935,6 +935,13 @@ class CompModel:
                 distances = distances.copy()
                 distances[~mask] = np.inf
 
+        # Snapshot the broad-pool distance distribution BEFORE the
+        # level-match filter clips most rows to inf. Used below for the
+        # display-only ``similarity_pool_pct`` so the percentile scale
+        # reflects the whole stage's distance spread, not the tight
+        # level-matched subset that survives.
+        broad_distances = distances[np.isfinite(distances)]
+
         # ---- Level-matched filter ----
         # Only compare to pool comps whose highest_level_rank at this
         # dev stage is within ±1 of the prospect's. A Draft+3 MLB
@@ -978,6 +985,24 @@ class CompModel:
         if scale <= 0:
             scale = 1.0
         meta["similarity"] = np.exp(-meta["distance"] / scale)
+
+        # Pool-relative similarity, used for *display only* (the comp
+        # table + similarity charts on the rankings page). The exp-decay
+        # similarity above hugs the top of [0, 1] for top-30 comps because
+        # they are by construction the closest — visually compressed.
+        # ``similarity_pool_pct`` rescales each comp's distance against
+        # the BROAD pool's spread captured before the level-match filter,
+        # so the score reads like a percentile against the whole stage:
+        # top comp ≈ 99%, top-30 ≈ 80-90%, pool median ≈ 50%.
+        if len(broad_distances):
+            d_min = float(broad_distances.min())
+            d_p95 = float(np.percentile(broad_distances, 95))
+        else:
+            d_min, d_p95 = 0.0, 1.0
+        span = max(d_p95 - d_min, 1e-9)
+        meta["similarity_pool_pct"] = np.clip(
+            1.0 - (meta["distance"] - d_min) / span, 0.0, 1.0
+        )
         return meta.reset_index(drop=True)
 
     def project(

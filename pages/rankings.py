@@ -46,6 +46,7 @@ from diamond_projections.app_data import (
     project_one,
 )
 from diamond_projections.config import MODEL_VERSION
+from diamond_projections.images import get_headshot, get_team_logo
 
 # Sidebar prospect-scope radio modes. Stored verbatim in session_state
 # so the labels are also the persistence keys. The "All players" mode
@@ -379,8 +380,12 @@ def _comp_scatter_chart(comps_df: pd.DataFrame):
 
     if comps_df is None or comps_df.empty:
         return None
-    df = comps_df[["similarity", "career_war", "tier", "player_id",
+    sim_col = ("similarity_pool_pct"
+               if "similarity_pool_pct" in comps_df.columns
+               else "similarity")
+    df = comps_df[[sim_col, "career_war", "tier", "player_id",
                     "highest_level"]].copy()
+    df = df.rename(columns={sim_col: "similarity"})
     df["similarity"] = df["similarity"] * 100.0
     df["career_war"] = df["career_war"].fillna(0.0)
     names = _name_lookup()
@@ -507,7 +512,10 @@ def _similarity_distribution(comps_df: pd.DataFrame):
 
     if comps_df is None or comps_df.empty:
         return None
-    df = pd.DataFrame({"sim": comps_df["similarity"].fillna(0.0) * 100.0})
+    sim_col = ("similarity_pool_pct"
+               if "similarity_pool_pct" in comps_df.columns
+               else "similarity")
+    df = pd.DataFrame({"sim": comps_df[sim_col].fillna(0.0) * 100.0})
     return (
         alt.Chart(df)
         .mark_bar(opacity=0.85, color="#5EEDB8")
@@ -829,7 +837,9 @@ def _render_top_card_viewer(
     payload = _player_payload(int(pid), player_type, model_stamp=_buster)
 
     # ------------------------------------------------------------------
-    # Header — name + headline tier badge + metadata caption
+    # Hero — headshot + team logo on the left, headline + meta + metric
+    # tiles on the right. Replaces the old name-only header so the page
+    # opens with a recognizable face and team mark, not just a string.
     # ------------------------------------------------------------------
     headline_tier = proj["role_tier"]
     headline_text = (payload["projection"]["headline"]
@@ -837,27 +847,68 @@ def _render_top_card_viewer(
     if payload and payload["projection"].get("headline_tier"):
         headline_tier = payload["projection"]["headline_tier"]
     color = _TIER_COLORS.get(headline_tier, "#FFFFFF")
-    st.markdown(
-        f"## {r['name']}  "
-        f"<span style='color:{color};font-weight:600;font-size:0.6em'>"
-        f"&nbsp;{headline_text}</span>",
-        unsafe_allow_html=True,
-    )
-    overall = r.get("overall_rank")
-    rank_part = f"rank #{int(r['rank'])} (filtered)"
-    if overall is not None and not pd.isna(overall) and int(overall) != int(r["rank"]):
-        rank_part += f"  ·  #{int(overall)} overall"
-    pos_disp = r.get("display_position") or r.get("position_group") or "–"
-    fv = (payload["player_data"].get("fg_fv")
-          if payload else r.get("fv_blend"))
-    fv_part = f"  ·  FV {int(fv)}" if fv and not pd.isna(fv) else ""
-    st.caption(
-        f"{pos_disp}  ·  "
-        f"{r.get('latest_age') or '?'}yo  ·  "
-        f"{r.get('org') or '–'}  ·  "
-        f"{r.get('latest_level') or '–'}  ·  "
-        f"{r.get('dev_stage') or '–'}{fv_part}  ·  {rank_part}"
-    )
+
+    mlb_id = (payload["player_data"].get("mlb_id")
+              if payload else None)
+    team_for_logo = (payload["player_data"].get("team")
+                     if payload else None) or r.get("org")
+    headshot_path = get_headshot(mlb_id) if mlb_id else None
+    logo_path = get_team_logo(team_for_logo) if team_for_logo else None
+
+    img_col, info_col = st.columns([0.17, 0.83], gap="medium")
+    with img_col:
+        if headshot_path is not None:
+            st.image(str(headshot_path), width=160)
+        else:
+            # Placeholder block keeps the column from collapsing when no
+            # headshot is on file (a 1×1 transparent pixel response).
+            st.markdown(
+                "<div style='width:160px;height:160px;"
+                "background:#1f2937;border-radius:8px;"
+                "display:flex;align-items:center;justify-content:center;"
+                "color:#475569;font-size:0.85em'>no photo</div>",
+                unsafe_allow_html=True,
+            )
+        if logo_path is not None:
+            st.image(str(logo_path), width=72)
+
+    with info_col:
+        st.markdown(
+            f"## {r['name']}  "
+            f"<span style='color:{color};font-weight:600;font-size:0.6em'>"
+            f"&nbsp;{headline_text}</span>",
+            unsafe_allow_html=True,
+        )
+        overall = r.get("overall_rank")
+        rank_part = f"rank #{int(r['rank'])} (filtered)"
+        if overall is not None and not pd.isna(overall) and int(overall) != int(r["rank"]):
+            rank_part += f"  ·  #{int(overall)} overall"
+        pos_disp = r.get("display_position") or r.get("position_group") or "–"
+        fv = (payload["player_data"].get("fg_fv")
+              if payload else r.get("fv_blend"))
+        fv_part = f"  ·  FV {int(fv)}" if fv and not pd.isna(fv) else ""
+        st.caption(
+            f"{pos_disp}  ·  "
+            f"{r.get('latest_age') or '?'}yo  ·  "
+            f"{r.get('org') or '–'}  ·  "
+            f"{r.get('latest_level') or '–'}  ·  "
+            f"{r.get('dev_stage') or '–'}{fv_part}  ·  {rank_part}"
+        )
+
+        m1, m2, m3, m4, m5 = st.columns(5)
+        m1.metric("P(MLBer)",   f"{proj['p_mlber'] * 100:.0f}%")
+        m2.metric("P(Star)",    f"{proj['p_star'] * 100:.0f}%")
+        m3.metric("Career WAR", f"{proj['projected_career_war']:.1f}")
+        m4.metric("Peak WAR",   f"{proj['projected_peak_war']:.1f}")
+        cond_war = proj.get("conditional_career_war")
+        if cond_war is not None and not pd.isna(cond_war):
+            m5.metric("Career WAR | MLBer",
+                      f"{float(cond_war):.1f}",
+                      help="Projected career WAR conditional on becoming an "
+                           "MLBer — strips out the Bust mass from the headline "
+                           "WAR. Useful when P(MLBer) is low.")
+        else:
+            m5.metric("Comps used", f"{proj.get('n_comps_used', 0)}")
 
     # Disambiguation: show WHICH stage the headline is based on. The
     # picker can skip thin-sample current-year stages in favor of the
@@ -884,57 +935,39 @@ def _render_top_card_viewer(
         )
 
     # ------------------------------------------------------------------
-    # Row 1 — headline metric cards
+    # Tabs — four focused views replace the 3×3 chart grid. Each tab
+    # holds a small, full-width set of charts that tell one story.
     # ------------------------------------------------------------------
-    m1, m2, m3, m4, m5 = st.columns(5)
-    m1.metric("P(MLBer)",   f"{proj['p_mlber'] * 100:.0f}%")
-    m2.metric("P(Star)",    f"{proj['p_star'] * 100:.0f}%")
-    m3.metric("Career WAR", f"{proj['projected_career_war']:.1f}")
-    m4.metric("Peak WAR",   f"{proj['projected_peak_war']:.1f}")
-    cond_war = proj.get("conditional_career_war")
-    if cond_war is not None and not pd.isna(cond_war):
-        m5.metric("Career WAR | MLBer",
-                  f"{float(cond_war):.1f}",
-                  help="Projected career WAR conditional on becoming an "
-                       "MLBer — strips out the Bust mass from the headline "
-                       "WAR. Useful when P(MLBer) is low.")
-    else:
-        m5.metric("Comps used", f"{proj.get('n_comps_used', 0)}")
-
-    st.divider()
-
-    # ------------------------------------------------------------------
-    # Row A — three-up: tier bar | WAR distribution | WAR quantiles
-    # ------------------------------------------------------------------
+    traj = proj["trajectory"]
     war_bands = proj.get("career_war_bands")
-    rA1, rA2, rA3 = st.columns(3, gap="medium")
-    with rA1:
+    tab_outcome, tab_traj, tab_comps, tab_scout = st.tabs(
+        ["🎯 Outcome", "📈 Trajectory", "👥 Comps", "📊 Scouting"]
+    )
+
+    with tab_outcome:
         st.markdown("**Tier probabilities** (current stage)")
         st.altair_chart(_tier_prob_chart(proj["tier_probs"]),
                          width="stretch")
-    with rA2:
-        st.markdown("**Comp career WAR distribution**")
-        dist = _career_war_dist_chart(
-            proj["comps"], proj["projected_career_war"], war_bands,
-        )
-        if dist is not None:
-            st.altair_chart(dist, width="stretch")
-        else:
-            st.info("No comp WAR data.")
-    with rA3:
-        st.markdown("**Career WAR — comp percentiles**")
-        qbars = _war_quantile_bars(war_bands, proj["projected_career_war"])
-        if qbars is not None:
-            st.altair_chart(qbars, width="stretch")
-        else:
-            st.caption("No WAR-band data available.")
 
-    # ------------------------------------------------------------------
-    # Row B — three-up: tier evolution | production traj | comp scatter
-    # ------------------------------------------------------------------
-    traj = proj["trajectory"]
-    rB1, rB2, rB3 = st.columns(3, gap="medium")
-    with rB1:
+        oc1, oc2 = st.columns(2, gap="medium")
+        with oc1:
+            st.markdown("**Comp career WAR distribution**")
+            dist = _career_war_dist_chart(
+                proj["comps"], proj["projected_career_war"], war_bands,
+            )
+            if dist is not None:
+                st.altair_chart(dist, width="stretch")
+            else:
+                st.info("No comp WAR data.")
+        with oc2:
+            st.markdown("**Career WAR — comp percentiles**")
+            qbars = _war_quantile_bars(war_bands, proj["projected_career_war"])
+            if qbars is not None:
+                st.altair_chart(qbars, width="stretch")
+            else:
+                st.caption("No WAR-band data available.")
+
+    with tab_traj:
         if payload and payload.get("history"):
             st.markdown("**Tier-prob evolution by stage**")
             tev = _tier_evolution_chart(payload["history"])
@@ -944,74 +977,87 @@ def _render_top_card_viewer(
                 st.caption("No multi-stage history.")
         else:
             st.caption("No multi-stage history.")
-    with rB2:
-        metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
-        st.markdown(f"**{metric_label} trajectory**")
-        ptraj = _production_trajectory_chart(traj, player_type)
-        if ptraj is not None:
-            st.altair_chart(ptraj, width="stretch")
-        else:
-            st.caption("No production data.")
-    with rB3:
-        st.markdown("**Comps — similarity vs WAR**")
-        scatter = _comp_scatter_chart(proj["comps"])
-        if scatter is not None:
-            st.altair_chart(scatter, width="stretch")
-        else:
-            st.caption("No comps.")
 
-    # ------------------------------------------------------------------
-    # Row C — three-up: career-vs-peak | similarity dist | scouting
-    # ------------------------------------------------------------------
-    rC1, rC2, rC3 = st.columns(3, gap="medium")
-    with rC1:
-        st.markdown("**Comps — career vs peak WAR**")
-        cvp = _career_vs_peak_scatter(proj["comps"])
-        if cvp is not None:
-            st.altair_chart(cvp, width="stretch")
-        else:
-            st.caption("No comps.")
-    with rC2:
-        st.markdown("**Comp similarity distribution**")
-        simdist = _similarity_distribution(proj["comps"])
-        if simdist is not None:
-            st.altair_chart(simdist, width="stretch")
-        else:
-            st.caption("No comps.")
-    with rC3:
-        if payload:
-            radar = _scouting_radar(payload["player_data"], player_type)
-            if radar is not None:
-                st.markdown("**Scouting grades (20–80)**")
-                st.altair_chart(radar, width="stretch")
+        tc1, tc2 = st.columns([0.45, 0.55], gap="medium")
+        with tc1:
+            metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
+            st.markdown(f"**{metric_label} trajectory**")
+            ptraj = _production_trajectory_chart(traj, player_type)
+            if ptraj is not None:
+                st.altair_chart(ptraj, width="stretch")
             else:
-                st.caption("No FV grades on file.")
-        else:
-            st.caption("Payload unavailable.")
+                st.caption("No production data.")
+        with tc2:
+            st.markdown("**Year-by-year**")
+            raw_cols = (
+                ["year", "highest_level", "raw_woba", "milbe_woba",
+                 "k_pct", "bb_pct", "total_pa"]
+                if player_type == "hitter"
+                else ["year", "highest_level", "raw_fip", "milbe_fip",
+                      "k_pct", "bb_pct", "total_ip"]
+            )
+            raw_cols = [c for c in raw_cols if c in traj.columns]
+            raw_view = traj[raw_cols].copy()
+            for c in ("k_pct", "bb_pct"):
+                if c in raw_view.columns:
+                    raw_view[c] = raw_view[c] * 100.0
+            st.dataframe(
+                raw_view,
+                width="stretch",
+                hide_index=True,
+                column_config={
+                    "k_pct":      st.column_config.NumberColumn(format="%.1f%%"),
+                    "bb_pct":     st.column_config.NumberColumn(format="%.1f%%"),
+                    "raw_woba":   st.column_config.NumberColumn(format="%.3f"),
+                    "milbe_woba": st.column_config.NumberColumn(format="%.3f"),
+                    "raw_fip":    st.column_config.NumberColumn(format="%.2f"),
+                    "milbe_fip":  st.column_config.NumberColumn(format="%.2f"),
+                },
+                height=230,
+            )
 
-    # ------------------------------------------------------------------
-    # Row D — comp table + year-by-year
-    # ------------------------------------------------------------------
-    comps_col, yby_col = st.columns([0.55, 0.45], gap="large")
+    with tab_comps:
+        cc1, cc2 = st.columns(2, gap="medium")
+        with cc1:
+            st.markdown("**Similarity vs Career WAR**")
+            scatter = _comp_scatter_chart(proj["comps"])
+            if scatter is not None:
+                st.altair_chart(scatter, width="stretch")
+            else:
+                st.caption("No comps.")
+        with cc2:
+            st.markdown("**Career vs peak WAR**")
+            cvp = _career_vs_peak_scatter(proj["comps"])
+            if cvp is not None:
+                st.altair_chart(cvp, width="stretch")
+            else:
+                st.caption("No comps.")
 
-    with comps_col:
         st.markdown("**All comps**  (click headers to sort)")
+        st.caption(
+            "Similarity is a pool-relative score: 100% would mean an "
+            "identical profile, 50% is around the median pool player."
+        )
         names = _name_lookup()
         comps = proj["comps"].copy()
         comps["name"] = comps["player_id"].map(names).fillna(
             comps["player_id"].astype(str).radd("id:")
         )
+        sim_src = ("similarity_pool_pct"
+                   if "similarity_pool_pct" in comps.columns
+                   else "similarity")
         comps_display = comps[
             ["name", "tier", "career_war", "peak_season_war",
-             "highest_level", "similarity", "year"]
+             "highest_level", sim_src, "year"]
         ].rename(columns={
             "career_war": "Career WAR",
             "peak_season_war": "Peak WAR",
             "highest_level": "Top level",
             "year": "Stage year",
-            "similarity": "Sim",
+            sim_src: "Sim",
         })
         comps_display["Sim"] = comps_display["Sim"] * 100.0
+        comps_display = comps_display.sort_values("Sim", ascending=False)
         st.dataframe(
             comps_display,
             width="stretch",
@@ -1024,34 +1070,25 @@ def _render_top_card_viewer(
             height=300,
         )
 
-    with yby_col:
-        st.markdown("**Year-by-year**")
-        raw_cols = (
-            ["year", "highest_level", "raw_woba", "milbe_woba",
-             "k_pct", "bb_pct", "total_pa"]
-            if player_type == "hitter"
-            else ["year", "highest_level", "raw_fip", "milbe_fip",
-                  "k_pct", "bb_pct", "total_ip"]
-        )
-        raw_cols = [c for c in raw_cols if c in traj.columns]
-        raw_view = traj[raw_cols].copy()
-        for c in ("k_pct", "bb_pct"):
-            if c in raw_view.columns:
-                raw_view[c] = raw_view[c] * 100.0
-        st.dataframe(
-            raw_view,
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "k_pct":      st.column_config.NumberColumn(format="%.1f%%"),
-                "bb_pct":     st.column_config.NumberColumn(format="%.1f%%"),
-                "raw_woba":   st.column_config.NumberColumn(format="%.3f"),
-                "milbe_woba": st.column_config.NumberColumn(format="%.3f"),
-                "raw_fip":    st.column_config.NumberColumn(format="%.2f"),
-                "milbe_fip":  st.column_config.NumberColumn(format="%.2f"),
-            },
-            height=300,
-        )
+    with tab_scout:
+        sc1, sc2 = st.columns([0.45, 0.55], gap="medium")
+        with sc1:
+            if payload:
+                radar = _scouting_radar(payload["player_data"], player_type)
+                if radar is not None:
+                    st.markdown("**Scouting grades (20–80)**")
+                    st.altair_chart(radar, width="stretch")
+                else:
+                    st.caption("No FV grades on file.")
+            else:
+                st.caption("Payload unavailable.")
+        with sc2:
+            st.markdown("**Comp similarity distribution**")
+            simdist = _similarity_distribution(proj["comps"])
+            if simdist is not None:
+                st.altair_chart(simdist, width="stretch")
+            else:
+                st.caption("No comps.")
 
     # ------------------------------------------------------------------
     # Generate Card PNG — uses the SAME payload that drove the page,
