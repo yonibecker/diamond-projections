@@ -287,12 +287,14 @@ def _tier_evolution_chart(history: list[dict] | None):
         ("Starter", "p_starter"), ("Platoon-Bench", "p_platoon"),
         ("Bust", "p_bust"),
     ]
+    _rank_by_tier = {t: i for i, t in enumerate(_TIER_DISPLAY_ORDER)}
     for entry in history:
         stage = entry.get("dev_stage") or "?"
         for tier, key in tier_keys:
             rows.append({
                 "dev_stage": stage,
                 "tier": tier,
+                "tier_rank": _rank_by_tier[tier],
                 "prob": float(entry.get(key, 0.0) or 0.0) * 100.0,
             })
     df = pd.DataFrame(rows)
@@ -311,8 +313,10 @@ def _tier_evolution_chart(history: list[dict] | None):
                                  range=[_TIER_COLORS[t] for t in _TIER_DISPLAY_ORDER]),
                 legend=alt.Legend(title=None, orient="bottom"),
             ),
-            order=alt.Order("tier:N",
-                            sort=[_TIER_DISPLAY_ORDER.index(t) for t in _TIER_DISPLAY_ORDER]),
+            # Stack tiers in canonical order via a numeric helper column —
+            # Altair's `sort` on alt.Order rejects a list of integers,
+            # but accepts an ordered numeric field.
+            order=alt.Order("tier_rank:Q"),
             tooltip=[
                 alt.Tooltip("dev_stage:N", title="Stage"),
                 alt.Tooltip("tier:N", title="Tier"),
