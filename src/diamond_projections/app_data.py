@@ -981,14 +981,63 @@ def build_prospects_table(
 # running ``build_prospects_table`` (~3 minutes for 9000 prospects).
 # ---------------------------------------------------------------------------
 _PREBUILT_TABLE = "cached_prospects_table"
+_PREBUILT_META_TABLE = "cached_prospects_meta"
+
+_MODEL_ARTIFACT_PATHS = (
+    "data/models/hitter_comp_model.pkl",
+    "data/models/pitcher_comp_model.pkl",
+    "data/models/hitter_calibrator.pkl",
+    "data/models/pitcher_calibrator.pkl",
+    "data/models/hitter_gbm.pkl",
+    "data/models/pitcher_gbm.pkl",
+)
+
+
+def model_artifact_stamp() -> str:
+    """Content-based stamp for the comp / calibrator / GBM model pkls.
+
+    Used to:
+      1. Cache-bust Streamlit-cached projections/cards when the user
+         retrains models locally.
+      2. Detect when the prebuilt prospects table in the DB is stale
+         relative to the current pkls on disk (see
+         ``load_prebuilt_prospects``).
+
+    Content-based, not mtime-based: ``git clone`` resets file mtimes
+    on every Streamlit Cloud cold start, which would otherwise make
+    every cold boot flag the prebuilt as stale and trigger a 3-minute
+    live rebuild. Hashing file sizes + first/last 1KB of each pkl is
+    fast (sub-ms) and invariant across clones.
+    """
+    import hashlib
+    import os
+    h = hashlib.md5()
+    for p in _MODEL_ARTIFACT_PATHS:
+        try:
+            size = os.path.getsize(p)
+            h.update(p.encode())
+            h.update(str(size).encode())
+            with open(p, "rb") as f:
+                h.update(f.read(1024))
+                if size > 2048:
+                    f.seek(-1024, 2)
+                    h.update(f.read(1024))
+        except OSError:
+            h.update(b"missing")
+    return h.hexdigest()[:16]
 
 
 def save_prebuilt_prospects(df: pd.DataFrame) -> None:
-    """Persist ``df`` into the SQLite DB as ``cached_prospects_table``.
-    Replaces any existing rows. Columns are written as-is (mixed
-    int/float/str/bool); pandas' to_sql handles serialization."""
+    """Persist ``df`` into the SQLite DB as ``cached_prospects_table``,
+    plus a one-row ``cached_prospects_meta`` recording the model
+    artifact stamp at build time so ``load_prebuilt_prospects`` can
+    detect staleness."""
     from diamond_projections.db import engine
     df.to_sql(_PREBUILT_TABLE, engine, if_exists="replace", index=False)
+    stamp = model_artifact_stamp()
+    pd.DataFrame([{"key": "model_artifact_stamp", "value": stamp}]).to_sql(
+        _PREBUILT_META_TABLE, engine, if_exists="replace", index=False,
+    )
 
 
 # Columns the deployed Streamlit pages assume are present on the
@@ -1011,13 +1060,56 @@ _PROSPECTS_BOOL_COLS = (
 )
 
 
+def _prebuilt_stamp(engine) -> str | None:
+    """Return the model_artifact_stamp recorded at prebuild time, or
+    None if the meta table is missing / unreadable."""
+    from sqlalchemy import inspect
+    if not inspect(engine).has_table(_PREBUILT_META_TABLE):
+        return None
+    try:
+        meta = pd.read_sql(
+            f"SELECT value FROM {_PREBUILT_META_TABLE} "
+            f"WHERE key='model_artifact_stamp'",
+            engine,
+        )
+        if meta.empty:
+            return None
+        return str(meta.iloc[0]["value"])
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def load_prebuilt_prospects() -> pd.DataFrame | None:
-    """Read the prebuilt prospects table if present, else return None.
-    Caller should fall back to ``build_prospects_table`` on None."""
+    """Read the prebuilt prospects table if present AND fresh; else None.
+    Caller should fall back to ``build_prospects_table`` on None.
+
+    Freshness check: the prebuilt table is stamped with the model-
+    artifact content hash at build time. If the current pkls hash to
+    something different, the prebuilt's projections are stale relative
+    to what the card render / live widgets will produce — return None
+    so the caller rebuilds live, preventing the table-vs-card divergence
+    users see when models have been retrained since the last prebuild.
+    """
     from diamond_projections.db import engine
     from sqlalchemy import inspect
     try:
         if not inspect(engine).has_table(_PREBUILT_TABLE):
+            return None
+        prebuilt_stamp = _prebuilt_stamp(engine)
+        current_stamp = model_artifact_stamp()
+        if prebuilt_stamp is None:
+            logger.warning(
+                "Prebuilt prospects table has no model_artifact_stamp "
+                "meta — treating as stale and rebuilding live."
+            )
+            return None
+        if prebuilt_stamp != current_stamp:
+            logger.warning(
+                "Prebuilt prospects table is stale (stamp %s vs current "
+                "%s) — rebuilding live so the table matches the card / "
+                "live widgets.",
+                prebuilt_stamp, current_stamp,
+            )
             return None
         df = pd.read_sql(f"SELECT * FROM {_PREBUILT_TABLE}", engine)
         if df.empty:
@@ -1042,22 +1134,27 @@ try:
     import streamlit as _st
 
     @_st.cache_data(show_spinner="Loading prospects…")
-    def load_prospects_cached() -> pd.DataFrame:
-        """Streamlit-cached prospect loader. Tries the prebuilt
-        ``cached_prospects_table`` first (fast); falls back to a live
-        ``build_prospects_table`` call when the prebuilt is missing
-        (dev-only path).
-
-        ``build_prospects_table`` projects every player through the
-        full comp-model + GBM + calibrator + Tier 8 stack and is slow
-        (~3 min for 9000 prospects on a single vCPU). The prebuilt
-        path is populated by ``cli prebuild-prospects`` during the
-        offseason refresh.
-        """
+    def _load_prospects_cached_impl(_stamp: str) -> pd.DataFrame:
         prebuilt = load_prebuilt_prospects()
         if prebuilt is not None:
             return prebuilt
         return build_prospects_table()
+
+    def load_prospects_cached() -> pd.DataFrame:
+        """Streamlit-cached prospect loader. Tries the prebuilt
+        ``cached_prospects_table`` first (fast); falls back to a live
+        ``build_prospects_table`` call when the prebuilt is missing
+        OR stale relative to the current model pkls.
+
+        Cache key is the ``model_artifact_stamp`` — so a local retrain
+        (which changes pkl bytes) invalidates the cache and forces a
+        fresh build, matching the freshness check inside
+        ``load_prebuilt_prospects``. Without this, the prebuilt would
+        be discarded by ``load_prebuilt_prospects`` only on the FIRST
+        call after a retrain; Streamlit would then keep serving that
+        result indefinitely.
+        """
+        return _load_prospects_cached_impl(model_artifact_stamp())
 except ImportError:
     def load_prospects_cached() -> pd.DataFrame:
         """No-cache fallback when streamlit isn't installed

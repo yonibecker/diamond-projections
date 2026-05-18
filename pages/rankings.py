@@ -74,41 +74,23 @@ def _name_lookup() -> dict[int, str]:
     return name_lookup()
 
 
-def _model_artifact_stamp() -> float:
-    """A cache-buster — the latest mtime across the comp model,
-    calibrator, and GBM pickles. Pass it as a kwarg to Streamlit-
-    cached helpers so a model retrain (e.g., from an offseason
-    ``refresh.sh``) invalidates the cached card PNG / projection,
-    instead of serving the pre-retrain render until the cloud
-    container restarts. Audit fix 2026-05-13.
-    """
-    import os
-    paths = [
-        "data/models/hitter_comp_model.pkl",
-        "data/models/pitcher_comp_model.pkl",
-        "data/models/hitter_calibrator.pkl",
-        "data/models/pitcher_calibrator.pkl",
-        "data/models/hitter_gbm.pkl",
-        "data/models/pitcher_gbm.pkl",
-    ]
-    mtimes = []
-    for p in paths:
-        try:
-            mtimes.append(os.path.getmtime(p))
-        except OSError:
-            continue
-    return max(mtimes) if mtimes else 0.0
+def _model_artifact_stamp() -> str:
+    """Shared content-based cache-buster — see
+    ``app_data.model_artifact_stamp`` for the rationale (must be
+    invariant across git clones, hence content-hash not mtime)."""
+    from diamond_projections.app_data import model_artifact_stamp
+    return model_artifact_stamp()
 
 
 @st.cache_data(show_spinner="Projecting…")
 def _project_for(player_id: int, player_type: str,
-                  _cache_buster: float = 0.0) -> dict | None:
+                  _cache_buster: str = "") -> dict | None:
     return project_one(int(player_id), player_type, n_comps=30)
 
 
 @st.cache_data(show_spinner="Rendering card…")
 def _card_path(player_id: int, player_type: str,
-                _cache_buster: float = 0.0) -> str | None:
+                _cache_buster: str = "") -> str | None:
     p = render_card_to_path(int(player_id), player_type)
     return str(p) if p else None
 
