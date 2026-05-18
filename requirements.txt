@@ -1,6 +1,8 @@
 # Dependencies for Streamlit Cloud deploy.
 # Mirrors pyproject.toml [project.dependencies] + the [app] extra.
 # Streamlit Cloud auto-detects this file and pip-installs it.
+# Touching this file forces a container rebuild on push, which clears
+# stale Python sys.modules caches that survive hot reloads.
 sqlalchemy>=2.0
 alembic>=1.13
 httpx>=0.27
