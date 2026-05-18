@@ -1134,7 +1134,12 @@ try:
     import streamlit as _st
 
     @_st.cache_data(show_spinner="Loading prospects…")
-    def _load_prospects_cached_impl(_stamp: str) -> pd.DataFrame:
+    def _load_prospects_cached_impl(model_stamp: str) -> pd.DataFrame:
+        # NOTE: ``model_stamp`` MUST NOT start with an underscore.
+        # Streamlit's @cache_data ignores leading-underscore args when
+        # computing the cache key (their convention for un-hashable
+        # objects). With ``_stamp`` we were silently ignoring the
+        # cache-buster, so retrains never invalidated the cached df.
         prebuilt = load_prebuilt_prospects()
         if prebuilt is not None:
             return prebuilt

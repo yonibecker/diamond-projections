@@ -60,7 +60,7 @@ _TIER_COLORS = {
 
 
 @st.cache_data(show_spinner="Building projection trace…")
-def _trace(player_id: int, _stamp: str) -> dict | None:
+def _trace(player_id: int, model_stamp: str) -> dict | None:
     # player_type is on the prospects table — we lookup once.
     df = load_prospects_cached()
     rows = df[df["player_id"] == int(player_id)]

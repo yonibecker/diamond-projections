@@ -83,13 +83,13 @@ def _model_artifact_stamp() -> str:
 
 @st.cache_data(show_spinner="Projecting…")
 def _project_for(player_id: int, player_type: str,
-                  _cache_buster: str = "") -> dict | None:
+                  model_stamp: str = "") -> dict | None:
     return project_one(int(player_id), player_type, n_comps=30)
 
 
 @st.cache_data(show_spinner="Building player view…")
 def _player_payload(player_id: int, player_type: str,
-                     _cache_buster: str = "") -> dict | None:
+                     model_stamp: str = "") -> dict | None:
     """Single-source-of-truth payload that drives BOTH the on-page
     charts AND the downloadable card PNG. By caching this and feeding
     it into both code paths, the card and the page can never disagree.
@@ -218,7 +218,7 @@ def _tier_prob_chart(tier_probs: dict[str, float]):
                 alt.Tooltip("prob:Q", title="Probability", format=".1f"),
             ],
         )
-        .properties(height=180)
+        .properties(height=140)
     )
 
 
@@ -268,7 +268,7 @@ def _career_war_dist_chart(comps_df: pd.DataFrame,
             .mark_rect(opacity=0.15, color="#F7CA88")
             .encode(x="p10:Q", x2="p90:Q")
         )
-    return alt.layer(*layers).properties(height=240)
+    return alt.layer(*layers).properties(height=190)
 
 
 def _tier_evolution_chart(history: list[dict] | None):
@@ -323,7 +323,7 @@ def _tier_evolution_chart(history: list[dict] | None):
                 alt.Tooltip("prob:Q", title="Prob (%)", format=".1f"),
             ],
         )
-        .properties(height=240)
+        .properties(height=190)
     )
 
 
@@ -366,7 +366,7 @@ def _production_trajectory_chart(traj: pd.DataFrame, player_type: str):
         .mark_rule(color="#888", strokeDash=[4, 4])
         .encode(y="baseline:Q")
     )
-    return (line + rule).properties(height=220)
+    return (line + rule).properties(height=170)
 
 
 def _comp_scatter_chart(comps_df: pd.DataFrame):
@@ -406,7 +406,7 @@ def _comp_scatter_chart(comps_df: pd.DataFrame):
                 alt.Tooltip("highest_level:N", title="Top level"),
             ],
         )
-        .properties(height=260)
+        .properties(height=210)
     )
 
 
@@ -708,11 +708,11 @@ def _render_top_card_viewer(
     player_type = r["player_type"]
 
     _buster = _model_artifact_stamp()
-    proj = _project_for(int(pid), player_type, _cache_buster=_buster)
+    proj = _project_for(int(pid), player_type, model_stamp=_buster)
     if proj is None:
         st.warning(f"No feature data for {r['name']}.")
         return
-    payload = _player_payload(int(pid), player_type, _cache_buster=_buster)
+    payload = _player_payload(int(pid), player_type, model_stamp=_buster)
 
     # ------------------------------------------------------------------
     # Header — name + headline tier badge + metadata caption
@@ -844,7 +844,7 @@ def _render_top_card_viewer(
                 "Peak WAR":   st.column_config.NumberColumn(format="%.1f"),
                 "Sim":        st.column_config.NumberColumn(format="%.0f%%"),
             },
-            height=380,
+            height=300,
         )
 
     with yby_col:
@@ -873,7 +873,7 @@ def _render_top_card_viewer(
                 "raw_fip":    st.column_config.NumberColumn(format="%.2f"),
                 "milbe_fip":  st.column_config.NumberColumn(format="%.2f"),
             },
-            height=380,
+            height=300,
         )
 
     # Scouting grades radar — only when payload + any tool grade exists.
@@ -989,7 +989,7 @@ def _render_compare(player_ids: list[int], current_df: pd.DataFrame) -> None:
         return
 
     _buster = _model_artifact_stamp()
-    projs = [_project_for(int(pid), r["player_type"], _cache_buster=_buster)
+    projs = [_project_for(int(pid), r["player_type"], model_stamp=_buster)
              for r, pid in rows]
     n = len(rows)
 
