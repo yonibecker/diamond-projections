@@ -126,7 +126,7 @@ doesn't produce directly).
 probabilities are *relative*: a prospect whose 30-comp pool has 8
 Elite outcomes scores higher than one with 2, but 8/30 ≈ 27% is not
 the empirical MLBer rate for that profile. We learn a Platt curve
-per `level_rank` bucket on the 2014-2018 holdout cohort:
+per bucket on the 2014-2018 holdout cohort:
 """
 )
 st.latex(
@@ -134,26 +134,33 @@ st.latex(
 )
 st.markdown(
     """
-where $\\sigma$ is the logistic function and $b$ is the prospect's
-highest-level bucket (Rookie / A / A+ / AA / AAA / MLB). One Platt
-curve per bucket so an AA prospect's calibration is anchored to
-historical AA rates, not lumped with A+.
+where $\\sigma$ is the logistic function. **For hitters, $b$ is
+$(level\\_rank, position\\_group)$** — so an AA catcher calibrates
+against historical AA catchers, not lumped with AA middle-infielders
+whose empirical rates differ. Cells with fewer than 15 holdout
+rows fall back to a level-only Platt curve, then to a blanket curve.
+**For pitchers, $b$ is $level\\_rank$ alone** (Rookie / A / A+ / AA /
+AAA / MLB). Adding position groups for hitters dropped held-out
+Brier 0.1757 → 0.1717 (-2.3% relative); catchers improve the most.
 
 **Step 6 — FV prior blend.** When the prospect carries a FanGraphs
-FV grade, we blend a learned FV → outcome-rate prior into the
+FV grade, we blend a **learned** FV → outcome-rate prior into the
 calibrated probability with a stage-decay weight:
 """
 )
 st.latex(
     r"P_{\text{cal+FV}} = (1 - \lambda_s) \cdot P_{\text{cal}} + "
-    r"\lambda_s \cdot P_{\text{FV}}(\text{fg\_fv})"
+    r"\lambda_s \cdot P_{\text{FV}}(\text{fv\_blend})"
 )
 st.markdown(
     """
 where $\\lambda_s$ runs from 0.45 at Draft+0 to 0.0 at Draft+5+ —
 the prior dominates when there's no pro signal, fades out as
-pro stats accumulate. $P_{\\text{FV}}$ is itself a learned Platt
-curve fit on `(FV → is_mlber)` per player_type (Wave 3 #1).
+pro stats accumulate. $P_{\\text{FV}}$ is a per-FV-bucket Platt
+curve fit on `(FV → is_mlber/is_star)` per player_type on the
+historical holdout (Wave 3 #1; replaced the earlier hand-coded
+prior). The input is `fv_blend = mean(fg_fv, pipeline_fv)` when
+both grades exist, otherwise whichever is present.
 
 **Output.** Per-tier probability vector, headline $P(\\text{MLBer})$
 and $P(\\text{Star})$, projected career WAR + peak WAR, and the top
@@ -167,19 +174,25 @@ Take a generic AAA hitter prospect, drafted Round 1 in 2023, age 22,
 SS, with a Draft+2 stage at AAA. Here's how each step transforms his
 data:
 
-1. **Input.** 500 PA at AAA, wOBA .380; FG FV = 55; height 6'1".
+1. **Input.** 500 PA at AAA, wOBA .380; FV blend = 55; height 6'1".
 2. **MiLBe.** AAA→MLB factor ~0.93 → milbe_wOBA $\\approx$ .353.
 3. **Comp model.** Top 30 nearest neighbors include past Draft+2
    AAA shortstops with similar milbe_wOBA, K%, BB%. Tier mix: 60%
    Starter or higher.
 4. **GBM blend.** $P_{\\text{comp}} = 0.55, P_{\\text{GBM}} = 0.62$,
    $P_{\\text{blend}} = 0.4 \\cdot 0.55 + 0.6 \\cdot 0.62 = 0.59$.
-5. **Calibrator.** Bucket = (rank 5, FV 55). Platt curve maps
-   $0.59 \\to 0.71$.
-6. **FV prior.** FV 55 prior nudges $0.71 \\to 0.74$.
+5. **Calibrator.** Hitter bucket = (level_rank=6 AAA, position_group=MI).
+   Platt curve maps $0.59 \\to 0.71$.
+6. **FV prior.** FV-blend=55 → learned FV prior $P_{\\text{FV}}$ ≈ 0.84.
+   Stage-decay weight at Draft+2 is $\\lambda \\approx 0.18$, so the
+   blend lands at $0.82 \\cdot 0.71 + 0.18 \\cdot 0.84 = 0.73$.
 
-**Final headline:** P(MLBer) = 74%, P(Star) = 28%, role tier =
+**Final headline:** P(MLBer) = 73%, P(Star) = 28%, role tier =
 Starter.
+
+> Want this for a specific prospect with real numbers? The
+> **Trace** page in the sidebar runs the same walkthrough for any
+> player you pick.
 
 ---
 """
@@ -288,13 +301,14 @@ empirical outcomes on a held-out cohort:
   (Tier 6A #3). Platt scaling — a 2-parameter logistic — produces a
   smooth monotone curve and eliminates the cliffs.
 - **FanGraphs FV prior, blended after calibration.** For prospects
-  who carry a FanGraphs Future Value grade (~10% of current
-  prospects), we blend a hand-coded FV → outcome-rate prior into
-  the calibrated probability with a stage-decay weight (heavy at
-  Draft+0, fading to zero at Draft+5+). The numbers are from
-  published FG research because the project's historical pool
-  carries no FV grades; they will be replaced by a learned
-  per-bucket calibrator once historical FV grades are backfilled.
+  who carry an FV grade (~10% of current prospects), we blend a
+  learned per-FV-bucket prior into the calibrated probability with
+  a stage-decay weight (heavy at Draft+0, fading to zero at
+  Draft+5+). The prior is fit on the same 2014-2018 holdout cohort
+  as the calibrator (after the historical FV backfill landed in
+  Tier 6D #19) — it's *the calibrator*, just keyed on FV instead of
+  comp output. Input is `fv_blend = mean(fg_fv, pipeline_fv)` when
+  both are present.
 
 Walk-forward AUC is **structurally invariant** under any calibration
 change — `validate_model` operates on raw comp output, not the
@@ -375,23 +389,22 @@ signings (Felnin Celesten, Sebastian Walcott, Josue De Paula, Lazaro
 Montes, Cristhian Vaquero, etc.) start their pro careers in DSL/FCL,
 where the population base rate of making MLB is in the single digits.
 The comp model k-NN at the same dev stage finds bust-heavy comps,
-and the calibrator anchors toward the rank-specific mean. To partly
-counteract this, the model **blends in a FanGraphs Future Value
-(FV) → outcome-rate prior** at calibration time, with a stage-decay
-weight that fades the prior to zero by Draft+5+. The prior numbers
-are hand-coded from public FanGraphs research because the project's
-own historical pool (≤2014 drafts) carries no FV grades. This is a
-useful patch but not a learned prior; rebuilding it as a learned
-per-bucket calibrator on `(level_rank, fv_tier)` will be possible
-once the historical FV (and signing bonus) backfill ingestion lands.
+and the calibrator anchors toward the rank-specific mean. The
+**learned FV prior** (heavy weight at Draft+0, fading to zero by
+Draft+5+) partly counteracts this when the prospect carries a
+public FV grade. Coverage caveat: historical international amateurs
+in the pool mostly don't carry FV grades, so the FV-prior signal is
+fit on a narrower pool than the rest of the calibrator.
 
 Two related transparency notes:
 - The FV prior is **only blended for prospects who carry an FV
-  grade** (~10% of current prospects). Everyone else is unaffected.
-- Walk-forward AUC is structurally invariant under the FV blend —
-  it operates on raw comp output, not the calibrator — so the AUCs
-  reported above are honest. The FV prior changes calibrated
-  probabilities surfaced in the app, not the model's discrimination.
+  grade** (~10% of current prospects). Everyone else's calibrated
+  probability is the Step 5 output as-is.
+- Walk-forward AUC is structurally invariant under any calibration
+  change — `validate_model` operates on raw comp output, not the
+  calibrator — so the AUCs reported above are honest. Calibration
+  changes the *probabilities* surfaced in the app, not the model's
+  discrimination.
 """
 )
 

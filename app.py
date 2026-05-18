@@ -91,9 +91,11 @@ top100       = st.Page("pages/top100.py",
                        title="Top 100",      icon="💯")
 organizations = st.Page("pages/organizations.py",
                         title="Organizations", icon="🏟️")
+trace        = st.Page("pages/trace.py",
+                       title="Trace",        icon="🔍")
 methodology  = st.Page("pages/methodology.py",
                        title="Methodology",  icon="📐")
 
 pg = st.navigation([welcome, rankings, top100,
-                    organizations, methodology])
+                    organizations, trace, methodology])
 pg.run()

@@ -44,7 +44,6 @@ from diamond_projections.app_data import (
     build_prospects_table,
     name_lookup,
     project_one,
-    render_card_to_path,
 )
 from diamond_projections.config import MODEL_VERSION
 
@@ -88,11 +87,15 @@ def _project_for(player_id: int, player_type: str,
     return project_one(int(player_id), player_type, n_comps=30)
 
 
-@st.cache_data(show_spinner="Rendering card…")
-def _card_path(player_id: int, player_type: str,
-                _cache_buster: str = "") -> str | None:
-    p = render_card_to_path(int(player_id), player_type)
-    return str(p) if p else None
+@st.cache_data(show_spinner="Building player view…")
+def _player_payload(player_id: int, player_type: str,
+                     _cache_buster: str = "") -> dict | None:
+    """Single-source-of-truth payload that drives BOTH the on-page
+    charts AND the downloadable card PNG. By caching this and feeding
+    it into both code paths, the card and the page can never disagree.
+    """
+    from diamond_projections.app_data import build_card_payload
+    return build_card_payload(int(player_id), player_type, n_comps=30)
 
 
 # ---------------------------------------------------------------------------
@@ -216,6 +219,229 @@ def _tier_prob_chart(tier_probs: dict[str, float]):
             ],
         )
         .properties(height=180)
+    )
+
+
+def _career_war_dist_chart(comps_df: pd.DataFrame,
+                            projected_war: float,
+                            war_bands: dict | None = None):
+    """Histogram of the comp pool's career WARs with the model's
+    projected mean (vertical rule) and percentile bands (shaded).
+    Shows the SPREAD behind the headline number — a 5.0 projected
+    WAR with comps from 0-30 is a different bet than 5.0 with comps
+    tightly between 3-7.
+    """
+    import altair as alt
+
+    if comps_df is None or comps_df.empty:
+        return None
+    df = pd.DataFrame({"career_war": comps_df["career_war"].fillna(0.0).clip(-2, 40)})
+    hist = (
+        alt.Chart(df)
+        .mark_bar(opacity=0.7, color="#7AA2F7")
+        .encode(
+            x=alt.X("career_war:Q", bin=alt.Bin(maxbins=24),
+                    title="Career WAR (comps)"),
+            y=alt.Y("count():Q", title="# comps"),
+            tooltip=[alt.Tooltip("count():Q", title="# comps"),
+                     alt.Tooltip("career_war:Q", bin=alt.Bin(maxbins=24),
+                                 title="WAR bin", format=".1f")],
+        )
+    )
+    layers = [hist]
+    rule_df = pd.DataFrame({"war": [float(projected_war or 0.0)],
+                            "label": ["Projected mean"]})
+    layers.append(
+        alt.Chart(rule_df)
+        .mark_rule(color="#F7CA88", size=2)
+        .encode(x="war:Q",
+                tooltip=[alt.Tooltip("war:Q", title="Projected",
+                                      format=".1f")])
+    )
+    if war_bands:
+        band_df = pd.DataFrame([{
+            "p10": float(war_bands.get("p10", 0.0) or 0.0),
+            "p90": float(war_bands.get("p90", 0.0) or 0.0),
+        }])
+        layers.append(
+            alt.Chart(band_df)
+            .mark_rect(opacity=0.15, color="#F7CA88")
+            .encode(x="p10:Q", x2="p90:Q")
+        )
+    return alt.layer(*layers).properties(height=240)
+
+
+def _tier_evolution_chart(history: list[dict] | None):
+    """Stacked-area chart of how the calibrated tier-probability mix
+    evolved across the player's dev_stages. Reveals trajectory at a
+    glance: a player whose Elite mass has been growing each year is
+    different from one whose probability has flattened or eroded.
+    """
+    import altair as alt
+
+    if not history:
+        return None
+    rows = []
+    tier_keys = [
+        ("Elite", "p_elite"), ("All-Star", "p_allstar"),
+        ("Starter", "p_starter"), ("Platoon-Bench", "p_platoon"),
+        ("Bust", "p_bust"),
+    ]
+    for entry in history:
+        stage = entry.get("dev_stage") or "?"
+        for tier, key in tier_keys:
+            rows.append({
+                "dev_stage": stage,
+                "tier": tier,
+                "prob": float(entry.get(key, 0.0) or 0.0) * 100.0,
+            })
+    df = pd.DataFrame(rows)
+    stage_order = [s for s in _DEV_ORDER if s in df["dev_stage"].unique()]
+    return (
+        alt.Chart(df)
+        .mark_area(opacity=0.85)
+        .encode(
+            x=alt.X("dev_stage:N", sort=stage_order, title=None),
+            y=alt.Y("prob:Q", stack="normalize",
+                    title="Probability (%)",
+                    axis=alt.Axis(format=".0%")),
+            color=alt.Color(
+                "tier:N",
+                scale=alt.Scale(domain=_TIER_DISPLAY_ORDER,
+                                 range=[_TIER_COLORS[t] for t in _TIER_DISPLAY_ORDER]),
+                legend=alt.Legend(title=None, orient="bottom"),
+            ),
+            order=alt.Order("tier:N",
+                            sort=[_TIER_DISPLAY_ORDER.index(t) for t in _TIER_DISPLAY_ORDER]),
+            tooltip=[
+                alt.Tooltip("dev_stage:N", title="Stage"),
+                alt.Tooltip("tier:N", title="Tier"),
+                alt.Tooltip("prob:Q", title="Prob (%)", format=".1f"),
+            ],
+        )
+        .properties(height=240)
+    )
+
+
+def _production_trajectory_chart(traj: pd.DataFrame, player_type: str):
+    """Per-dev_stage MiLBe production line — wOBA for hitters, FIP for
+    pitchers. Overlaid with the league-average reference line (.320
+    wOBA / 4.20 FIP) so the bar absolute value is interpretable.
+    """
+    import altair as alt
+
+    metric_col = "milbe_woba" if player_type == "hitter" else "milbe_fip"
+    metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
+    if metric_col not in traj.columns:
+        return None
+    df = traj[["dev_stage", metric_col]].dropna().rename(
+        columns={metric_col: "value"}
+    )
+    if df.empty:
+        return None
+    stage_order = [s for s in _DEV_ORDER if s in df["dev_stage"].unique()]
+    # Reference (mlb-average baseline).
+    baseline = 0.320 if player_type == "hitter" else 4.20
+    line = (
+        alt.Chart(df)
+        .mark_line(point=alt.OverlayMarkDef(size=80, filled=True))
+        .encode(
+            x=alt.X("dev_stage:N", sort=stage_order, title=None),
+            y=alt.Y("value:Q",
+                    title=metric_label,
+                    scale=alt.Scale(zero=False)),
+            tooltip=[
+                alt.Tooltip("dev_stage:N", title="Stage"),
+                alt.Tooltip("value:Q", title=metric_label,
+                             format=".3f" if player_type == "hitter" else ".2f"),
+            ],
+        )
+    )
+    rule = (
+        alt.Chart(pd.DataFrame({"baseline": [baseline]}))
+        .mark_rule(color="#888", strokeDash=[4, 4])
+        .encode(y="baseline:Q")
+    )
+    return (line + rule).properties(height=220)
+
+
+def _comp_scatter_chart(comps_df: pd.DataFrame):
+    """Scatter of every comp on similarity (x) vs career WAR (y),
+    colored by tier. The closer to the right + top, the stronger AND
+    more productive the match. Outliers — a high-similarity Bust or a
+    low-similarity Elite — are visible at a glance.
+    """
+    import altair as alt
+
+    if comps_df is None or comps_df.empty:
+        return None
+    df = comps_df[["similarity", "career_war", "tier", "player_id",
+                    "highest_level"]].copy()
+    df["similarity"] = df["similarity"] * 100.0
+    df["career_war"] = df["career_war"].fillna(0.0)
+    names = _name_lookup()
+    df["name"] = df["player_id"].map(names).fillna("(unknown)")
+    return (
+        alt.Chart(df)
+        .mark_circle(size=110, opacity=0.85)
+        .encode(
+            x=alt.X("similarity:Q", title="Similarity (%)",
+                    scale=alt.Scale(domain=[0, 100])),
+            y=alt.Y("career_war:Q", title="Career WAR"),
+            color=alt.Color(
+                "tier:N",
+                scale=alt.Scale(domain=_TIER_DISPLAY_ORDER,
+                                 range=[_TIER_COLORS[t] for t in _TIER_DISPLAY_ORDER]),
+                legend=alt.Legend(title=None, orient="right"),
+            ),
+            tooltip=[
+                alt.Tooltip("name:N", title="Comp"),
+                alt.Tooltip("similarity:Q", title="Similarity %", format=".0f"),
+                alt.Tooltip("career_war:Q", title="Career WAR", format=".1f"),
+                alt.Tooltip("tier:N", title="Outcome tier"),
+                alt.Tooltip("highest_level:N", title="Top level"),
+            ],
+        )
+        .properties(height=260)
+    )
+
+
+def _scouting_radar(player_data: dict, player_type: str):
+    """Mini bar chart of the prospect's scouting grades. Hitters get
+    Hit/Raw/Spd/Fld/Game (20-80 scale); pitchers get FB/CMD. Returned
+    only when at least one tool grade is present — otherwise None so
+    the caller can skip the block.
+    """
+    import altair as alt
+
+    if player_type == "hitter":
+        tools = [
+            ("Hit", "hit_future"), ("Raw", "raw_future"),
+            ("Spd", "spd_future"), ("Fld", "fld_future"),
+            ("Game", "game_future"),
+        ]
+    else:
+        tools = [("FB", "fb_grade"), ("CMD", "cmd_grade")]
+    rows = []
+    for label, key in tools:
+        v = player_data.get(key)
+        if v is None or pd.isna(v):
+            continue
+        rows.append({"tool": label, "grade": float(v)})
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    return (
+        alt.Chart(df)
+        .mark_bar(cornerRadiusEnd=3, color="#7AA2F7")
+        .encode(
+            x=alt.X("grade:Q", title="Future grade",
+                    scale=alt.Scale(domain=[20, 80])),
+            y=alt.Y("tool:N", title=None, sort=[r["tool"] for r in rows]),
+            tooltip=[alt.Tooltip("tool:N", title="Tool"),
+                     alt.Tooltip("grade:Q", title="Grade")],
+        )
+        .properties(height=22 * max(len(rows), 1) + 50)
     )
 
 
@@ -467,7 +693,7 @@ def _render_top_card_viewer(
     selected_label = st.session_state["viewer_picker_select"]
     pid = label_to_pid.get(selected_label)
     if pid is None:
-        st.warning("Pick a player to view their card.")
+        st.warning("Pick a player to view their detail page.")
         return
 
     full = df[df["player_id"] == pid]
@@ -482,9 +708,16 @@ def _render_top_card_viewer(
     if proj is None:
         st.warning(f"No feature data for {r['name']}.")
         return
+    payload = _player_payload(int(pid), player_type, _cache_buster=_buster)
 
-    headline_text = r.get("headline") or proj["role_tier"]
-    headline_tier = r.get("headline_tier") or proj["role_tier"]
+    # ------------------------------------------------------------------
+    # Header — name + headline tier badge + metadata caption
+    # ------------------------------------------------------------------
+    headline_tier = proj["role_tier"]
+    headline_text = (payload["projection"]["headline"]
+                      if payload else headline_tier)
+    if payload and payload["projection"].get("headline_tier"):
+        headline_tier = payload["projection"]["headline_tier"]
     color = _TIER_COLORS.get(headline_tier, "#FFFFFF")
     st.markdown(
         f"## {r['name']}  "
@@ -497,63 +730,93 @@ def _render_top_card_viewer(
     if overall is not None and not pd.isna(overall) and int(overall) != int(r["rank"]):
         rank_part += f"  ·  #{int(overall)} overall"
     pos_disp = r.get("display_position") or r.get("position_group") or "–"
+    fv = (payload["player_data"].get("fg_fv")
+          if payload else r.get("fv_blend"))
+    fv_part = f"  ·  FV {int(fv)}" if fv and not pd.isna(fv) else ""
     st.caption(
         f"{pos_disp}  ·  "
         f"{r.get('latest_age') or '?'}yo  ·  "
         f"{r.get('org') or '–'}  ·  "
         f"{r.get('latest_level') or '–'}  ·  "
-        f"{r.get('dev_stage') or '–'}  ·  {rank_part}"
+        f"{r.get('dev_stage') or '–'}{fv_part}  ·  {rank_part}"
     )
 
-    card_col, tools_col = st.columns([0.42, 0.58], gap="large")
+    # ------------------------------------------------------------------
+    # Row 1 — headline metric cards
+    # ------------------------------------------------------------------
+    m1, m2, m3, m4, m5 = st.columns(5)
+    m1.metric("P(MLBer)",   f"{proj['p_mlber'] * 100:.0f}%")
+    m2.metric("P(Star)",    f"{proj['p_star'] * 100:.0f}%")
+    m3.metric("Career WAR", f"{proj['projected_career_war']:.1f}")
+    m4.metric("Peak WAR",   f"{proj['projected_peak_war']:.1f}")
+    cond_war = proj.get("conditional_career_war")
+    if cond_war is not None and not pd.isna(cond_war):
+        m5.metric("Career WAR | MLBer",
+                  f"{float(cond_war):.1f}",
+                  help="Projected career WAR conditional on becoming an "
+                       "MLBer — strips out the Bust mass from the headline "
+                       "WAR. Useful when P(MLBer) is low.")
+    else:
+        m5.metric("Comps used", f"{proj.get('n_comps_used', 0)}")
 
-    with card_col:
-        card_path_str = _card_path(int(pid), player_type,
-                                    _cache_buster=_buster)
-        if card_path_str and Path(card_path_str).exists():
-            st.image(card_path_str, width="stretch")
-            st.download_button(
-                "Download card PNG",
-                data=Path(card_path_str).read_bytes(),
-                file_name=Path(card_path_str).name,
-                mime="image/png",
-                key=f"dl_card_{pid}",
-            )
-        else:
-            st.info("Card render unavailable for this player.")
+    st.divider()
 
-    with tools_col:
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("P(MLBer)",   f"{proj['p_mlber'] * 100:.0f}%")
-        m2.metric("P(Star)",    f"{proj['p_star'] * 100:.0f}%")
-        m3.metric("Career WAR", f"{proj['projected_career_war']:.1f}")
-        m4.metric("Peak WAR",   f"{proj['projected_peak_war']:.1f}")
-
+    # ------------------------------------------------------------------
+    # Row 2 — tier probability bar + career WAR distribution
+    # ------------------------------------------------------------------
+    c2a, c2b = st.columns(2, gap="large")
+    with c2a:
         st.markdown("**Tier probabilities** (current dev stage)")
         st.altair_chart(_tier_prob_chart(proj["tier_probs"]),
                          width="stretch")
+    with c2b:
+        st.markdown("**Career WAR distribution across comps**")
+        war_bands = proj.get("career_war_bands")
+        dist = _career_war_dist_chart(
+            proj["comps"], proj["projected_career_war"], war_bands,
+        )
+        if dist is not None:
+            st.altair_chart(dist, width="stretch")
+        else:
+            st.info("No comp WAR data for this player.")
 
-        traj = proj["trajectory"]
-        if not traj.empty:
-            metric_col = "milbe_woba" if player_type == "hitter" else "milbe_fip"
-            metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
-            if metric_col in traj.columns:
-                st.markdown(f"**{metric_label} by dev stage**")
-                chart_df = traj[["dev_stage", metric_col]].rename(
-                    columns={metric_col: metric_label}
-                ).set_index("dev_stage")
-                st.line_chart(chart_df, height=200)
+    # ------------------------------------------------------------------
+    # Row 3 — tier-probability evolution by dev_stage (stacked area)
+    # ------------------------------------------------------------------
+    if payload and payload.get("history"):
+        st.markdown("**Tier-probability evolution across dev stages**")
+        tev = _tier_evolution_chart(payload["history"])
+        if tev is not None:
+            st.altair_chart(tev, width="stretch")
 
-    # Comps + year-by-year sit BELOW the card+tools row so they get the full
-    # page width to breathe — the card column is shorter than the right-pane
-    # widgets, and stacking the tables inside the right pane left empty space
-    # under the card.
+    # ------------------------------------------------------------------
+    # Row 4 — production trajectory + comp scatter
+    # ------------------------------------------------------------------
+    traj = proj["trajectory"]
+    c4a, c4b = st.columns(2, gap="large")
+    with c4a:
+        metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
+        st.markdown(f"**{metric_label} trajectory**")
+        ptraj = _production_trajectory_chart(traj, player_type)
+        if ptraj is not None:
+            st.altair_chart(ptraj, width="stretch")
+        else:
+            st.info("No production data for this player.")
+    with c4b:
+        st.markdown("**Comps: similarity vs outcome**")
+        scatter = _comp_scatter_chart(proj["comps"])
+        if scatter is not None:
+            st.altair_chart(scatter, width="stretch")
+
+    # ------------------------------------------------------------------
+    # Row 5 — comp table + year-by-year + scouting radar
+    # ------------------------------------------------------------------
     comps_col, yby_col = st.columns([0.55, 0.45], gap="large")
 
     with comps_col:
-        st.markdown("**Top 10 comps**  (click headers to sort)")
+        st.markdown("**All comps**  (click headers to sort)")
         names = _name_lookup()
-        comps = proj["comps"].head(10).copy()
+        comps = proj["comps"].copy()
         comps["name"] = comps["player_id"].map(names).fillna(
             comps["player_id"].astype(str).radd("id:")
         )
@@ -567,8 +830,6 @@ def _render_top_card_viewer(
             "year": "Stage year",
             "similarity": "Sim",
         })
-        # Card shows similarity as integer percent (e.g. 88%); keep
-        # the website in sync by rendering a percent column.
         comps_display["Sim"] = comps_display["Sim"] * 100.0
         st.dataframe(
             comps_display,
@@ -610,6 +871,45 @@ def _render_top_card_viewer(
             },
             height=380,
         )
+
+    # Scouting grades radar — only when payload + any tool grade exists.
+    if payload:
+        radar = _scouting_radar(payload["player_data"], player_type)
+        if radar is not None:
+            st.markdown("**Scouting tool grades** (FV scale 20–80)")
+            st.altair_chart(radar, width="stretch")
+
+    # ------------------------------------------------------------------
+    # Generate Card PNG — uses the SAME payload that drove the page,
+    # so the downloadable card can't diverge from what was on screen.
+    # ------------------------------------------------------------------
+    st.divider()
+    btn_col, _ = st.columns([0.3, 0.7])
+    with btn_col:
+        if st.button("📇 Generate card PNG",
+                      key=f"gen_card_{pid}",
+                      type="secondary",
+                      help="Render a downloadable card image using the "
+                           "same projection shown above."):
+            if payload is None:
+                st.error("Could not build card payload for this player.")
+            else:
+                import tempfile
+                from diamond_projections.app_data import render_card_from_payload
+                with st.spinner("Rendering card…"):
+                    tmp = Path(tempfile.gettempdir()) / f"card_{pid}.png"
+                    png = render_card_from_payload(payload, out_path=tmp)
+                if png is not None and Path(png).exists():
+                    st.image(str(png), width="stretch")
+                    st.download_button(
+                        "⬇ Download PNG",
+                        data=Path(png).read_bytes(),
+                        file_name=f"{payload['player_data']['name'].replace(' ', '_').lower()}.png",
+                        mime="image/png",
+                        key=f"dl_card_btn_{pid}",
+                    )
+                else:
+                    st.error("Card render returned no file.")
 
 
 # ---------------------------------------------------------------------------

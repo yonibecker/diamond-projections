@@ -175,21 +175,12 @@ fi
       echo "prebuild-prospects failed (non-fatal); table will read stale until next refresh"
   fi
 
-  # 6. Re-render top-100 cards.
-  # Generate 200 per player type (400 total) so the deployed app
-  # serves fresh cards for everyone in the typical Top-100 + the
-  # "next 100" most-likely-to-be-viewed prospects. Streamlit's
-  # ``_card_path`` cache-buster also re-renders on-demand whenever
-  # model artifacts change, so this is a warm-cache pre-render.
-  echo "--- generate-cards"
-  $PY -m diamond_projections.cli generate-cards --top-n 200
-
-  # 7. Rebuild rankings and org-strength boards.
+  # 6. Rebuild rankings and org-strength boards.
   echo "--- rankings + org-strength"
   $PY -m diamond_projections.cli rankings --top-n 100
   $PY -m diamond_projections.cli org-strength --top-per-org 10
 
-  # 8. Snapshot a version stamp so every card can be traced back.
+  # 7. Snapshot a version stamp so every projection can be traced back.
   STAMP_FILE="$PROJECT_DIR/data/refresh_stamp.txt"
   GIT_SHA="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"
   echo "$DATE_STAMP  mode=$MODE  git=$GIT_SHA" > "$STAMP_FILE"

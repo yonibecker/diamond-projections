@@ -1543,27 +1543,335 @@ def build_card_payload(
     }
 
 
-def render_card_to_path(player_id: int, player_type: str,
-                        out_dir: Path | None = None) -> Path | None:
-    """Build the payload + render the portrait card. Returns the PNG path."""
+def render_card_from_payload(payload: dict,
+                              out_path: Path | None = None) -> Path | None:
+    """Render a PNG card from an already-built ``build_card_payload``
+    dict. Useful when the caller already has the payload (e.g. the
+    Streamlit detail page) and wants the card to use the exact same
+    data shown in the on-page charts — no risk of a second payload
+    build introducing drift.
+    """
     from diamond_projections.cards import render_prospect_card
     from diamond_projections.config import MODEL_VERSION
 
-    payload = build_card_payload(player_id, player_type)
     if payload is None:
         return None
-
-    out_dir = out_dir or (Path(DATA_DIR) / "cards")
-    safe = payload["player_data"]["name"].replace(" ", "_").replace("/", "_").lower()
-    output_path = out_dir / f"{safe}.png"
-
+    if out_path is None:
+        out_path = (Path(DATA_DIR) / "cards" /
+                    f"{payload['player_data']['name'].replace(' ', '_').replace('/', '_').lower()}.png")
     return render_prospect_card(
         player_data=payload["player_data"],
         projection=payload["projection"],
         odds_history=payload["history"],
         production=payload["production"],
         comps=payload["comps"],
-        output_path=output_path,
+        output_path=out_path,
         model_version=MODEL_VERSION,
         card_format="portrait",
     )
+
+
+def render_card_to_path(player_id: int, player_type: str,
+                        out_dir: Path | None = None) -> Path | None:
+    """Build the payload + render the portrait card. Returns the PNG path."""
+    payload = build_card_payload(player_id, player_type)
+    if payload is None:
+        return None
+    out_dir = out_dir or (Path(DATA_DIR) / "cards")
+    safe = payload["player_data"]["name"].replace(" ", "_").replace("/", "_").lower()
+    return render_card_from_payload(payload, out_path=out_dir / f"{safe}.png")
+
+
+# ---------------------------------------------------------------------------
+# Projection trace — instrumented re-run of the pipeline that surfaces
+# the value at each step (raw comp → GBM blend → tier reconciliation →
+# Platt calibration → FV prior → final). Powers the Trace page.
+# ---------------------------------------------------------------------------
+_LEVEL_NAME_BY_RANK = {
+    1: "DSL/FCL", 2: "Rookie", 3: "A", 4: "A+",
+    5: "AA", 6: "AAA", 7: "MLB",
+}
+
+
+def _explain_picked_stage(rows: pd.DataFrame, picked: pd.Series) -> str:
+    """Plain-English reason for why ``_pick_projection_row`` chose
+    ``picked`` out of ``rows`` — surfaces volume-floor vs promotion-
+    window selection on the Trace page."""
+    pa = picked.get("total_pa")
+    ip = picked.get("total_ip")
+    stage = picked.get("dev_stage")
+    if pd.notna(pa) and float(pa) >= _TRUSTED_STAGE_MIN_PA:
+        return (f"Picked {stage} — cleared the {int(_TRUSTED_STAGE_MIN_PA)} "
+                f"PA volume floor ({int(pa)} PA).")
+    if pd.notna(ip) and float(ip) >= _TRUSTED_STAGE_MIN_IP:
+        return (f"Picked {stage} — cleared the {_TRUSTED_STAGE_MIN_IP:.0f} "
+                f"IP volume floor ({float(ip):.0f} IP).")
+    lvl = picked.get("highest_level_rank")
+    if lvl is not None and not pd.isna(lvl):
+        return (f"Picked {stage} — promotion to a higher level "
+                f"({picked.get('highest_level')}) with thin sample "
+                f"({int(pa or 0)} PA / {float(ip or 0):.0f} IP). The "
+                f"promotion-window rule overrides earlier full-volume "
+                f"stages at lower levels.")
+    return f"Picked {stage} — fallback to absolute max-rank stage."
+
+
+def build_projection_trace(player_id: int, player_type: str,
+                            n_comps: int = 30) -> dict | None:
+    """Instrumented projection: returns each pipeline stage's value
+    so the Trace page can render the step-by-step walkthrough.
+
+    Returns a dict with:
+      ``player_data``        — bio + scouting (same as card payload)
+      ``feature_rows``       — all dev_stage rows for this player (each
+                               carries raw_woba/raw_fip AND
+                               milbe_woba/milbe_fip so the Trace page
+                               can show raw → translated side by side)
+      ``picked_row``         — the row fed to the comp model
+      ``picked_reason``      — plain-English reason for the pick
+      ``raw_comp``           — unreconciled tier probs from comp model
+      ``gbm_pred``           — GBM-only P(MLBer)/P(Star) for the row
+      ``post_blend``         — tier probs after 0.4-comp / 0.6-GBM blend
+                               + reconciliation
+      ``calibration``        — level_rank, position_group, post-Platt
+                               tier probs (no FV prior yet)
+      ``fv_prior``           — fv_blend value, stage_weight, post-FV
+                               tier probs (None if no FV grade)
+      ``final``              — tier probs + headline metrics
+      ``comps``              — top-30 comps with their distance-feature
+                               breakdown for the top 3
+    """
+    from diamond_projections.calibrate import load_calibrator
+    from diamond_projections.ensemble import load_gbm, predict_ensemble
+
+    feats = (
+        build_hitter_features(use_cache=True)
+        if player_type == "hitter"
+        else build_pitcher_features(use_cache=True)
+    )
+    rows = feats[feats["player_id"] == int(player_id)]
+    if rows.empty:
+        return None
+    rows_sorted = rows.sort_values("dev_stage_rank")
+    picked = _pick_projection_row(rows_sorted)
+    picked_reason = _explain_picked_stage(rows_sorted, picked)
+
+    comp_model = load_comp_model(player_type)
+    if comp_model is None:
+        raise RuntimeError("Comp model missing — run train-comp-models first.")
+    gbm = load_gbm(player_type)
+    calibrator = load_calibrator(player_type)
+
+    raw_comp = comp_model.project(picked, n_comps=n_comps)
+    raw_comp_probs = dict(raw_comp.get("tier_probs") or {})
+
+    # GBM-only scalars (NaN if this dev_stage has no GBM model trained).
+    gbm_pred = gbm.predict(picked) if gbm is not None else {
+        "p_mlber_gbm": float("nan"), "p_star_gbm": float("nan"),
+    }
+
+    # Blended (matches predict_ensemble + the reconciliation in
+    # _calibrated_project).
+    blended = predict_ensemble(comp_model, gbm, picked, n_comps=n_comps,
+                                comp_weight=0.4)
+    tp = dict(blended["tier_probs"])
+    raw_star = (tp.get("Elite", 0) or 0) + (tp.get("All-Star", 0) or 0)
+    if raw_star > 0 and blended["p_star"] >= 0:
+        k = blended["p_star"] / raw_star
+        tp["Elite"] = (tp.get("Elite", 0) or 0) * k
+        tp["All-Star"] = (tp.get("All-Star", 0) or 0) * k
+    new_mid = max(0.0, blended["p_mlber"] - blended["p_star"])
+    raw_mid = (tp.get("Starter", 0) or 0) + (tp.get("Platoon-Bench", 0) or 0)
+    if raw_mid > 0:
+        k2 = new_mid / raw_mid
+        tp["Starter"] = (tp.get("Starter", 0) or 0) * k2
+        tp["Platoon-Bench"] = (tp.get("Platoon-Bench", 0) or 0) * k2
+    tp["Bust"] = max(0.0, 1.0 - blended["p_mlber"])
+    s = sum(tp.values())
+    if s > 0:
+        tp = {k: v / s for k, v in tp.items()}
+    post_blend_probs = tp
+
+    # Calibration step (Platt scaling per level_rank × position_group),
+    # then the FV-prior blend — both live inside transform_tier_probs.
+    # We run them separately so the Trace page can show "before FV"
+    # vs "after FV" prob shifts.
+    level_rank_now = picked.get("highest_level_rank")
+    level_int = (int(level_rank_now)
+                 if level_rank_now is not None and not pd.isna(level_rank_now)
+                 else None)
+    fv_for_prior = picked.get("fv_blend")
+    if fv_for_prior is None or pd.isna(fv_for_prior):
+        fv_for_prior = picked.get("fg_fv")
+
+    if calibrator is not None:
+        # Platt-only (no FV prior) — pass fg_fv=None so the FV blend is
+        # a no-op and only the Platt curve fires.
+        platt_only = calibrator.transform_tier_probs(
+            post_blend_probs, level_rank=level_rank_now,
+            fg_fv=None, dev_stage=picked.get("dev_stage"),
+            position_group=picked.get("position_group"),
+        )
+        # Full transform (Platt + FV)
+        post_fv = calibrator.transform_tier_probs(
+            post_blend_probs, level_rank=level_rank_now,
+            fg_fv=fv_for_prior, dev_stage=picked.get("dev_stage"),
+            position_group=picked.get("position_group"),
+        )
+    else:
+        platt_only = dict(post_blend_probs)
+        post_fv = dict(post_blend_probs)
+
+    fv_prior_block = None
+    if (fv_for_prior is not None and not pd.isna(fv_for_prior)
+            and calibrator is not None):
+        fv_prior_block = {
+            "fv_blend": float(fv_for_prior),
+            "tier_probs_after_fv": post_fv,
+        }
+
+    # Final projection — run the canonical pipeline so any future
+    # recent-injury adjustment etc. is also visible.
+    final = _calibrated_project(comp_model, gbm, calibrator, picked,
+                                 n_comps=n_comps, player_type=player_type)
+
+    # Per-season raw + translated rows (Step 1 / Step 2 displays).
+    # ``feature_rows`` is already per-dev_stage with both raw_woba/raw_fip
+    # AND milbe_woba/milbe_fip alongside K%/BB%, so the trace page can
+    # show "raw → translated" directly from there.
+    sess = Session()
+    try:
+        bundle = _player_meta(sess, int(player_id))
+    finally:
+        sess.close()
+
+    # Comp distance breakdown for the top 3 comps — for each comp,
+    # show the per-feature prospect value vs comp value (weighted by
+    # the feature's importance in distance). We pull the comp's
+    # standardized values from the per-stage pool the model fit on
+    # (``pool_meta`` + ``pool_scaled``) so the distance numbers
+    # reflect what the kNN actually used.
+    comps_df = raw_comp.get("comps")
+    feature_breakdown: list[dict] = []
+    stage = picked.get("dev_stage")
+    pool_meta = (comp_model.pool_meta or {}).get(stage)
+    pool_scaled = (comp_model.pool_scaled or {}).get(stage)
+    feat_cols = list(comp_model.feature_cols or [])
+    if (comps_df is not None and not comps_df.empty
+            and pool_meta is not None and pool_scaled is not None
+            and len(feat_cols)):
+        # Standardize the prospect's vector the same way the pool was
+        # standardized so per-feature distances are directly comparable.
+        imp = comp_model.imputer.get(stage)
+        scl = comp_model.scaler.get(stage)
+        if imp is not None and scl is not None:
+            try:
+                p_vec_raw = picked[feat_cols].astype(float).values.reshape(1, -1)
+                # Apply the same all-NaN→50 patch the fit path uses so
+                # entirely-NaN historical columns don't blow up the
+                # impute/scale pipeline at inference.
+                all_nan = comp_model.all_nan_cols_by_stage.get(stage)
+                if all_nan is not None:
+                    nan_mask = pd.isna(p_vec_raw) & all_nan[None, :]
+                    p_vec_raw = pd.DataFrame(p_vec_raw).where(
+                        ~pd.DataFrame(nan_mask), 50.0
+                    ).values
+                p_vec = scl.transform(imp.transform(p_vec_raw))[0]
+            except Exception:  # noqa: BLE001
+                p_vec = None
+        else:
+            p_vec = None
+        names = name_lookup()
+        for _, c in comps_df.head(3).iterrows():
+            comp_pid = int(c["player_id"])
+            # Find this comp's index in the stage's pool_meta.
+            mask = (pool_meta["player_id"] == comp_pid)
+            if not mask.any() or p_vec is None:
+                continue
+            idx = int(pool_meta.index[mask][0])
+            c_vec = pool_scaled[idx]
+            contribs = []
+            for j, feat in enumerate(feat_cols):
+                p_val = picked.get(feat)
+                c_val = (pool_meta.iloc[idx].get(feat)
+                          if feat in pool_meta.columns else None)
+                if p_val is None or pd.isna(p_val):
+                    continue
+                w = comp_model.feature_weights.get(feat, 1.0)
+                contribs.append({
+                    "feature": feat,
+                    "prospect": float(p_val) if not pd.isna(p_val) else None,
+                    "comp": (float(c_val) if c_val is not None
+                              and not pd.isna(c_val) else None),
+                    "z_distance": float(abs(p_vec[j] - c_vec[j])),
+                    "weight": float(w),
+                })
+            feature_breakdown.append({
+                "comp_name": names.get(comp_pid, f"id:{comp_pid}"),
+                "similarity": float(c.get("similarity", 0.0)),
+                "feature_contribs": contribs,
+            })
+
+    # Player_data (bio + scouting), same shape as build_card_payload's.
+    pl = bundle["player"] if bundle else None
+    sg = bundle["scouting"] if bundle else None
+    meta = bundle["meta"] if bundle else {}
+    player_data = {
+        "name": pl.name_full if pl else f"id:{player_id}",
+        "position": meta.get("position") or (pl.primary_position if pl else "?"),
+        "age": meta.get("age"),
+        "org": meta.get("org", ""),
+        "level": meta.get("level", ""),
+        "draft_year": pl.draft_year if pl else None,
+        "country": pl.country if pl else None,
+        "height_inches": pl.height_inches if pl else None,
+        "weight_lbs": pl.weight_lbs if pl else None,
+        "fg_fv": sg.fv if sg else None,
+        "school_type": sg.school_type if sg else None,
+        "player_type": player_type,
+    }
+
+    return {
+        "player_data": player_data,
+        "feature_rows": rows_sorted.reset_index(drop=True),
+        "picked_row": picked,
+        "picked_reason": picked_reason,
+        "raw_comp": {
+            "tier_probs": raw_comp_probs,
+            "p_mlber": float(raw_comp.get("p_mlber", 0.0) or 0.0),
+            "p_star": float(raw_comp.get("p_star", 0.0) or 0.0),
+            "projected_career_war": float(raw_comp.get("projected_career_war", 0.0) or 0.0),
+        },
+        "gbm_pred": {
+            "p_mlber_gbm": (float(gbm_pred["p_mlber_gbm"])
+                            if not (isinstance(gbm_pred["p_mlber_gbm"], float)
+                                    and pd.isna(gbm_pred["p_mlber_gbm"]))
+                            else None),
+            "p_star_gbm": (float(gbm_pred["p_star_gbm"])
+                            if not (isinstance(gbm_pred["p_star_gbm"], float)
+                                    and pd.isna(gbm_pred["p_star_gbm"]))
+                            else None),
+        },
+        "comp_weight": 0.4,
+        "post_blend": {
+            "p_mlber": float(blended.get("p_mlber", 0.0) or 0.0),
+            "p_star": float(blended.get("p_star", 0.0) or 0.0),
+            "tier_probs": post_blend_probs,
+        },
+        "calibration": {
+            "level_rank": level_int,
+            "level_name": _LEVEL_NAME_BY_RANK.get(level_int, "?"),
+            "position_group": picked.get("position_group"),
+            "dev_stage": picked.get("dev_stage"),
+            "tier_probs_after_platt": platt_only,
+        },
+        "fv_prior": fv_prior_block,
+        "final": {
+            "p_mlber": float(final.get("p_mlber", 0.0) or 0.0),
+            "p_star": float(final.get("p_star", 0.0) or 0.0),
+            "tier_probs": dict(final.get("tier_probs", {})),
+            "role_tier": final.get("role_tier"),
+        },
+        "comps": comps_df,
+        "feature_breakdown": feature_breakdown,
+    }
