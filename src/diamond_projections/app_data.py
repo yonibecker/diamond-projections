@@ -1332,7 +1332,7 @@ def build_card_payload(
     from diamond_projections.calibrate import load_calibrator
     from diamond_projections.ensemble import load_gbm
     from diamond_projections.features import build_production_data
-    from diamond_projections.model import build_odds_history, headline as headline_fn
+    from diamond_projections.model import headline as headline_fn
 
     feats = (
         build_hitter_features(use_cache=True)
@@ -1359,48 +1359,39 @@ def build_card_payload(
 
     hl, hl_tier = headline_fn(proj["tier_probs"])
 
-    # Odds history (calibrate per stage). Phase 3: Tier 8 removed —
-    # every stage's calibration is now just the per-bucket Platt
-    # transform applied to that stage's raw tier probs.
-    #
-    # Show ALL dev_stages the player has played at — including
-    # thin-sample current-year stages. The headline projection picks
-    # one stage via the volume-floor + promotion rule; the trajectory
-    # is a visual track of how the model's read evolved across stages.
-    # Filtering thin samples out of the trajectory hid the AA bar for
-    # current AA promotees like Josue De Paula.
-    history = build_odds_history(model, feats, int(player_id), n_comps=n_comps)
-    if calibrator is not None and history:
-        _TIER_KEY = {
-            "Elite": "p_elite", "All-Star": "p_allstar",
-            "Starter": "p_starter", "Platoon-Bench": "p_platoon",
-            "Bust": "p_bust",
+    # Odds history — one entry per dev_stage the player has rows for.
+    # Each stage runs through the FULL ``_calibrated_project`` pipeline
+    # (comp → GBM blend → reconciliation → Platt + FV prior) so the
+    # trajectory's current-stage entry exactly matches the headline
+    # projection. Previously this used ``build_odds_history`` (raw
+    # comp output only) + a standalone calibrator pass, which omitted
+    # the GBM blend — that's why the card's "current" tier mix
+    # showed e.g. 23/40/11/10/16 while the dashboard headline
+    # (blended) said P(MLBer)=89%. Same player, two pipelines.
+    _TIER_KEY = {
+        "Elite": "p_elite", "All-Star": "p_allstar",
+        "Starter": "p_starter", "Platoon-Bench": "p_platoon",
+        "Bust": "p_bust",
+    }
+    player_rows = feats[feats["player_id"] == int(player_id)].sort_values(
+        "dev_stage_rank"
+    )
+    history = []
+    for _, hrow in player_rows.iterrows():
+        hproj = _calibrated_project(
+            model, gbm, calibrator, hrow, n_comps=n_comps,
+            player_type=player_type,
+        )
+        h_tp = hproj["tier_probs"]
+        entry = {
+            "dev_stage": hrow["dev_stage"],
+            "year": hrow.get("year"),
+            "p_mlber": float(hproj.get("p_mlber", 0.0) or 0.0),
+            "p_star": float(hproj.get("p_star", 0.0) or 0.0),
         }
-        stage_level = {
-            r["dev_stage"]: r.get("highest_level_rank")
-            for _, r in feats[feats["player_id"] == int(player_id)].iterrows()
-        }
-        # FV is a player-level attribute, constant across stages.
-        # Use fv_blend if available so Pipeline's input feeds the FV
-        # prior (see _calibrated_project's note).
-        fg_fv = row.get("fv_blend")
-        if fg_fv is None or pd.isna(fg_fv):
-            fg_fv = row.get("fg_fv")
-        cal_history = []
-        for entry in history:
-            entry_probs = {t: entry.get(_TIER_KEY[t], 0) or 0 for t in _TIER_KEY}
-            cal_probs = calibrator.transform_tier_probs(
-                entry_probs,
-                level_rank=stage_level.get(entry.get("dev_stage")),
-                fg_fv=fg_fv,
-                dev_stage=entry.get("dev_stage"),
-                position_group=row.get("position_group"),
-            )
-            new_entry = dict(entry)
-            for t, k in _TIER_KEY.items():
-                new_entry[k] = cal_probs[t]
-            cal_history.append(new_entry)
-        history = cal_history
+        for t, k in _TIER_KEY.items():
+            entry[k] = float(h_tp.get(t, 0.0) or 0.0)
+        history.append(entry)
 
     # Production rows
     production = build_production_data({int(player_id)}, player_type=player_type)

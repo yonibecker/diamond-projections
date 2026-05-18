@@ -410,6 +410,120 @@ def _comp_scatter_chart(comps_df: pd.DataFrame):
     )
 
 
+def _war_quantile_bars(war_bands: dict | None,
+                        projected_mean: float):
+    """Horizontal bars at the P10/P25/P50/P75/P90 of the comp-pool
+    career WAR distribution. Makes the spread that's hidden inside
+    the headline `projected_career_war` directly visible — a 12.0
+    projected with a P10-P90 of [2, 24] reads very differently from
+    a 12.0 with [9, 14].
+    """
+    import altair as alt
+
+    if not war_bands:
+        return None
+    items = [
+        ("P10", war_bands.get("p10")),
+        ("P25", war_bands.get("p25")),
+        ("Median", war_bands.get("p50")),
+        ("P75", war_bands.get("p75")),
+        ("P90", war_bands.get("p90")),
+    ]
+    rows = [{"quantile": q, "war": float(v)}
+            for q, v in items if v is not None and not pd.isna(v)]
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    order = [r["quantile"] for r in rows]
+    bars = (
+        alt.Chart(df)
+        .mark_bar(cornerRadiusEnd=3, color="#7AA2F7", opacity=0.85)
+        .encode(
+            y=alt.Y("quantile:N", sort=order, title=None),
+            x=alt.X("war:Q", title="Career WAR (comps)"),
+            tooltip=[alt.Tooltip("quantile:N"),
+                     alt.Tooltip("war:Q", format=".1f")],
+        )
+    )
+    # Mean projection as a vertical rule for context.
+    rule = (
+        alt.Chart(pd.DataFrame({"war": [float(projected_mean or 0.0)]}))
+        .mark_rule(color="#F7CA88", size=2)
+        .encode(x="war:Q",
+                tooltip=[alt.Tooltip("war:Q", title="Mean projection",
+                                      format=".1f")])
+    )
+    return (bars + rule).properties(height=170)
+
+
+def _career_vs_peak_scatter(comps_df: pd.DataFrame):
+    """Scatter of comp Career WAR (x) vs Peak-Season WAR (y) — points
+    above the y=x/8 line had spike careers (one or two big years),
+    points along it had sustained mid-tier careers. Lets the reader
+    see whether the comp set skews toward spiky vs steady careers.
+    """
+    import altair as alt
+
+    if comps_df is None or comps_df.empty:
+        return None
+    needed = {"career_war", "peak_season_war"}
+    if not needed.issubset(comps_df.columns):
+        return None
+    df = comps_df[["career_war", "peak_season_war", "tier", "player_id"]].copy()
+    df["career_war"] = df["career_war"].fillna(0.0)
+    df["peak_season_war"] = df["peak_season_war"].fillna(0.0)
+    names = _name_lookup()
+    df["name"] = df["player_id"].map(names).fillna("(unknown)")
+    return (
+        alt.Chart(df)
+        .mark_circle(size=90, opacity=0.85)
+        .encode(
+            x=alt.X("career_war:Q", title="Career WAR"),
+            y=alt.Y("peak_season_war:Q", title="Peak-season WAR"),
+            color=alt.Color(
+                "tier:N",
+                scale=alt.Scale(domain=_TIER_DISPLAY_ORDER,
+                                 range=[_TIER_COLORS[t] for t in _TIER_DISPLAY_ORDER]),
+                legend=None,
+            ),
+            tooltip=[
+                alt.Tooltip("name:N", title="Comp"),
+                alt.Tooltip("career_war:Q", title="Career WAR", format=".1f"),
+                alt.Tooltip("peak_season_war:Q", title="Peak WAR", format=".1f"),
+                alt.Tooltip("tier:N", title="Tier"),
+            ],
+        )
+        .properties(height=210)
+    )
+
+
+def _similarity_distribution(comps_df: pd.DataFrame):
+    """Histogram of comp-pool similarities — a tight unimodal hump
+    means the model has many strong matches; a broad/low spread
+    means the pool is reaching for analogies. The 'comp confidence'
+    badge on the card distills this into High/Medium/Low.
+    """
+    import altair as alt
+
+    if comps_df is None or comps_df.empty:
+        return None
+    df = pd.DataFrame({"sim": comps_df["similarity"].fillna(0.0) * 100.0})
+    return (
+        alt.Chart(df)
+        .mark_bar(opacity=0.85, color="#5EEDB8")
+        .encode(
+            x=alt.X("sim:Q", bin=alt.Bin(maxbins=18),
+                    title="Similarity (%)",
+                    scale=alt.Scale(domain=[0, 100])),
+            y=alt.Y("count():Q", title="# comps"),
+            tooltip=[alt.Tooltip("count():Q", title="# comps"),
+                     alt.Tooltip("sim:Q", bin=alt.Bin(maxbins=18),
+                                  title="Sim bin (%)", format=".0f")],
+        )
+        .properties(height=170)
+    )
+
+
 def _scouting_radar(player_data: dict, player_type: str):
     """Mini bar chart of the prospect's scouting grades. Hitters get
     Hit/Raw/Spd/Fld/Game (20-80 scale); pitchers get FB/CMD. Returned
@@ -745,6 +859,30 @@ def _render_top_card_viewer(
         f"{r.get('dev_stage') or '–'}{fv_part}  ·  {rank_part}"
     )
 
+    # Disambiguation: show WHICH stage the headline is based on. The
+    # picker can skip thin-sample current-year stages in favor of the
+    # last fully-sampled stage (volume-floor / promotion-window rule).
+    # Without this, a user comparing the headline to a current-stage
+    # tier breakdown sees a mismatch and assumes a bug.
+    picked_row_feat = proj.get("feature_row")
+    if picked_row_feat is not None:
+        picked_stage = picked_row_feat.get("dev_stage")
+        picked_year = picked_row_feat.get("year")
+        picked_level = picked_row_feat.get("highest_level")
+        picked_pa = picked_row_feat.get("total_pa")
+        picked_ip = picked_row_feat.get("total_ip")
+        vol = (f"{int(picked_pa)} PA" if picked_pa and not pd.isna(picked_pa)
+               else (f"{float(picked_ip):.0f} IP"
+                     if picked_ip and not pd.isna(picked_ip) else "?"))
+        st.info(
+            f"**Headline projection is based on {picked_stage} "
+            f"({int(picked_year) if picked_year else '?'}, "
+            f"{picked_level or '?'}, {vol})** — the model uses the most "
+            f"recent fully-sampled stage when the current-year sample "
+            f"is too thin to project from.",
+            icon="🎯",
+        )
+
     # ------------------------------------------------------------------
     # Row 1 — headline metric cards
     # ------------------------------------------------------------------
@@ -766,54 +904,93 @@ def _render_top_card_viewer(
     st.divider()
 
     # ------------------------------------------------------------------
-    # Row 2 — tier probability bar + career WAR distribution
+    # Row A — three-up: tier bar | WAR distribution | WAR quantiles
     # ------------------------------------------------------------------
-    c2a, c2b = st.columns(2, gap="large")
-    with c2a:
-        st.markdown("**Tier probabilities** (current dev stage)")
+    war_bands = proj.get("career_war_bands")
+    rA1, rA2, rA3 = st.columns(3, gap="medium")
+    with rA1:
+        st.markdown("**Tier probabilities** (current stage)")
         st.altair_chart(_tier_prob_chart(proj["tier_probs"]),
                          width="stretch")
-    with c2b:
-        st.markdown("**Career WAR distribution across comps**")
-        war_bands = proj.get("career_war_bands")
+    with rA2:
+        st.markdown("**Comp career WAR distribution**")
         dist = _career_war_dist_chart(
             proj["comps"], proj["projected_career_war"], war_bands,
         )
         if dist is not None:
             st.altair_chart(dist, width="stretch")
         else:
-            st.info("No comp WAR data for this player.")
+            st.info("No comp WAR data.")
+    with rA3:
+        st.markdown("**Career WAR — comp percentiles**")
+        qbars = _war_quantile_bars(war_bands, proj["projected_career_war"])
+        if qbars is not None:
+            st.altair_chart(qbars, width="stretch")
+        else:
+            st.caption("No WAR-band data available.")
 
     # ------------------------------------------------------------------
-    # Row 3 — tier-probability evolution by dev_stage (stacked area)
-    # ------------------------------------------------------------------
-    if payload and payload.get("history"):
-        st.markdown("**Tier-probability evolution across dev stages**")
-        tev = _tier_evolution_chart(payload["history"])
-        if tev is not None:
-            st.altair_chart(tev, width="stretch")
-
-    # ------------------------------------------------------------------
-    # Row 4 — production trajectory + comp scatter
+    # Row B — three-up: tier evolution | production traj | comp scatter
     # ------------------------------------------------------------------
     traj = proj["trajectory"]
-    c4a, c4b = st.columns(2, gap="large")
-    with c4a:
+    rB1, rB2, rB3 = st.columns(3, gap="medium")
+    with rB1:
+        if payload and payload.get("history"):
+            st.markdown("**Tier-prob evolution by stage**")
+            tev = _tier_evolution_chart(payload["history"])
+            if tev is not None:
+                st.altair_chart(tev, width="stretch")
+            else:
+                st.caption("No multi-stage history.")
+        else:
+            st.caption("No multi-stage history.")
+    with rB2:
         metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
         st.markdown(f"**{metric_label} trajectory**")
         ptraj = _production_trajectory_chart(traj, player_type)
         if ptraj is not None:
             st.altair_chart(ptraj, width="stretch")
         else:
-            st.info("No production data for this player.")
-    with c4b:
-        st.markdown("**Comps: similarity vs outcome**")
+            st.caption("No production data.")
+    with rB3:
+        st.markdown("**Comps — similarity vs WAR**")
         scatter = _comp_scatter_chart(proj["comps"])
         if scatter is not None:
             st.altair_chart(scatter, width="stretch")
+        else:
+            st.caption("No comps.")
 
     # ------------------------------------------------------------------
-    # Row 5 — comp table + year-by-year + scouting radar
+    # Row C — three-up: career-vs-peak | similarity dist | scouting
+    # ------------------------------------------------------------------
+    rC1, rC2, rC3 = st.columns(3, gap="medium")
+    with rC1:
+        st.markdown("**Comps — career vs peak WAR**")
+        cvp = _career_vs_peak_scatter(proj["comps"])
+        if cvp is not None:
+            st.altair_chart(cvp, width="stretch")
+        else:
+            st.caption("No comps.")
+    with rC2:
+        st.markdown("**Comp similarity distribution**")
+        simdist = _similarity_distribution(proj["comps"])
+        if simdist is not None:
+            st.altair_chart(simdist, width="stretch")
+        else:
+            st.caption("No comps.")
+    with rC3:
+        if payload:
+            radar = _scouting_radar(payload["player_data"], player_type)
+            if radar is not None:
+                st.markdown("**Scouting grades (20–80)**")
+                st.altair_chart(radar, width="stretch")
+            else:
+                st.caption("No FV grades on file.")
+        else:
+            st.caption("Payload unavailable.")
+
+    # ------------------------------------------------------------------
+    # Row D — comp table + year-by-year
     # ------------------------------------------------------------------
     comps_col, yby_col = st.columns([0.55, 0.45], gap="large")
 
@@ -875,13 +1052,6 @@ def _render_top_card_viewer(
             },
             height=300,
         )
-
-    # Scouting grades radar — only when payload + any tool grade exists.
-    if payload:
-        radar = _scouting_radar(payload["player_data"], player_type)
-        if radar is not None:
-            st.markdown("**Scouting tool grades** (FV scale 20–80)")
-            st.altair_chart(radar, width="stretch")
 
     # ------------------------------------------------------------------
     # Generate Card PNG — uses the SAME payload that drove the page,
