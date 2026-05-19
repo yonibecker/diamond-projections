@@ -109,7 +109,8 @@ _DEFAULT_COLS = [
     "rank", "name", "display_position", "org", "latest_level",
     "latest_age", "dev_stage", "year",
     "p_mlber", "p_star", "p_elite", "headline",
-    "projected_career_war", "projected_peak_war", "upside",
+    "projected_career_war", "career_war_p10", "career_war_p90",
+    "projected_peak_war", "upside",
     "milbe_woba", "milbe_fip", "k_pct", "bb_pct",
     "milbe_factor_is_fallback",
 ]
@@ -121,7 +122,10 @@ _DEFAULT_COLS = [
 _PCT_COLS = {"p_mlber", "p_star", "p_elite", "p_allstar", "p_starter",
              "p_platoon", "p_bust", "k_pct", "bb_pct", "k_minus_bb_pct"}
 _ONE_DECIMAL_COLS = {"projected_career_war", "projected_peak_war", "upside",
-                     "age_vs_level"}
+                     "age_vs_level",
+                     # Distributional WAR quantiles (career + peak)
+                     "career_war_p10", "career_war_p50", "career_war_p90",
+                     "peak_war_p10",   "peak_war_p50",   "peak_war_p90"}
 _TWO_DECIMAL_COLS = {"milbe_fip"}
 _THREE_DECIMAL_COLS = {"milbe_woba"}
 _LEVEL_ORDER = ["MLB", "AAA", "AA", "A+", "A", "Rookie", "College"]
@@ -152,17 +156,41 @@ _FILTER_KEYS: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 # Formatting helpers
 # ---------------------------------------------------------------------------
+_COL_HELP: dict[str, str] = {
+    "projected_career_war":
+        "Comp-weighted mean career WAR projection. Sensitive to "
+        "long-tail comps; check p10 / p90 to see spread.",
+    "career_war_p10":
+        "10th percentile of the comp-weighted career WAR distribution. "
+        "A wide gap between p10 and p90 means the comps disagree — "
+        "honest signal that the projection is genuinely uncertain.",
+    "career_war_p50":
+        "Median of the comp-weighted career WAR distribution. "
+        "More robust than the mean for bimodal comp pools "
+        "(e.g., bust-or-star prospects).",
+    "career_war_p90":
+        "90th percentile of the comp-weighted career WAR distribution.",
+    "peak_war_p10":
+        "10th percentile of peak-season WAR across comps.",
+    "peak_war_p50":
+        "Median peak-season WAR across comps.",
+    "peak_war_p90":
+        "90th percentile of peak-season WAR across comps.",
+}
+
+
 def _column_config(visible: list[str]) -> dict:
     cfg: dict = {}
     for col in visible:
+        kwargs = {"help": _COL_HELP[col]} if col in _COL_HELP else {}
         if col in _PCT_COLS:
-            cfg[col] = st.column_config.NumberColumn(format="%.1f%%")
+            cfg[col] = st.column_config.NumberColumn(format="%.1f%%", **kwargs)
         elif col in _ONE_DECIMAL_COLS:
-            cfg[col] = st.column_config.NumberColumn(format="%.1f")
+            cfg[col] = st.column_config.NumberColumn(format="%.1f", **kwargs)
         elif col in _TWO_DECIMAL_COLS:
-            cfg[col] = st.column_config.NumberColumn(format="%.2f")
+            cfg[col] = st.column_config.NumberColumn(format="%.2f", **kwargs)
         elif col in _THREE_DECIMAL_COLS:
-            cfg[col] = st.column_config.NumberColumn(format="%.3f")
+            cfg[col] = st.column_config.NumberColumn(format="%.3f", **kwargs)
     return cfg
 
 

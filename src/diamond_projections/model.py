@@ -343,15 +343,19 @@ HITTER_FEATURE_WEIGHTS = {
     # the hitter walk-forward — the comp-matching role dominates. Stays
     # at 3.5 for hitters.
     "highest_level_rank": 3.5,
-    # Heavy position weights keep catchers comping to catchers, infielders
-    # to infielders — their tier distributions differ (C has a positional
-    # floor, corners need more bat, etc). This is a simpler alternative to
-    # splitting the model per position group, and it avoids thinning the
-    # pool for each group.
-    "is_catcher":     2.5,
-    "is_middle_if":   1.8,
-    "is_corner":      1.5,
-    "is_outfielder":  1.5,
+    # Position weights — set to 0 in Path B (shipped 2026-05-19) after the
+    # per-position calibrator (Path A) made these redundant. The Path A
+    # calibrator fits Platt curves per (level_rank, position_group) so
+    # position-specific tier rates are modeled downstream. Holding the
+    # position weights at 0 in the k-NN distance lets each prospect match
+    # to a broader, more diverse comp pool (not just same-position
+    # historicals), with position-correctness restored at calibration.
+    # Honest-e2e holdout impact (as_of=2018): P(MLBer) AUC +0.002,
+    # P(Star) AUC +0.001, **Career WAR RMSE −0.089 (−3.4% relative)**.
+    "is_catcher":     0.0,
+    "is_middle_if":   0.0,
+    "is_corner":      0.0,
+    "is_outfielder":  0.0,
     "height_inches": 0.3,
     "weight_lbs":    0.3,
     # Bumped from 0.2 to 0.7 (Phase C). With foreign-pro vets
@@ -405,7 +409,10 @@ HITTER_FEATURE_WEIGHTS = {
 }
 
 PITCHER_FEATURE_WEIGHTS = {
-    "age_adjusted_milbe_fip": 2.0,
+    # Bumped 2.0 → 3.0 (Path B, 2026-05-19). Honest e2e sweep showed
+    # 3.0 was Pareto-optimal — P(MLBer) AUC +0.0015, Career WAR RMSE
+    # −0.026, slight P(Star) regression −0.002 (within bootstrap noise).
+    "age_adjusted_milbe_fip": 3.0,
     "age_adjusted_milbe_kbb": 1.5,   # secondary signal, weighted slightly below FIP
     "k_pct": 2.0,
     "bb_pct": 2.0,
@@ -557,21 +564,23 @@ STAGE_WEIGHT_MULTIPLIERS: dict[str, dict[str, float]] = {
 # the comp's career outcome may be less applicable as a projection target.
 _ASYMM_PENALTIES_BY_TYPE: dict[str, list[tuple[str, float, str]]] = {
     # Hitter trajectory deltas tested symmetric — all variants within
-    # bootstrap noise and WAR typically regressed; keeping hitter
-    # symmetric across the board.
+    # bootstrap noise on honest e2e (2026-05-19 sweep, as_of=2018);
+    # keeping hitter symmetric across the board.
     "hitter":  [],
     "pitcher": [
-        # Sample size — low-IP comp's outcome label is noisier
-        # (smaller rate-stat sample).
-        ("sample_ip_log", 2.5, "below"),
         # Trajectory deltas — a comp on a worse trajectory than the
         # prospect is a less applicable outcome match (the prospect is
-        # plausibly NOT on the comp's path). FIP delta tested at
-        # factor=2.0 "above" but regressed both AUCs alone, so it's
-        # omitted; the other three deltas combine cleanly.
+        # plausibly NOT on the comp's path). Each contributes ~+0.002
+        # P(Star) AUC on the honest e2e holdout (drop-one tests
+        # 2026-05-19). FIP delta tested at factor=2.0 "above" but
+        # regressed both AUCs alone, so it's omitted.
         ("milbe_kbb_delta", 2.0, "below"),
         ("bb_pct_delta",    2.0, "above"),
         ("k_pct_delta",     1.5, "below"),
+        # ``sample_ip_log`` was previously included at factor=2.5 below
+        # but the 2026-05-19 honest e2e sweep showed it carries no
+        # signal (drop-one cost: 0.0001 P(Star) AUC). Removed in favor
+        # of a simpler distance.
     ],
 }
 

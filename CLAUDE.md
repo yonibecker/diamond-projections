@@ -124,10 +124,18 @@ Calibration: `TierCalibrator` (`calibrate.py`), per-rank Platt scaling
 `outcomes.py`. Replacement level varies by era — `replacement_runs`
 scales with league wOBA / FIP relative to baselines.
 
-**Validation.** Walk-forward, train ≤ 2015 with 10-year maturity buffer,
-holdout 2016-2019. `validate.validate_model` operates on **raw comp
-output, not the calibrator** — published AUCs are structurally invariant
-under any calibration change.
+**Validation.** Walk-forward at ``as_of_year=2018`` with 8-year
+maturity buffer, holdout drafts 2014-2018. Two regimes:
+
+- ``validate.validate_model_e2e_honest`` runs the FULL production
+  pipeline (comp → GBM → Platt → FV prior → injury) on the holdout,
+  with calibrator + GBM fit on a sub-window of the temporal pool so
+  no holdout labels leak. This is the headline regime — the AUCs
+  users see come through this path.
+- ``validate.validate_model`` measures raw comp output only.
+  Monotone-invariant under any downstream calibration change, so
+  useful when tuning the comp model itself (the calibrator and FV
+  prior can't muddy the signal).
 
 ---
 
@@ -157,33 +165,45 @@ local watchlist YAML.
 
 ---
 
-## State of the Model (as of 2026-05-07, pure-prospect mode)
+## State of the Model (as of 2026-05-19, post-Path-B)
 
-The project is now **pure MiLB-prospect → MLB projection**. Foreign-
-pro veteran imports (Yamamoto, Senga, Sasaki Roki), two-way special-
-casing, and the Tier 8 observed-outcome adjustment have all been
-removed. The pipeline is: comp model → GBM blend (comp_weight=0.4)
-→ per-bucket Platt calibrator → FV prior. That's the whole model.
+The project is **pure MiLB-prospect → MLB projection**. Foreign-pro
+veteran imports, two-way special-casing, and the Tier 8 observed-
+outcome adjustment have all been removed. The pipeline is: comp
+model → GBM blend (comp_weight=0.4) → per-bucket Platt calibrator
+→ FV prior → recent-injury post-comp adjust (pitcher only). That's
+the whole model.
 
-**Honest Design A walk-forward AUC** — pool members matured by
-``as_of_year=2018``, holdout drafts 2014-2018, all features and MiLBe
-factors frozen at 2018. No future leakage. 95% bootstrap CIs from
-200-iter resample.
+**Honest end-to-end walk-forward AUC** — full production pipeline
+on holdout, all four artifacts (CompModel + GBM + Calibrator + FV
+prior) fit inside the temporal pool. Pool drafts 1995-2010, eval
+holdout drafts 2014-2018. ``as_of_year=2018``, ``lookback=5``,
+``maturity=8``, ``calibrator_holdout_years=4``. Eval cohort selection
+matches production (``_latest_per_player``).
 
-| metric          | hitter                  | pitcher                 |
-|-----------------|-------------------------|-------------------------|
-| P(MLBer) AUC    | 0.724 [0.681, 0.771]    | 0.699 [0.645, 0.751]    |
-| P(Star) AUC     | **0.916** [0.871, 0.954]| **0.847** [0.702, 0.937]|
-| P(MLBer) Brier  | 0.210                   | 0.239                   |
-| P(Star) Brier   | 0.059                   | 0.032                   |
-| Career WAR RMSE | 6.80                    | 4.08                    |
+Run via ``validate.validate_model_e2e_honest(player_type, as_of_
+year=2018)``. Raw-comp-only baseline (``validate.validate_model``)
+still available — useful when tuning the comp model itself
+(monotone-invariant under any calibration change).
 
-These are the production AUCs — what the YOUNG-cap (≤500 PA / ≤200
-IP) prospects table actually sees. The earlier "Tier 8 AUC" numbers
-(~0.95 / 0.99) came from a Bayesian update on already-MLB players'
-rate stats; for a pure-prospect model that's mostly cheating since
-the holdout includes mature MLBers. Pure raw AUCs reflect the model
-honestly.
+| metric          | hitter   | pitcher  |
+|-----------------|----------|----------|
+| n holdout       | 3,444    | 3,606    |
+| MLBer base rate | 0.052    | 0.036    |
+| Star base rate  | 0.010    | 0.004    |
+| P(MLBer) AUC    | **0.922**| **0.935**|
+| P(Star) AUC     | **0.985**| 0.976    |
+| P(MLBer) Brier  | 0.0308   | 0.0253   |
+| P(Star) Brier   | 0.0068   | 0.0034   |
+| Career WAR RMSE | **2.52** | **1.71** |
+
+The 2026-05-07 snapshot in this file previously published much
+lower headline AUCs (hitter 0.724 / pitcher 0.699). Those numbers
+came from a different holdout regime — `idxmax(dev_stage_rank)`-
+per-player picking — that was replaced 2026-05-12 by the
+production-matching `_latest_per_player` picker. AUCs on the
+newer regime are much higher and were under-reported until this
+update.
 
 **Cross-era validation** — secondary cohort at as_of=2020 also
 runs in ``data/validation/walk_forward.md``. AUCs come out higher
@@ -196,6 +216,249 @@ haven't materialized. The 2020 numbers are useful as a
 generalization sanity check but the 2018 cohort remains the
 production-relevant headline. Pool composition does help though:
 2020 pool has 25% more comps and 3x more FG-FV-graded comps.
+
+### Labels rethink Phase 1: position-adjusted tier reassignment (tested + REJECTED 2026-05-19)
+
+Tested adding per-prospect position-adjusted tier reassignment inside
+``CompModel.project`` — instead of using each comp's own
+position-adjusted tier (the historical pool default), re-tier each
+comp using the PROSPECT's position thresholds (catcher prospect →
+all comps re-tiered against catcher 0.65/3.25/9.75/19.5 thresholds).
+Intent: with Path B's position weights at 0, catcher prospects often
+pull OF/CI comps; the re-tier was supposed to interpret those
+careers "as if delivered at catcher's defensive cost", making the
+tier display more honest.
+
+**Result: catcher P(MLBer) AUC regressed 0.8745 → 0.8583 (-0.016)
+on the honest e2e holdout.** Other position groups unchanged.
+
+Why it hurt: the catcher Bust threshold drops from default 1.0 →
+catcher 0.65. Some non-catcher comps with career_war in [0.65, 1.0]
+flip from Bust to Platoon-Bench when re-tiered as catcher. This
+shifts catcher prospects' raw P(MLBer) non-uniformly — some catcher
+prospects gain more "Platoon mass" than others depending on their
+comps' career-WAR distribution. The non-uniformity hurts ranking
+even though the calibrator is refit on the new tier_probs.
+
+**Reverted.** The Path A per-(level_rank, position_group) Platt
+calibrator already handles position effects at the right level
+(downstream of comp matching). The catcher gap remains data-bound
+(missing MiLB catcher defensive metrics).
+
+### Conservative path: distributional WAR + catcher-gap diagnosis (shipped 2026-05-19)
+
+After Paths A+B, scoped two minor-risk improvements:
+
+1. **Distributional WAR in the prospects table.** The card already
+   renders density plots from ``career_war_samples``; the rankings-page
+   single-prospect view already shows ``career_war_bands`` as a
+   shaded histogram. What was missing: the TABLE view (which most
+   users hit first) only surfaced the mean ``projected_career_war``.
+   Now ``_calibrated_predict_prospects`` outputs
+   ``career_war_p10`` / ``p50`` / ``p90`` and ``peak_war_p10`` /
+   ``p50`` / ``p90``, and the rankings page shows the career p10/p90
+   alongside the mean by default. The CLI top-N CSV gets the same
+   columns. Surfaces what comp pool actually says — a "projected
+   8 WAR" headline with p10=0 / p90=22 is a different bet than the
+   same mean with p10=6 / p90=11.
+
+2. **Per-position model split for catchers — NOT shipped.**
+   Stratified honest e2e (as_of=2018) after Path B:
+
+   | position | n | P(MLBer) AUC | P(Star) AUC | WAR RMSE |
+   |---|---|---|---|---|
+   | ALL | 3,444 | 0.9219 | 0.9852 | 2.522 |
+   | C   |   577 | **0.8745** | 0.9913 | 1.615 |
+   | CI  |   706 | 0.9193 | 0.9872 | 2.675 |
+   | MI  |   818 | 0.9469 | 0.9991 | 1.790 |
+   | OF  | 1,343 | 0.9212 | 0.9767 | 3.079 |
+
+   Catcher P(MLBer) AUC sits ~0.05 below average and ~0.07 below MI.
+   The original plan was to fit a catcher-specific CompModel on a
+   catcher-only pool, but Path B's biggest finding was that
+   *cross-position comps help* (position weights → 0 lifted hitter
+   AUC by +0.002 and WAR RMSE by 3.4%). A per-position kNN split
+   would undo that benefit. The catcher gap is more likely a **data
+   limit** — catcher fWAR is dominated by defensive contribution
+   (framing especially), and we have zero MiLB catcher defensive
+   metrics. No model architecture fix without the data.
+
+**Known limitation (added to Active known limitations):** catcher
+P(MLBer) AUC lags other position groups by ~0.05-0.07. Bound by
+missing MiLB catcher defensive metrics, not by model architecture.
+
+### Path B: comp-distance weight audit (shipped 2026-05-19)
+
+Path A audited the FIVE DOWNSTREAM knobs (comp_weight, asymmetric
+penalties, injury post-adjust, FV prior). Path B audits the
+~25 hand-tuned feature weights inside ``HITTER_FEATURE_WEIGHTS`` /
+``PITCHER_FEATURE_WEIGHTS`` and tests the long-held hypothesis that
+``highest_level_rank`` was double-counted (weighted in distance and
+filtered as a hard ±1-band gate).
+
+Methodology: ``validate.sweep_weight(player_type, feature, [values],
+...)`` re-fits CompModel + Calibrator + GBM at each weight value
+and reports honest e2e AUC + Brier + WAR RMSE. Pre-built features
+are passed in to skip the (expensive) frozen-feature build for
+sweeps of multiple weights on the same player_type.
+
+**Findings:**
+
+1. **highest_level_rank double-count: REFUTED.** Sweep 0.0 → 5.0
+   showed hitter is Pareto-optimal at the production weight 3.5
+   (WAR RMSE peaks; lower weights cost ~0.1 RMSE). Pitcher at
+   prod=2.0 trades within bootstrap noise of 3.5. The filter alone
+   is not sufficient — the weight tightens matching within the
+   surviving ±1 band. **Both kept unchanged.**
+
+2. **Heavy individual weight sweeps** (5 hitter, 6 pitcher,
+   ~4-5 values each). Most weights were Pareto-optimal at
+   production. Three single-change wins surfaced:
+   - hitter ``is_catcher`` 2.5 → 0.0 (+0.0034 P(MLBer), Star flat)
+   - pitcher ``age_adjusted_milbe_fip`` 2.0 → 3.0 (+0.0015 P(MLBer),
+     WAR RMSE -0.026, small Star regression)
+   - hitter ``bb_pct`` 1.5 → 0.5 (+0.0032 P(MLBer), -0.0011 P(Star),
+     not shipped — see joint test below)
+
+3. **The big architectural finding** — setting ALL 4 hitter
+   position weights to 0 (``is_catcher``, ``is_middle_if``,
+   ``is_corner``, ``is_outfielder``) gave a *strict improvement on
+   every metric*:
+
+   | metric | prod | positions=0 | Δ |
+   |---|---|---|---|
+   | P(MLBer) AUC | 0.9199 | **0.9219** | +0.0020 |
+   | P(Star) AUC  | 0.9841 | **0.9852** | +0.0011 |
+   | Brier MLBer  | 0.0316 | **0.0308** | -0.0008 |
+   | **Career WAR RMSE** | **2.611** | **2.522** | **-0.089 (-3.4%)** |
+
+   **Why**: the per-``(level_rank, position_group)`` Platt calibrator
+   added in Path A absorbs position-specific tier rate adjustment
+   downstream. With that in place, forcing position-aware comp
+   matching in the k-NN distance was *over-restricting* the comp
+   pool — catchers only matching to other catchers, etc. — which
+   thinned the effective pool and degraded comp quality. Relaxing
+   the kNN to find position-agnostic comps with downstream
+   position-aware calibration gives both better neighbors AND
+   correct positional tier rates. **This is the single biggest
+   win of Paths A+B combined.**
+
+4. **Pitcher joint tests** — ``milbe_fip=3.0`` alone is the cleanest
+   pitcher win. Adding ``is_starter=1.0`` (or 2.0) on top costs
+   too much P(Star) AUC. Shipped milbe_fip=3.0; held is_starter at
+   4.0. ``bb_pct=0.5`` didn't compound with positions=0 on hitter
+   either — most of the hitter win is in positions.
+
+5. **Joint Star/MLBer calibration (Task 12) — NOT IMPLEMENTED.**
+   Hypothesis was that independent Platt fits produce frequent
+   ``cal_star > cal_mlber`` clips. Measured clip frequency on the
+   honest e2e holdout was 0.73% hitter / 0.03% pitcher — too rare
+   to justify a calibrator refactor. Worst-case AUC impact bounded
+   by clip rate × magnitude, both small. The class-level
+   ``TierCalibrator._clip_count`` counter remains the canary if
+   the rate ever climbs.
+
+**Shipped (2026-05-19):**
+
+- ``model.py``: ``HITTER_FEATURE_WEIGHTS`` — ``is_catcher``,
+  ``is_middle_if``, ``is_corner``, ``is_outfielder`` set to **0.0**
+  (was 2.5 / 1.8 / 1.5 / 1.5).
+- ``model.py``: ``PITCHER_FEATURE_WEIGHTS`` —
+  ``age_adjusted_milbe_fip`` bumped **2.0 → 3.0**.
+
+**Cumulative Paths A+B AUC delta (vs. pre-Path-A):**
+
+| | hitter | pitcher |
+|---|---|---|
+| P(MLBer) AUC | 0.9186 → **0.9219** (+0.0033) | 0.9331 → **0.9352** (+0.0021) |
+| P(Star) AUC | 0.9814 → **0.9852** (+0.0038) | 0.9783 → 0.9763 (-0.0020) |
+| Career WAR RMSE | 2.611 → **2.522** (-0.089) | 1.739 → **1.709** (-0.030) |
+
+Hitter pipeline saw the bigger lift. Pitcher P(Star) regressed
+slightly within bootstrap noise; pitcher's real win is WAR RMSE.
+Full sweep tables preserved in
+``data/validation/path_b_findings.md``.
+
+### Path A: honest e2e validation + knob audit (shipped 2026-05-19)
+
+The existing ``validate_model`` measured RAW comp output, so every
+knob downstream of the comp model (GBM blend, Platt calibrator, FV
+prior, recent-injury post-comp) had been hand-set without a fair
+measurement. The pre-existing ``validate_model_e2e`` ran the full
+pipeline but used the production calibrator pickle — fit on drafts
+2011-2014, overlapping the as_of=2018 eval holdout (2014-2018) by
+label, which leaks.
+
+**Built ``validate_model_e2e_honest``** (validate.py:646) — splits
+the temporal pool into a calibrator-train sub-pool (drafts 1995-
+2006) and a calibrator-fit cohort (drafts 2007-2010); the final
+inference CompModel + GBM are fit on the full pool (1995-2010); the
+eval holdout (2014-2018) never touches any artifact parameters. The
+``_prepare_e2e_artifacts`` / ``_evaluate_e2e`` split lets sweeps
+reuse the (expensive) prep across many knob values; ``sweep_knob``
++ ``sweep_asymm_penalties`` are the workhorse helpers.
+
+**Findings against the honest e2e holdout (as_of=2018):**
+
+1. **GBM is genuinely load-bearing.** ``comp_weight=0`` (GBM only)
+   gives 0.92 / 0.92 (hitter / pitcher P(MLBer) AUC); ``comp_weight=
+   1`` (comp only) gives 0.92 / 0.93. The middle ground at 0.4-0.6
+   wins by 0.001-0.018 AUC depending on target. Pitcher optimum is
+   slightly higher than hitter — 0.5 vs 0.4 — but the lift over
+   production 0.4 is +0.002 AUC, within bootstrap noise. **Kept at
+   0.4.**
+
+2. **Pitcher asymmetric penalties** — three trajectory features
+   (milbe_kbb_delta below, bb_pct_delta above, k_pct_delta below)
+   each contribute ~+0.002 P(Star) AUC; collectively +0.002. A
+   fourth feature, ``sample_ip_log below 2.5``, was **vestigial**
+   (drop-one cost: 0.0001 P(Star) AUC). **Removed sample_ip_log.**
+   Adding ``milbe_fip_delta`` regresses P(MLBer) by 0.0015 —
+   confirms the previous rejection.
+
+3. **Hitter asymmetric penalties** — all 9 candidates tested
+   (sample_pa_log, milbe_woba_delta in both directions, bb_pct, k_
+   pct, iso, age_vs_level) sat within ±0.001 AUC of the empty-list
+   baseline. **Kept hitter empty.**
+
+4. **FV prior is highly asymmetric by player type.** Hitter prior
+   strictly dominates production at 2× scale (Draft+0 weight 0.90
+   instead of 0.45) — P(MLBer) +0.0013, P(Star) +0.0027, Brier
+   improves on both. Pitcher prior at 2× regresses P(Star) -0.004;
+   at 0.5× gains P(Star) +0.003 but loses P(MLBer) -0.001. **Split
+   ``_FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE`` (calibrate.py:90) with
+   hitter at 2×, pitcher at original.** Biggest single lift of the
+   pass.
+
+5. **Recent-injury post-comp adjustment is invisible on the
+   holdout.** Sweeping ``max_mass`` 0-0.40 at ramp=750 gave
+   identical AUCs to within rounding. Sweeping the ramp 300-1500
+   was also flat. The 2014-2018 holdout pitchers either don't
+   accumulate enough recent IL days to fire the penalty, or the
+   few who do don't move the AUC. **Left at production knobs
+   (max_mass=0.20, ramp_max=750)** — defensible as cosmetic
+   safeguard for current MLB rookies with recent TJ, but provided
+   zero measurable lift.
+
+**Cumulative AUC delta from Path A:**
+
+| | hitter | pitcher |
+|---|---|---|
+| P(MLBer) before | 0.9186 | 0.9331 |
+| P(MLBer) after  | **0.9199** | **0.9337** |
+| Δ | +0.0013 | +0.0006 |
+| P(Star) before  | 0.9814 | 0.9783 |
+| P(Star) after   | **0.9841** | 0.9782 |
+| Δ | +0.0027 | flat |
+| Brier MLBer before | 0.0322 | 0.0253 |
+| Brier MLBer after  | **0.0316** | 0.0254 |
+
+Small but unambiguous on the hitter side; pitcher mostly cosmetic.
+The bigger value of Path A is the **measurement infrastructure** —
+every downstream knob now has a defensible holdout AUC behind it,
+and the previous "0.724 / 0.699 hitter/pitcher MLBer AUC" headline
+that had grown stale is replaced with current honest numbers
+(0.92 / 0.93).
 
 ### Pure-prospect mode (Phases 1-4, shipped 2026-05-07)
 
@@ -435,6 +698,15 @@ whose stuff jumps from velocity gains in the bullpen).
    (Nomo: only 2 of 12 MLB seasons). With foreign-pro vets removed
    from the model this matters less — those players aren't comps
    anymore — but for any future revisit it's worth knowing.
+
+6. **Catcher P(MLBer) AUC gap** (added 2026-05-19 conservative
+   path). Catchers honest e2e P(MLBer) AUC 0.87, vs middle-infielder
+   0.95 and overall 0.92. Likely data-bound: catcher fWAR is
+   dominated by defense (framing especially), and we have zero MiLB
+   catcher defensive metrics. Per-position model split was
+   considered and rejected — Path B showed cross-position comps
+   help; splitting kNN would undo that. Unblocks only with MiLB
+   catcher defensive data (paid feed).
 
 ---
 

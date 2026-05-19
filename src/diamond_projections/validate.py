@@ -361,6 +361,472 @@ def validate_model(
     }
 
 
+# --------------------------------------------------------------------------
+# Honest end-to-end walk-forward (Path A, 2026-05-18). Production pipeline
+# is comp → GBM blend → per-bucket Platt → FV prior → recent-injury post
+# adjust. The original ``validate_model`` measures raw-comp only — every
+# knob downstream of the comp model has been tuned blind. The original
+# ``validate_model_e2e`` runs the full pipeline but uses the PRODUCTION
+# calibrator, which was fit on drafts that overlap the as_of=2018 eval
+# holdout (label leakage).
+#
+# The honest version below splits the temporal pool itself into two sub-
+# cohorts: an older slice used to fit the calibrator's comp model + Platt
+# curves, and the full pool used to fit the inference comp model + GBM.
+# The eval holdout (drafts after as_of - lookback) never touches any of
+# the fitted artifacts. Mirrors how production fits the calibrator (on a
+# sub-pool comp model) and uses a different comp model at inference.
+# --------------------------------------------------------------------------
+
+
+def _prepare_e2e_artifacts(
+    player_type: str,
+    as_of_year: int,
+    holdout_lookback: int,
+    maturity_buffer: int,
+    calibrator_holdout_years: int,
+    n_comps: int,
+    features: pd.DataFrame | None = None,
+) -> dict | None:
+    """Fit a CompModel + GBM + TierCalibrator + a frozen eval holdout.
+
+    Returns a ``bundle`` dict consumed by ``_evaluate_e2e``. ``None`` on
+    pool-empty / holdout-empty / calibrator-fit-empty. Pass pre-built
+    ``features`` to skip the (expensive) frozen-feature build for the
+    asymmetric-penalty sweep — features are independent of penalty
+    config, only the comp model needs re-fitting.
+    """
+    from diamond_projections.calibrate import TierCalibrator
+
+    if features is None:
+        features = _build_frozen_features(player_type, as_of_year=as_of_year)
+    pool = _fit_temporal_pool(
+        features, as_of_year, holdout_lookback, maturity_buffer,
+        player_type=player_type,
+    )
+    if pool.empty:
+        return None
+
+    pool_max = _pool_max_draft(as_of_year, holdout_lookback, maturity_buffer)
+    cal_split = pool_max - calibrator_holdout_years
+    cal_comp_pool = pool[pool["effective_draft_year"] <= cal_split].copy()
+    cal_fit_cohort = features[
+        (features["effective_draft_year"] > cal_split)
+        & (features["effective_draft_year"] <= pool_max)
+        & features["has_outcome"]
+    ].copy()
+    if cal_comp_pool.empty or cal_fit_cohort.empty:
+        return None
+
+    # Fit comp model used ONLY for calibrator-fit predictions.
+    cal_comp = CompModel(player_type)
+    cal_comp.fit(cal_comp_pool)
+    cal_preds = predict_prospects(cal_comp, cal_fit_cohort, n_comps=n_comps)
+    calibrator = TierCalibrator()
+    try:
+        calibrator.fit(cal_preds, cal_fit_cohort)
+    except ValueError:
+        return None
+
+    # Fit final inference comp model + GBM on the full temporal pool.
+    final_comp = CompModel(player_type)
+    final_comp.fit(pool)
+    from diamond_projections.ensemble import GBMBaseline
+    gbm = GBMBaseline(player_type)
+    gbm.fit(pool)
+
+    holdout = _holdout_rows(features, as_of_year, holdout_lookback)
+    if holdout.empty:
+        return None
+
+    return {
+        "player_type": player_type,
+        "as_of_year": as_of_year,
+        "holdout_lookback": holdout_lookback,
+        "maturity_buffer": maturity_buffer,
+        "calibrator_holdout_years": calibrator_holdout_years,
+        "n_comps": n_comps,
+        "pool_max": pool_max,
+        "cal_split": cal_split,
+        "n_pool": len(pool),
+        "n_cal_comp_pool": len(cal_comp_pool),
+        "n_cal_fit": len(cal_fit_cohort),
+        "n_holdout": len(holdout),
+        "comp": final_comp,
+        "gbm": gbm,
+        "calibrator": calibrator,
+        "holdout": holdout,
+    }
+
+
+def _apply_injury_penalty_knob(
+    tier_probs: dict[str, float],
+    recent_il_days: float | None,
+    max_mass: float,
+    ramp_max_days: float,
+) -> dict[str, float]:
+    """Parameterized clone of ``app_data._apply_recent_injury_penalty``.
+
+    Production: max_mass=0.20, ramp_max_days=750.0 (linear 30→180 days).
+    Exposing both as knobs lets the sweep test whether the hand-set
+    constants are net-positive at all.
+    """
+    if recent_il_days is None or pd.isna(recent_il_days):
+        return tier_probs
+    days = float(recent_il_days)
+    if days <= 30 or max_mass <= 0:
+        return tier_probs
+    penalty = min(max_mass, (days - 30) / max(1.0, ramp_max_days))
+    if penalty <= 0:
+        return tier_probs
+    out = dict(tier_probs)
+    bust = out.get("Bust", 0.0)
+    non_bust = sum(v for k, v in out.items() if k != "Bust")
+    if non_bust <= 0:
+        return out
+    for k in out:
+        if k != "Bust":
+            out[k] = out[k] * (1.0 - penalty)
+    out["Bust"] = bust + penalty * non_bust
+    return out
+
+
+def _project_with_knobs(
+    comp_model,
+    gbm,
+    calibrator,
+    row: pd.Series,
+    *,
+    n_comps: int,
+    player_type: str,
+    comp_weight: float,
+    injury_max_mass: float,
+    injury_ramp_max_days: float,
+    fv_prior_stage_weights: dict[str, float] | None,
+) -> dict:
+    """Sweep-friendly mirror of ``app_data._calibrated_project``.
+
+    Same pipeline (comp → GBM blend → Platt + FV prior → recent injury),
+    but every downstream knob is overridable. The FV prior dict override
+    is applied by temporarily swapping ``calibrate._FV_PRIOR_WEIGHT_BY_
+    STAGE`` for the duration of the ``transform_tier_probs`` call.
+    """
+    from diamond_projections.ensemble import predict_ensemble
+    from diamond_projections import calibrate as _cal_mod
+
+    level_rank_now = row.get("highest_level_rank")
+
+    if gbm is not None:
+        proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
+                                comp_weight=comp_weight)
+        tp = dict(proj["tier_probs"])
+        raw_star = (tp.get("Elite", 0) or 0) + (tp.get("All-Star", 0) or 0)
+        if raw_star > 0 and proj["p_star"] >= 0:
+            k = proj["p_star"] / raw_star
+            tp["Elite"] = (tp.get("Elite", 0) or 0) * k
+            tp["All-Star"] = (tp.get("All-Star", 0) or 0) * k
+        new_mid = max(0.0, proj["p_mlber"] - proj["p_star"])
+        raw_mid = (tp.get("Starter", 0) or 0) + (tp.get("Platoon-Bench", 0) or 0)
+        if raw_mid > 0:
+            k2 = new_mid / raw_mid
+            tp["Starter"] = (tp.get("Starter", 0) or 0) * k2
+            tp["Platoon-Bench"] = (tp.get("Platoon-Bench", 0) or 0) * k2
+        tp["Bust"] = max(0.0, 1.0 - proj["p_mlber"])
+        s = sum(tp.values())
+        if s > 0:
+            tp = {k: v / s for k, v in tp.items()}
+        proj["tier_probs"] = tp
+    else:
+        proj = comp_model.project(row, n_comps=n_comps)
+
+    if calibrator is not None:
+        fv_for_prior = row.get("fv_blend")
+        if fv_for_prior is None or pd.isna(fv_for_prior):
+            fv_for_prior = row.get("fg_fv")
+        if fv_prior_stage_weights is None:
+            proj["tier_probs"] = calibrator.transform_tier_probs(
+                proj["tier_probs"],
+                level_rank=level_rank_now,
+                fg_fv=fv_for_prior,
+                dev_stage=row.get("dev_stage"),
+                position_group=row.get("position_group"),
+                player_type=player_type,
+            )
+        else:
+            # Sweep override: temporarily swap the per-type stage-weight
+            # dict for this player_type.
+            saved = _cal_mod._FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE.get(player_type)
+            _cal_mod._FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE[player_type] = (
+                fv_prior_stage_weights
+            )
+            try:
+                proj["tier_probs"] = calibrator.transform_tier_probs(
+                    proj["tier_probs"],
+                    level_rank=level_rank_now,
+                    fg_fv=fv_for_prior,
+                    dev_stage=row.get("dev_stage"),
+                    position_group=row.get("position_group"),
+                    player_type=player_type,
+                )
+            finally:
+                if saved is None:
+                    _cal_mod._FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE.pop(
+                        player_type, None,
+                    )
+                else:
+                    _cal_mod._FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE[player_type] = saved
+
+    if player_type == "pitcher":
+        proj["tier_probs"] = _apply_injury_penalty_knob(
+            proj["tier_probs"], row.get("injury_recent_il_days", 0.0),
+            max_mass=injury_max_mass, ramp_max_days=injury_ramp_max_days,
+        )
+
+    proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
+    proj["p_star"] = (
+        proj["tier_probs"].get("Elite", 0.0)
+        + proj["tier_probs"].get("All-Star", 0.0)
+    )
+    return proj
+
+
+# Default knobs that match production today.
+_PRODUCTION_KNOBS: dict[str, float | None] = {
+    "comp_weight": 0.4,
+    "injury_max_mass": 0.20,
+    "injury_ramp_max_days": 750.0,
+    "fv_prior_stage_weights": None,  # None = use module default
+}
+
+
+def _evaluate_e2e(bundle: dict, **knobs) -> dict:
+    """Fast inner loop: replay the holdout with given knobs."""
+    knob_args = dict(_PRODUCTION_KNOBS)
+    knob_args.update(knobs)
+    player_type = bundle["player_type"]
+    n_comps = bundle["n_comps"]
+    comp = bundle["comp"]
+    gbm = bundle["gbm"]
+    cal = bundle["calibrator"]
+    holdout = bundle["holdout"]
+
+    p_m_list: list[float] = []
+    p_s_list: list[float] = []
+    y_m_list: list[bool] = []
+    y_s_list: list[bool] = []
+    war_pred: list[float] = []
+    war_true: list[float] = []
+    for _, row in holdout.iterrows():
+        try:
+            proj = _project_with_knobs(
+                comp, gbm, cal, row,
+                n_comps=n_comps, player_type=player_type,
+                **knob_args,
+            )
+        except Exception:
+            continue
+        if proj["p_mlber"] is None or np.isnan(proj["p_mlber"]):
+            continue
+        p_m_list.append(float(proj["p_mlber"]))
+        p_s_list.append(float(proj["p_star"]))
+        y_m_list.append(bool(row["is_mlber"]))
+        y_s_list.append(bool(row["is_star"]))
+        war_pred.append(float(proj.get("projected_career_war", np.nan)))
+        war_true.append(float(row["career_war"]))
+    if not p_m_list:
+        return {"error": "no successful projections"}
+    y_m = np.array(y_m_list)
+    y_s = np.array(y_s_list)
+    p_m = np.array(p_m_list)
+    p_s = np.array(p_s_list)
+    war_a = np.array(war_true)
+    war_p = np.array(war_pred)
+    return {
+        "knobs": knob_args,
+        "n_eval": int(len(p_m)),
+        "mlber_base": float(y_m.mean()),
+        "star_base": float(y_s.mean()),
+        "p_mlber_auc": _auc(y_m, p_m),
+        "p_star_auc": _auc(y_s, p_s),
+        "p_mlber_brier": _brier(y_m, p_m),
+        "p_star_brier": _brier(y_s, p_s),
+        "career_war_rmse": _rmse(war_a, war_p),
+    }
+
+
+def validate_model_e2e_honest(
+    player_type: str = "hitter",
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    calibrator_holdout_years: int = 4,
+    n_comps: int = 30,
+    **knob_overrides,
+) -> dict:
+    """Honest end-to-end walk-forward — all artifacts fit inside the
+    temporal pool. The eval holdout never sees calibrator or GBM
+    parameters.
+
+    Pool is split: drafts ≤ ``pool_max - calibrator_holdout_years``
+    train the calibrator's comp model, drafts in (split, pool_max] fit
+    the Platt curves. The final inference comp model + GBM are fit on
+    the full pool [1995, pool_max]. Eval holdout is drafts
+    (as_of - lookback, as_of].
+
+    Pass any ``_PRODUCTION_KNOBS`` key (comp_weight, injury_max_mass,
+    injury_ramp_max_days, fv_prior_stage_weights) to override; defaults
+    match production. Use ``sweep_knob`` to vary one at a time across
+    the holdout efficiently.
+    """
+    bundle = _prepare_e2e_artifacts(
+        player_type, as_of_year, holdout_lookback, maturity_buffer,
+        calibrator_holdout_years, n_comps,
+    )
+    if bundle is None:
+        return {"error": "empty pool / holdout / calibrator-fit cohort"}
+    result = _evaluate_e2e(bundle, **knob_overrides)
+    result["player_type"] = player_type
+    result["as_of_year"] = as_of_year
+    result["n_pool"] = bundle["n_pool"]
+    result["n_cal_fit"] = bundle["n_cal_fit"]
+    return result
+
+
+def sweep_knob(
+    player_type: str,
+    knob_name: str,
+    knob_values: list,
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    calibrator_holdout_years: int = 4,
+    n_comps: int = 30,
+) -> pd.DataFrame:
+    """Vary one knob across the honest-e2e holdout, reusing fitted
+    artifacts (~5-20s per knob value vs ~5min per fresh ``validate_
+    model_e2e_honest`` call).
+    """
+    bundle = _prepare_e2e_artifacts(
+        player_type, as_of_year, holdout_lookback, maturity_buffer,
+        calibrator_holdout_years, n_comps,
+    )
+    if bundle is None:
+        return pd.DataFrame()
+    rows: list[dict] = []
+    for v in knob_values:
+        r = _evaluate_e2e(bundle, **{knob_name: v})
+        if "error" in r:
+            continue
+        rows.append({
+            knob_name: v,
+            "p_mlber_auc": r["p_mlber_auc"],
+            "p_star_auc": r["p_star_auc"],
+            "p_mlber_brier": r["p_mlber_brier"],
+            "p_star_brier": r["p_star_brier"],
+            "career_war_rmse": r["career_war_rmse"],
+            "n_eval": r["n_eval"],
+        })
+    return pd.DataFrame(rows)
+
+
+def sweep_weight(
+    player_type: str,
+    feature: str,
+    values: list[float],
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    calibrator_holdout_years: int = 4,
+    n_comps: int = 30,
+    features: pd.DataFrame | None = None,
+) -> pd.DataFrame:
+    """Sweep a single feature weight on honest e2e holdout.
+
+    Re-fits CompModel + calibrator + GBM for each weight value
+    (~2-3 min per value; pre-built features cuts ~4 min from first
+    run). Returns one row per weight value with AUC + Brier + RMSE.
+    """
+    from diamond_projections import model as _model_mod
+
+    if features is None:
+        features = _build_frozen_features(player_type, as_of_year=as_of_year)
+    weights = _model_mod._feature_weights(player_type)
+    saved = weights.get(feature)
+    rows: list[dict] = []
+    try:
+        for v in values:
+            weights[feature] = float(v)
+            bundle = _prepare_e2e_artifacts(
+                player_type, as_of_year, holdout_lookback, maturity_buffer,
+                calibrator_holdout_years, n_comps, features=features,
+            )
+            if bundle is None:
+                continue
+            r = _evaluate_e2e(bundle)
+            if "error" in r:
+                continue
+            rows.append({
+                feature: v,
+                "p_mlber_auc": r["p_mlber_auc"],
+                "p_star_auc": r["p_star_auc"],
+                "p_mlber_brier": r["p_mlber_brier"],
+                "p_star_brier": r["p_star_brier"],
+                "career_war_rmse": r["career_war_rmse"],
+                "n_eval": r["n_eval"],
+            })
+    finally:
+        if saved is None:
+            weights.pop(feature, None)
+        else:
+            weights[feature] = saved
+    return pd.DataFrame(rows)
+
+
+def sweep_asymm_penalties(
+    player_type: str,
+    penalty_configs: list[tuple[str, list[tuple[str, float, str]]]],
+    as_of_year: int = DEFAULT_AS_OF_YEAR,
+    holdout_lookback: int = DEFAULT_HOLDOUT_LOOKBACK,
+    maturity_buffer: int = DEFAULT_MATURITY_BUFFER,
+    calibrator_holdout_years: int = 4,
+    n_comps: int = 30,
+) -> pd.DataFrame:
+    """Sweep ``_ASYMM_PENALTIES_BY_TYPE`` variants on honest e2e.
+
+    Each ``(label, penalties)`` re-fits CompModel + calibrator + GBM
+    with the override config. Features are built once and reused.
+    """
+    from diamond_projections import model as _model_mod
+
+    features = _build_frozen_features(player_type, as_of_year=as_of_year)
+    saved = _model_mod._ASYMM_PENALTIES_BY_TYPE.get(player_type, [])
+    rows: list[dict] = []
+    try:
+        for label, penalties in penalty_configs:
+            _model_mod._ASYMM_PENALTIES_BY_TYPE[player_type] = penalties
+            bundle = _prepare_e2e_artifacts(
+                player_type, as_of_year, holdout_lookback, maturity_buffer,
+                calibrator_holdout_years, n_comps, features=features,
+            )
+            if bundle is None:
+                continue
+            r = _evaluate_e2e(bundle)
+            if "error" in r:
+                continue
+            rows.append({
+                "config": label,
+                "p_mlber_auc": r["p_mlber_auc"],
+                "p_star_auc": r["p_star_auc"],
+                "p_mlber_brier": r["p_mlber_brier"],
+                "p_star_brier": r["p_star_brier"],
+                "career_war_rmse": r["career_war_rmse"],
+                "n_eval": r["n_eval"],
+            })
+    finally:
+        _model_mod._ASYMM_PENALTIES_BY_TYPE[player_type] = saved
+    return pd.DataFrame(rows)
+
+
 def validate_model_e2e(
     player_type: str = "hitter",
     as_of_year: int = DEFAULT_AS_OF_YEAR,

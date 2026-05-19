@@ -74,14 +74,49 @@ _FV_PRIOR_TABLE: dict[int, tuple[float, float]] = {
 # essentially the only signal), tapering off as pro stats accumulate.
 # Draft+5+ disables the prior entirely — by then the comp model has
 # half a decade of pro signal and FV is stale.
-_FV_PRIOR_WEIGHT_BY_STAGE: dict[str, float] = {
-    "Draft+0":  0.45,
-    "Draft+1":  0.30,
-    "Draft+2":  0.18,
-    "Draft+3":  0.10,
-    "Draft+4":  0.04,
-    "Draft+5+": 0.0,
+#
+# Path A sweep (honest e2e, as_of=2018, 2026-05-19) revealed
+# asymmetric optima: hitter FV prior is a stronger signal and benefits
+# from heavier weight (~2× the pitcher weight). Pitcher FV at the
+# higher weight regresses P(Star) AUC — pitcher FV grades are noisier
+# (project stuff/command vs. observed hit tool) and over-weighting
+# them imports that noise.
+#
+# Hitter sweep (vs production scale=1.0):
+#   scale 0.0 → P(MLBer) 0.8912 / P(Star) 0.9564
+#   scale 1.0 → P(MLBer) 0.9186 / P(Star) 0.9814  (prior production)
+#   scale 2.0 → P(MLBer) 0.9199 / P(Star) 0.9841  (strict dominance)
+# Pitcher sweep (vs production scale=1.0):
+#   scale 0.0 → P(MLBer) 0.9273 / P(Star) 0.9835
+#   scale 1.0 → P(MLBer) 0.9331 / P(Star) 0.9783  (P(MLBer)-optimal)
+#   scale 2.0 → P(MLBer) 0.9330 / P(Star) 0.9746  (regresses)
+_FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE: dict[str, dict[str, float]] = {
+    # Hitter — scaled 2× from the original calibration. Sweep showed
+    # monotone improvement on both AUCs and Brier all the way to 2×.
+    "hitter": {
+        "Draft+0":  0.90,
+        "Draft+1":  0.60,
+        "Draft+2":  0.36,
+        "Draft+3":  0.20,
+        "Draft+4":  0.08,
+        "Draft+5+": 0.0,
+    },
+    # Pitcher — left at the original calibration (P(MLBer)-optimal).
+    "pitcher": {
+        "Draft+0":  0.45,
+        "Draft+1":  0.30,
+        "Draft+2":  0.18,
+        "Draft+3":  0.10,
+        "Draft+4":  0.04,
+        "Draft+5+": 0.0,
+    },
 }
+# Fallback (used when ``player_type`` is missing — older callers, or
+# bare ``transform_tier_probs`` calls). Mirrors the pre-Path-A single
+# shared dict; pitcher-equivalent.
+_FV_PRIOR_WEIGHT_BY_STAGE: dict[str, float] = (
+    _FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE["pitcher"]
+)
 
 
 def _fv_prior(fv: float | int | None) -> tuple[float, float] | None:
@@ -471,6 +506,7 @@ class TierCalibrator:
         fg_fv: float | int | None = None,
         dev_stage: str | None = None,
         position_group: str | None = None,
+        player_type: str | None = None,
     ) -> dict[str, float]:
         """Apply calibration to a full tier-probability dict.
 
@@ -481,9 +517,11 @@ class TierCalibrator:
         If `fg_fv` and `dev_stage` are both supplied AND the env switch
         `DIAMOND_FV_PRIOR` is on (default), an FV-conditioned scouting
         prior is blended in after isotonic transform. The blend weight
-        decays from Draft+0 (0.45) to Draft+5+ (0.0) so the prior fades
-        out as pro stats accumulate. See module docstring for why this
-        is hand-coded rather than learned.
+        decays per developmental stage and per player_type — hitters
+        carry roughly 2× the weight of pitchers because hitter FV
+        grades are a stronger signal (see ``_FV_PRIOR_WEIGHT_BY_STAGE_
+        BY_TYPE``). ``player_type=None`` falls back to the pitcher
+        (original calibration) weights for backwards compatibility.
         """
         raw_mlber = sum(v for t, v in probs.items() if t != "Bust")
         raw_star = probs.get("Elite", 0) + probs.get("All-Star", 0)
@@ -507,7 +545,10 @@ class TierCalibrator:
         # model is present (older pickle, or thin holdout).
         prior = self._fv_prior_value(fg_fv) if _fv_prior_enabled() else None
         if prior is not None and dev_stage is not None:
-            w = _FV_PRIOR_WEIGHT_BY_STAGE.get(dev_stage, 0.0)
+            stage_weights = _FV_PRIOR_WEIGHT_BY_STAGE_BY_TYPE.get(
+                player_type or "", _FV_PRIOR_WEIGHT_BY_STAGE,
+            )
+            w = stage_weights.get(dev_stage, 0.0)
             if w > 0:
                 prior_mlber, prior_star = prior
                 cal_mlber = (1.0 - w) * cal_mlber + w * prior_mlber

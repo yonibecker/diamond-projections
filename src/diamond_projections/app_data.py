@@ -556,6 +556,7 @@ def _calibrated_project(
             fg_fv=fv_for_prior,
             dev_stage=row.get("dev_stage"),
             position_group=row.get("position_group"),
+            player_type=player_type,
         )
 
     # Recent-injury post-comp adjustment (pitcher only). The kNN
@@ -623,6 +624,20 @@ def _calibrated_predict_prospects(
             "role_tier":    proj["role_tier"],
             "n_comps_used": proj["n_comps_used"],
         }
+        # Distributional WAR output — surface the comp-pool quantiles
+        # alongside the mean so the table view exposes uncertainty.
+        # For a "projected 8 WAR" prospect, a (p10=1, p50=5, p90=22)
+        # spread says "bust or star, with the mean dragged up by the
+        # tail"; (p10=6, p50=8, p90=11) says "tight comp distribution,
+        # the 8 is a real estimate". Conservative-path ship 2026-05-19.
+        cw_b = proj.get("career_war_bands") or {}
+        pk_b = proj.get("peak_war_bands") or {}
+        out["career_war_p10"] = float(cw_b.get("p10", 0.0) or 0.0)
+        out["career_war_p50"] = float(cw_b.get("p50", 0.0) or 0.0)
+        out["career_war_p90"] = float(cw_b.get("p90", 0.0) or 0.0)
+        out["peak_war_p10"] = float(pk_b.get("p10", 0.0) or 0.0)
+        out["peak_war_p50"] = float(pk_b.get("p50", 0.0) or 0.0)
+        out["peak_war_p90"] = float(pk_b.get("p90", 0.0) or 0.0)
         for k in ("milbe_woba", "milbe_fip", "k_pct", "bb_pct",
                   "age_vs_level", "highest_level",
                   "primary_league", "total_pa", "total_ip",
