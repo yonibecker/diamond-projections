@@ -113,7 +113,7 @@ def _build_comparison(year: int) -> pd.DataFrame:
     our_cols = ["mlb_id", "our_rank", "name", "player_type",
                 "p_mlber", "p_star", "upside", "headline",
                 "role_tier", "headline_tier", "org", "latest_level",
-                "position_group"]
+                "position_group", "display_position"]
     ours_slim = ours[[c for c in our_cols if c in ours.columns]].copy()
     ours_slim = ours_slim.rename(columns={"name": "name_ours"})
 
@@ -246,12 +246,12 @@ with tab_side:
         o_show["our_rank"] = o_show["our_rank"].astype(int)
         o_show["p_mlber"] = (o_show["p_mlber"] * 100).round(0)
         st.dataframe(
-            o_show[["our_rank", "name", "position_group",
+            o_show[["our_rank", "name", "display_position",
                     "p_mlber", "headline", "mlb"]].rename(
                 columns={
                     "our_rank": "Our #",
                     "name": "Player",
-                    "position_group": "Pos",
+                    "display_position": "Pos",
                     "p_mlber": "P(MLBer) %",
                     "headline": "Projection",
                     "mlb": "MLB #",

@@ -1,0 +1,11 @@
+# Theme — keyed to the Diamond Projections logo (mint diamond + gold arrow).
+# Surfaces lean cool/navy so the mint primary reads as a deliberate accent
+# rather than competing with neutrals. Override per-element styling lives
+# in the global CSS injection at app entry (``app.py``).
+[theme]
+base = "dark"
+primaryColor = "#5EEDB8"
+backgroundColor = "#0B0F1A"
+secondaryBackgroundColor = "#141B2D"
+textColor = "#F8FAFC"
+font = "sans serif"

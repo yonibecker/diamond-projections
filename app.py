@@ -14,11 +14,17 @@ from pathlib import Path
 import streamlit as st
 
 _FAVICON = Path(__file__).parent / "data" / "images" / "logo" / "favicon_64.png"
+_LOGO_FULL = Path(__file__).parent / "data" / "images" / "logo" / "mark_full_256.png"
 st.set_page_config(
     page_title="Diamond Projections",
     page_icon=str(_FAVICON) if _FAVICON.exists() else "⚾",
     layout="wide",
 )
+
+# Render the brand mark + wordmark in the top-left of the sidebar.
+# Done before nav so the logo persists across every page route.
+if _LOGO_FULL.exists():
+    st.logo(str(_LOGO_FULL), size="large")
 
 
 # Bootstrap the SQLite DB from the most recent GitHub release if it's
@@ -34,6 +40,8 @@ import sys
 sys.path.insert(0, str(Path(__file__).parent / "src"))
 try:
     from diamond_projections.db_bootstrap import ensure_db
+    from diamond_projections.theme import inject_theme
+    inject_theme()
     with st.spinner("Bootstrapping database…"):
         ensure_db()
 except Exception as exc:  # noqa: BLE001

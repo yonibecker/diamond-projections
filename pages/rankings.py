@@ -27,6 +27,8 @@ import streamlit as st
 # (idempotent — fast-path returns if DB is already healthy).
 try:
     from diamond_projections.db_bootstrap import ensure_db
+    from diamond_projections.theme import inject_theme
+    inject_theme()
     ensure_db()
 except Exception as exc:  # noqa: BLE001
     st.error(f"Could not bootstrap the database: {exc}")
@@ -47,6 +49,7 @@ from diamond_projections.app_data import (
 )
 from diamond_projections.config import MODEL_VERSION
 from diamond_projections.images import get_headshot, get_team_logo
+from diamond_projections.theme import headline_chip
 
 # Sidebar prospect-scope radio modes. Stored verbatim in session_state
 # so the labels are also the persistence keys. The "All players" mode
@@ -199,12 +202,14 @@ def _tier_prob_chart(tier_probs: dict[str, float]):
                 "tier:N",
                 sort=_TIER_DISPLAY_ORDER,
                 title=None,
-                axis=alt.Axis(labelLimit=120, labelFontWeight="bold"),
+                axis=alt.Axis(labelLimit=140, labelFontWeight="bold",
+                               labelPadding=8, labelFontSize=12),
             ),
             x=alt.X(
                 "prob:Q",
                 title="Probability (%)",
                 scale=alt.Scale(domain=[0, 100]),
+                axis=alt.Axis(labelFontSize=11, titleFontSize=12),
             ),
             color=alt.Color(
                 "tier:N",
@@ -219,7 +224,7 @@ def _tier_prob_chart(tier_probs: dict[str, float]):
                 alt.Tooltip("prob:Q", title="Probability", format=".1f"),
             ],
         )
-        .properties(height=140)
+        .properties(height=260)
     )
 
 
@@ -269,7 +274,7 @@ def _career_war_dist_chart(comps_df: pd.DataFrame,
             .mark_rect(opacity=0.15, color="#F7CA88")
             .encode(x="p10:Q", x2="p90:Q")
         )
-    return alt.layer(*layers).properties(height=190)
+    return alt.layer(*layers).properties(height=280)
 
 
 def _tier_evolution_chart(history: list[dict] | None):
@@ -324,7 +329,7 @@ def _tier_evolution_chart(history: list[dict] | None):
                 alt.Tooltip("prob:Q", title="Prob (%)", format=".1f"),
             ],
         )
-        .properties(height=190)
+        .properties(height=280)
     )
 
 
@@ -367,7 +372,7 @@ def _production_trajectory_chart(traj: pd.DataFrame, player_type: str):
         .mark_rule(color="#888", strokeDash=[4, 4])
         .encode(y="baseline:Q")
     )
-    return (line + rule).properties(height=170)
+    return (line + rule).properties(height=280)
 
 
 def _comp_scatter_chart(comps_df: pd.DataFrame):
@@ -411,7 +416,7 @@ def _comp_scatter_chart(comps_df: pd.DataFrame):
                 alt.Tooltip("highest_level:N", title="Top level"),
             ],
         )
-        .properties(height=210)
+        .properties(height=320)
     )
 
 
@@ -458,7 +463,7 @@ def _war_quantile_bars(war_bands: dict | None,
                 tooltip=[alt.Tooltip("war:Q", title="Mean projection",
                                       format=".1f")])
     )
-    return (bars + rule).properties(height=170)
+    return (bars + rule).properties(height=280)
 
 
 def _career_vs_peak_scatter(comps_df: pd.DataFrame):
@@ -498,7 +503,7 @@ def _career_vs_peak_scatter(comps_df: pd.DataFrame):
                 alt.Tooltip("tier:N", title="Tier"),
             ],
         )
-        .properties(height=210)
+        .properties(height=320)
     )
 
 
@@ -528,47 +533,414 @@ def _similarity_distribution(comps_df: pd.DataFrame):
                      alt.Tooltip("sim:Q", bin=alt.Bin(maxbins=18),
                                   title="Sim bin (%)", format=".0f")],
         )
-        .properties(height=170)
+        .properties(height=280)
     )
 
 
-def _scouting_radar(player_data: dict, player_type: str):
-    """Mini bar chart of the prospect's scouting grades. Hitters get
-    Hit/Raw/Spd/Fld/Game (20-80 scale); pitchers get FB/CMD. Returned
-    only when at least one tool grade is present — otherwise None so
-    the caller can skip the block.
-    """
-    import altair as alt
+def _scouting_radar_html(player_data: dict, player_type: str) -> str | None:
+    """Native-HTML scouting grades panel. Returns None when no grades.
 
+    Built as CSS (label · bar · value rows) instead of Altair because
+    the Altair Y axis labels were getting dropped under Streamlit's
+    container-width auto-layout. HTML gives pixel-perfect control over
+    the layout and matches the rest of the page's palette exactly.
+    """
     if player_type == "hitter":
         tools = [
-            ("Hit", "hit_future"), ("Raw", "raw_future"),
-            ("Spd", "spd_future"), ("Fld", "fld_future"),
-            ("Game", "game_future"),
+            ("Hit Tool",   "hit_future"),
+            ("Raw Power",  "raw_future"),
+            ("Speed",      "spd_future"),
+            ("Fielding",   "fld_future"),
+            ("Game Power", "game_future"),
         ]
     else:
-        tools = [("FB", "fb_grade"), ("CMD", "cmd_grade")]
+        tools = [
+            ("Fastball", "fb_grade"),
+            ("Command",  "cmd_grade"),
+        ]
     rows = []
     for label, key in tools:
         v = player_data.get(key)
         if v is None or pd.isna(v):
             continue
-        rows.append({"tool": label, "grade": float(v)})
+        rows.append((label, float(v)))
+    if not rows:
+        return None
+
+    # Each row: 160px label · flexible bar track · 44px value.
+    # Bar fill is colored by tier band (60+ mint, 50-59 blue, 40-49
+    # slate, <40 red) so the eye picks up plus-tools at a glance.
+    def _band_color(g: float) -> str:
+        if g >= 60: return "#5EEDB8"
+        if g >= 50: return "#7AA2F7"
+        if g >= 40: return "#9AA7BE"
+        return "#FF6B7A"
+
+    row_html = []
+    for label, grade in rows:
+        pct = max(0.0, min(100.0, (grade - 20.0) / 60.0 * 100.0))
+        color = _band_color(grade)
+        row_html.append(
+            f"<div style='display:grid;"
+            f"grid-template-columns:160px 1fr 44px;align-items:center;"
+            f"gap:14px;margin:10px 0;'>"
+            f"<div style='font-weight:700;font-size:14px;color:#F8FAFC;"
+            f"text-align:right;letter-spacing:-0.01em;'>{label}</div>"
+            f"<div style='position:relative;height:22px;"
+            f"background:#0B0F1A;border-radius:6px;overflow:hidden;"
+            f"border:1px solid #252D44;'>"
+            f"<div style='position:absolute;left:0;top:0;height:100%;"
+            f"width:{pct:.1f}%;background:{color};border-radius:5px;"
+            f"box-shadow:0 0 8px {color}33;'></div>"
+            f"</div>"
+            f"<div style='font-weight:700;font-size:14px;color:{color};"
+            f"text-align:left;font-feature-settings:\"tnum\";'>"
+            f"{int(grade)}</div>"
+            f"</div>"
+        )
+
+    # Scale legend underneath — 20 / 40 / 50 / 60 / 80 reference marks.
+    legend = (
+        "<div style='display:grid;"
+        "grid-template-columns:160px 1fr 44px;gap:14px;"
+        "margin-top:14px;padding-top:8px;border-top:1px solid #252D44;"
+        "font-size:10px;color:#64748B;letter-spacing:0.06em;"
+        "text-transform:uppercase;font-weight:600;'>"
+        "<div style='text-align:right;'>20-80 scale</div>"
+        "<div style='display:flex;justify-content:space-between;'>"
+        "<span>20</span><span>40</span><span>50</span>"
+        "<span>60</span><span>80</span>"
+        "</div><div></div></div>"
+    )
+    return (
+        f"<div style='padding:6px 4px;'>{''.join(row_html)}{legend}</div>"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Additional graphs (Wave 5 / 2026-05-18) — Monte Carlo density curve,
+# plate-discipline radar, comp face-mosaic, comp trajectory overlay.
+# ---------------------------------------------------------------------------
+
+# Per-stat baselines used by the skills radar. Sourced from project-wide
+# averages — wOBA/FIP are the league means used everywhere else on the
+# page; rate stats are minor-league averages.
+_HITTER_SKILL_BASELINES = {
+    "milbe_woba":      ("wOBA",       0.320, "higher"),
+    "k_pct":           ("K%",         0.220, "lower"),
+    "bb_pct":          ("BB%",        0.085, "higher"),
+    "iso":             ("ISO",        0.150, "higher"),
+    "babip":           ("BABIP",      0.300, "higher"),
+    "sc_barrel_pct":   ("Barrel %",   8.0,   "higher"),  # MLB-stage only
+    "sc_avg_ev":       ("Avg EV (mph)", 88.5, "higher"),
+}
+_PITCHER_SKILL_BASELINES = {
+    "milbe_fip":       ("FIP",        4.20, "lower"),
+    "milbe_kbb":       ("K-BB%",      0.10, "higher"),
+    "k_pct":           ("K%",         0.220, "higher"),
+    "bb_pct":          ("BB%",        0.085, "lower"),
+    "hr_per_9":        ("HR/9",       1.20, "lower"),
+    "sc_avg_fb_velo":  ("FB velo (mph)", 92.5, "higher"),
+}
+
+
+def _career_war_density(samples: list[float] | None,
+                         war_bands: dict | None,
+                         projected_mean: float | None):
+    """Smooth KDE of the Monte Carlo career-WAR draws (200 samples).
+    Compared to the histogram, the density reads more like a probability
+    curve — heavier tails mean a real chance at high-WAR outcomes even
+    when the headline mean is modest. P25/P50/P75 vertical rules anchor
+    the reader.
+    """
+    import altair as alt
+    import numpy as np
+
+    if not samples or len(samples) < 5:
+        return None
+    s = np.asarray([v for v in samples if v is not None
+                     and not (isinstance(v, float) and pd.isna(v))],
+                    dtype=float)
+    if len(s) < 5:
+        return None
+    # Clip extreme outliers symmetrically before KDE so the bandwidth
+    # doesn't get inflated by a single -10 / +60 draw.
+    lo, hi = np.percentile(s, [1, 99])
+    s = s[(s >= lo) & (s <= hi)]
+    if len(s) < 5:
+        return None
+    # Gaussian KDE on a dense grid covering the support.
+    from scipy.stats import gaussian_kde
+    kde = gaussian_kde(s, bw_method=0.4)
+    grid_lo = float(min(s.min(), -2))
+    grid_hi = float(max(s.max(), 5))
+    xs = np.linspace(grid_lo, grid_hi, 250)
+    ys = kde(xs)
+    df = pd.DataFrame({"war": xs, "density": ys})
+
+    area = (
+        alt.Chart(df)
+        .mark_area(opacity=0.45, color="#7AA2F7",
+                    line=alt.OverlayMarkDef(color="#7AA2F7", strokeWidth=2))
+        .encode(
+            x=alt.X("war:Q", title="Career WAR (Monte Carlo)",
+                    axis=alt.Axis(labelFontSize=11, titleFontSize=12)),
+            y=alt.Y("density:Q", title=None,
+                    axis=alt.Axis(labels=False, ticks=False, grid=False)),
+        )
+    )
+    layers = [area]
+    if war_bands:
+        for q, color, label in [
+            ("p25", "#9AA7BE", "P25"),
+            ("p50", "#FFD700", "Median"),
+            ("p75", "#9AA7BE", "P75"),
+        ]:
+            v = war_bands.get(q)
+            if v is None or pd.isna(v):
+                continue
+            rule_df = pd.DataFrame({"war": [float(v)], "label": [label]})
+            rule = (
+                alt.Chart(rule_df)
+                .mark_rule(color=color, strokeWidth=2,
+                            strokeDash=[4, 4] if q != "p50" else [])
+                .encode(x="war:Q",
+                        tooltip=[alt.Tooltip("label:N", title="Quantile"),
+                                  alt.Tooltip("war:Q", title="WAR",
+                                              format=".1f")])
+            )
+            layers.append(rule)
+    if projected_mean is not None and not pd.isna(projected_mean):
+        mean_df = pd.DataFrame({"war": [float(projected_mean)],
+                                  "label": ["Projected mean"]})
+        layers.append(
+            alt.Chart(mean_df)
+            .mark_rule(color="#5EEDB8", strokeWidth=3)
+            .encode(x="war:Q",
+                    tooltip=[alt.Tooltip("label:N", title="Marker"),
+                              alt.Tooltip("war:Q", title="WAR",
+                                          format=".1f")])
+        )
+    return alt.layer(*layers).properties(height=300)
+
+
+def _skills_radar(traj: pd.DataFrame, player_type: str):
+    """Per-skill diverging bar chart — prospect's value vs the league
+    baseline for the same stat. Positive bars (mint) = better-than-
+    average, negative bars (red) = worse-than-average. Baseline is
+    aligned to the "direction" of the metric (lower-is-better for K%
+    of hitters, FIP, BB% of pitchers, HR/9 — flipped before
+    normalization so right side always == "better").
+    """
+    import altair as alt
+
+    if traj is None or traj.empty:
+        return None
+    last = traj.iloc[-1]
+    baselines = (_HITTER_SKILL_BASELINES if player_type == "hitter"
+                 else _PITCHER_SKILL_BASELINES)
+    rows = []
+    for col, (label, base, direction) in baselines.items():
+        val = last.get(col)
+        if val is None or pd.isna(val):
+            continue
+        val = float(val)
+        # Express delta as % above/below baseline, signed so the radar's
+        # X-axis reads "above league average == right of zero" for all
+        # stats including lower-is-better ones.
+        if direction == "lower":
+            delta_pct = (base - val) / max(base, 1e-6)
+        else:
+            delta_pct = (val - base) / max(base, 1e-6)
+        rows.append({
+            "skill": label,
+            "delta": delta_pct * 100.0,
+            "value": val,
+            "baseline": base,
+            "fav": delta_pct >= 0,
+        })
     if not rows:
         return None
     df = pd.DataFrame(rows)
-    return (
+    # Hard cap so a single huge outlier doesn't compress the rest.
+    df["delta_capped"] = df["delta"].clip(-100, 100)
+
+    bars = (
         alt.Chart(df)
-        .mark_bar(cornerRadiusEnd=3, color="#7AA2F7")
+        .mark_bar(cornerRadiusEnd=3)
         .encode(
-            x=alt.X("grade:Q", title="Future grade",
-                    scale=alt.Scale(domain=[20, 80])),
-            y=alt.Y("tool:N", title=None, sort=[r["tool"] for r in rows]),
-            tooltip=[alt.Tooltip("tool:N", title="Tool"),
-                     alt.Tooltip("grade:Q", title="Grade")],
+            y=alt.Y("skill:N", sort=[r["skill"] for r in rows], title=None,
+                    axis=alt.Axis(labelFontWeight="bold", labelFontSize=12,
+                                   labelPadding=8)),
+            x=alt.X("delta_capped:Q",
+                    title="vs league avg (%)",
+                    axis=alt.Axis(labelFontSize=11, titleFontSize=12),
+                    scale=alt.Scale(domain=[-100, 100])),
+            color=alt.condition(
+                "datum.fav",
+                alt.value("#5EEDB8"),
+                alt.value("#FF6B7A"),
+            ),
+            tooltip=[
+                alt.Tooltip("skill:N", title="Skill"),
+                alt.Tooltip("value:Q", title="Player",  format=".3f"),
+                alt.Tooltip("baseline:Q", title="League avg", format=".3f"),
+                alt.Tooltip("delta:Q", title="Δ %", format="+.1f"),
+            ],
         )
-        .properties(height=22 * max(len(rows), 1) + 50)
     )
+    rule = (
+        alt.Chart(pd.DataFrame({"x": [0]}))
+        .mark_rule(color="#475569", strokeDash=[3, 3])
+        .encode(x="x:Q")
+    )
+    return (bars + rule).properties(height=42 * len(rows) + 60)
+
+
+def _comp_face_mosaic(comps_df: pd.DataFrame, n: int = 12) -> list[dict]:
+    """Return a list of up to ``n`` comp-tile dicts for the face-mosaic.
+    Each dict: ``{name, similarity, tier, color, headshot, sim_label}``.
+    The caller renders the actual grid in Streamlit because matplotlib /
+    Altair don't compose with image tiles well.
+    """
+    from diamond_projections.db import Session
+    from diamond_projections.models import Player
+    from diamond_projections.images import get_headshot
+
+    if comps_df is None or comps_df.empty:
+        return []
+    sim_col = ("similarity_pool_pct"
+               if "similarity_pool_pct" in comps_df.columns
+               else "similarity")
+    top = comps_df.sort_values(sim_col, ascending=False).head(n)
+    names = _name_lookup()
+
+    sess = Session()
+    try:
+        player_ids = [int(p) for p in top["player_id"].tolist()]
+        rows = (
+            sess.query(Player.id, Player.mlb_id)
+                .filter(Player.id.in_(player_ids))
+                .all()
+        )
+        mlb_id_by_pid = {r[0]: r[1] for r in rows}
+    finally:
+        sess.close()
+
+    tiles = []
+    for _, c in top.iterrows():
+        pid = int(c["player_id"])
+        mlb_id = mlb_id_by_pid.get(pid)
+        hs = get_headshot(mlb_id) if mlb_id else None
+        tier = c.get("tier") or "Starter"
+        sim = float(c.get(sim_col, 0.0) or 0.0) * 100.0
+        tiles.append({
+            "name": names.get(pid, f"id:{pid}"),
+            "tier": tier,
+            "color": _TIER_COLORS.get(tier, "#9AA7BE"),
+            "headshot": str(hs) if hs else None,
+            "sim_label": f"{sim:.0f}%",
+            "career_war": c.get("career_war"),
+        })
+    return tiles
+
+
+def _comp_trajectory_overlay(prospect_traj: pd.DataFrame,
+                              comps_df: pd.DataFrame,
+                              player_type: str,
+                              n_overlay: int = 5):
+    """Plot top-N comps' MiLBe-wOBA / FIP trajectories overlaid on the
+    prospect's. X-axis is dev_stage rank so a Draft+2 prospect aligns
+    with comps at their Draft+2. Reveals whether comps were on a
+    similar trajectory at the same stages — a comp that already
+    plateaued by Draft+2 is less encouraging than one still climbing.
+    """
+    import altair as alt
+    from diamond_projections.app_data import load_player_trajectory
+
+    if prospect_traj is None or prospect_traj.empty or comps_df is None or comps_df.empty:
+        return None
+    metric_col = "milbe_woba" if player_type == "hitter" else "milbe_fip"
+    metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
+    if metric_col not in prospect_traj.columns:
+        return None
+
+    sim_col = ("similarity_pool_pct"
+               if "similarity_pool_pct" in comps_df.columns
+               else "similarity")
+    top_comps = comps_df.sort_values(sim_col, ascending=False).head(n_overlay)
+    names = _name_lookup()
+
+    rows = []
+    # Comp lines
+    for _, c in top_comps.iterrows():
+        pid = int(c["player_id"])
+        comp_traj = load_player_trajectory(pid, player_type)
+        if comp_traj is None or comp_traj.empty or metric_col not in comp_traj.columns:
+            continue
+        comp_name = names.get(pid, f"id:{pid}")
+        for _, r in comp_traj.iterrows():
+            v = r.get(metric_col)
+            if v is None or pd.isna(v):
+                continue
+            rows.append({
+                "name": comp_name,
+                "dev_stage": r.get("dev_stage"),
+                "value": float(v),
+                "is_prospect": False,
+            })
+    # Prospect line on top
+    prospect_name = "Prospect"
+    for _, r in prospect_traj.iterrows():
+        v = r.get(metric_col)
+        if v is None or pd.isna(v):
+            continue
+        rows.append({
+            "name": prospect_name,
+            "dev_stage": r.get("dev_stage"),
+            "value": float(v),
+            "is_prospect": True,
+        })
+
+    if not rows:
+        return None
+    df = pd.DataFrame(rows)
+    stage_order = [s for s in _DEV_ORDER if s in df["dev_stage"].unique()]
+
+    base = (
+        alt.Chart(df)
+        .encode(
+            x=alt.X("dev_stage:N", sort=stage_order, title=None,
+                    axis=alt.Axis(labelFontSize=12, labelFontWeight="bold")),
+            y=alt.Y("value:Q", title=metric_label,
+                    scale=alt.Scale(zero=False),
+                    axis=alt.Axis(labelFontSize=11, titleFontSize=12)),
+        )
+    )
+    comp_lines = (
+        base.transform_filter("datum.is_prospect == false")
+        .mark_line(opacity=0.55, strokeWidth=1.5)
+        .encode(
+            color=alt.Color("name:N", legend=alt.Legend(title="Top comps",
+                                                         orient="bottom",
+                                                         labelFontSize=11)),
+            detail="name:N",
+        )
+    )
+    prospect_line = (
+        base.transform_filter("datum.is_prospect == true")
+        .mark_line(strokeWidth=3.5, color="#5EEDB8",
+                    point=alt.OverlayMarkDef(size=110, color="#5EEDB8",
+                                              filled=True))
+        .encode(
+            tooltip=[
+                alt.Tooltip("dev_stage:N", title="Stage"),
+                alt.Tooltip("value:Q", title=metric_label,
+                             format=".3f" if player_type == "hitter" else ".2f"),
+            ],
+        )
+    )
+    return (comp_lines + prospect_line).properties(height=320)
 
 
 def _build_picker_labels(df: pd.DataFrame) -> tuple[list[str], dict[str, int], dict[int, str]]:
@@ -855,60 +1227,99 @@ def _render_top_card_viewer(
     headshot_path = get_headshot(mlb_id) if mlb_id else None
     logo_path = get_team_logo(team_for_logo) if team_for_logo else None
 
-    img_col, info_col = st.columns([0.17, 0.83], gap="medium")
-    with img_col:
-        if headshot_path is not None:
-            st.image(str(headshot_path), width=160)
-        else:
-            # Placeholder block keeps the column from collapsing when no
-            # headshot is on file (a 1×1 transparent pixel response).
+    with st.container(border=True):
+        img_col, info_col = st.columns([0.17, 0.83], gap="medium")
+        with img_col:
+            if headshot_path is not None:
+                st.image(str(headshot_path), width=160)
+            else:
+                # Placeholder block keeps the column from collapsing when
+                # no headshot is on file (1×1 transparent pixel response).
+                st.markdown(
+                    "<div style='width:160px;height:160px;"
+                    "background:linear-gradient(135deg,#1C2336 0%,#141B2D 100%);"
+                    "border-radius:10px;border:1px solid #252D44;"
+                    "display:flex;align-items:center;justify-content:center;"
+                    "color:#475569;font-size:0.85em'>no photo</div>",
+                    unsafe_allow_html=True,
+                )
+
+        # Inline team logo, base64-encoded so it can sit in the same
+        # markdown block as the name + tier chip (file:// URLs don't
+        # resolve through Streamlit's browser-side fetch path).
+        logo_html = ""
+        if logo_path is not None:
+            try:
+                import base64 as _b64
+                import io as _io
+                from PIL import Image as _Image
+                # MLB's team-logo PNGs are 256×256 with the mark centered
+                # inside ~30px of transparent padding. Trim the padding
+                # via getbbox() so the rendered logo hugs its true edges
+                # and the visual gap matches the explicit margin.
+                _img = _Image.open(logo_path).convert("RGBA")
+                _bbox = _img.getbbox()
+                if _bbox:
+                    _img = _img.crop(_bbox)
+                _buf = _io.BytesIO()
+                _img.save(_buf, format="PNG")
+                logo_b64 = _b64.b64encode(_buf.getvalue()).decode("ascii")
+                logo_html = (
+                    f"<img src='data:image/png;base64,{logo_b64}' "
+                    f"style='height:36px;width:auto;display:inline-block;"
+                    f"vertical-align:middle;margin:0 8px;'>"
+                )
+            except (OSError, ValueError):
+                logo_html = ""
+
+        with info_col:
+            # Render the name as a styled <span> instead of an <h2> —
+            # Streamlit's default Markdown CSS adds `margin-right` to
+            # heading elements that overrides our inline style, which
+            # was producing the visible gap between the name and the
+            # logo even with the bbox-trimmed PNG. A span has no
+            # inherited margin so the layout is exactly what we declare.
             st.markdown(
-                "<div style='width:160px;height:160px;"
-                "background:#1f2937;border-radius:8px;"
-                "display:flex;align-items:center;justify-content:center;"
-                "color:#475569;font-size:0.85em'>no photo</div>",
+                f"<div style='display:flex;align-items:center;gap:0;"
+                f"margin-bottom:4px;flex-wrap:nowrap;'>"
+                f"<span style='font-size:2rem;font-weight:700;"
+                f"letter-spacing:-0.02em;line-height:1.1;color:#F8FAFC;"
+                f"margin:0;padding:0;'>{r['name']}</span>"
+                f"{logo_html}"
+                f"{headline_chip(headline_text, headline_tier)}"
+                f"</div>",
                 unsafe_allow_html=True,
             )
-        if logo_path is not None:
-            st.image(str(logo_path), width=72)
+            overall = r.get("overall_rank")
+            rank_part = f"rank #{int(r['rank'])} (filtered)"
+            if overall is not None and not pd.isna(overall) and int(overall) != int(r["rank"]):
+                rank_part += f"  ·  #{int(overall)} overall"
+            pos_disp = r.get("display_position") or r.get("position_group") or "–"
+            fv = (payload["player_data"].get("fg_fv")
+                  if payload else r.get("fv_blend"))
+            fv_part = f"  ·  FV {int(fv)}" if fv and not pd.isna(fv) else ""
+            st.caption(
+                f"{pos_disp}  ·  "
+                f"{r.get('latest_age') or '?'}yo  ·  "
+                f"{r.get('org') or '–'}  ·  "
+                f"{r.get('latest_level') or '–'}  ·  "
+                f"{r.get('dev_stage') or '–'}{fv_part}  ·  {rank_part}"
+            )
 
-    with info_col:
-        st.markdown(
-            f"## {r['name']}  "
-            f"<span style='color:{color};font-weight:600;font-size:0.6em'>"
-            f"&nbsp;{headline_text}</span>",
-            unsafe_allow_html=True,
-        )
-        overall = r.get("overall_rank")
-        rank_part = f"rank #{int(r['rank'])} (filtered)"
-        if overall is not None and not pd.isna(overall) and int(overall) != int(r["rank"]):
-            rank_part += f"  ·  #{int(overall)} overall"
-        pos_disp = r.get("display_position") or r.get("position_group") or "–"
-        fv = (payload["player_data"].get("fg_fv")
-              if payload else r.get("fv_blend"))
-        fv_part = f"  ·  FV {int(fv)}" if fv and not pd.isna(fv) else ""
-        st.caption(
-            f"{pos_disp}  ·  "
-            f"{r.get('latest_age') or '?'}yo  ·  "
-            f"{r.get('org') or '–'}  ·  "
-            f"{r.get('latest_level') or '–'}  ·  "
-            f"{r.get('dev_stage') or '–'}{fv_part}  ·  {rank_part}"
-        )
-
-        m1, m2, m3, m4, m5 = st.columns(5)
-        m1.metric("P(MLBer)",   f"{proj['p_mlber'] * 100:.0f}%")
-        m2.metric("P(Star)",    f"{proj['p_star'] * 100:.0f}%")
-        m3.metric("Career WAR", f"{proj['projected_career_war']:.1f}")
-        m4.metric("Peak WAR",   f"{proj['projected_peak_war']:.1f}")
-        cond_war = proj.get("conditional_career_war")
-        if cond_war is not None and not pd.isna(cond_war):
-            m5.metric("Career WAR | MLBer",
-                      f"{float(cond_war):.1f}",
-                      help="Projected career WAR conditional on becoming an "
-                           "MLBer — strips out the Bust mass from the headline "
-                           "WAR. Useful when P(MLBer) is low.")
-        else:
-            m5.metric("Comps used", f"{proj.get('n_comps_used', 0)}")
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("P(MLBer)",   f"{proj['p_mlber'] * 100:.0f}%")
+            m2.metric("P(Star)",    f"{proj['p_star'] * 100:.0f}%")
+            m3.metric("Career WAR", f"{proj['projected_career_war']:.1f}")
+            m4.metric("Peak WAR",   f"{proj['projected_peak_war']:.1f}")
+            cond_war = proj.get("conditional_career_war")
+            if cond_war is not None and not pd.isna(cond_war):
+                m5.metric("Career WAR | MLBer",
+                          f"{float(cond_war):.1f}",
+                          help="Projected career WAR conditional on becoming an "
+                               "MLBer — strips out the Bust mass from the headline "
+                               "WAR. Useful when P(MLBer) is low.")
+            else:
+                m5.metric("Comps used", f"{proj.get('n_comps_used', 0)}")
 
     # Disambiguation: show WHICH stage the headline is based on. The
     # picker can skip thin-sample current-year stages in favor of the
@@ -945,150 +1356,273 @@ def _render_top_card_viewer(
     )
 
     with tab_outcome:
-        st.markdown("**Tier probabilities** (current stage)")
-        st.altair_chart(_tier_prob_chart(proj["tier_probs"]),
-                         width="stretch")
-
         oc1, oc2 = st.columns(2, gap="medium")
         with oc1:
-            st.markdown("**Comp career WAR distribution**")
-            dist = _career_war_dist_chart(
-                proj["comps"], proj["projected_career_war"], war_bands,
-            )
-            if dist is not None:
-                st.altair_chart(dist, width="stretch")
-            else:
-                st.info("No comp WAR data.")
+            with st.container(border=True):
+                st.markdown("**Tier probabilities** (current stage)")
+                st.altair_chart(_tier_prob_chart(proj["tier_probs"]),
+                                 width="stretch")
         with oc2:
-            st.markdown("**Career WAR — comp percentiles**")
-            qbars = _war_quantile_bars(war_bands, proj["projected_career_war"])
-            if qbars is not None:
-                st.altair_chart(qbars, width="stretch")
+            with st.container(border=True):
+                st.markdown("**Career WAR — comp percentiles**")
+                qbars = _war_quantile_bars(war_bands, proj["projected_career_war"])
+                if qbars is not None:
+                    st.altair_chart(qbars, width="stretch")
+                else:
+                    st.caption("No WAR-band data available.")
+
+        with st.container(border=True):
+            st.markdown("**Career WAR — Monte Carlo distribution**")
+            st.caption(
+                "Density curve over 200 simulated career-WAR draws "
+                "weighted by comp similarity. Mint line = projected "
+                "mean · gold line = median · grey dashed = P25/P75."
+            )
+            mc = _career_war_density(
+                proj.get("career_war_samples"),
+                war_bands,
+                proj.get("projected_career_war"),
+            )
+            if mc is not None:
+                st.altair_chart(mc, width="stretch")
             else:
-                st.caption("No WAR-band data available.")
+                # Fall back to the histogram when scipy / samples are
+                # unavailable.
+                dist = _career_war_dist_chart(
+                    proj["comps"], proj["projected_career_war"], war_bands,
+                )
+                if dist is not None:
+                    st.altair_chart(dist, width="stretch")
+                else:
+                    st.info("No Monte Carlo samples available.")
 
     with tab_traj:
-        if payload and payload.get("history"):
-            st.markdown("**Tier-prob evolution by stage**")
-            tev = _tier_evolution_chart(payload["history"])
-            if tev is not None:
-                st.altair_chart(tev, width="stretch")
+        with st.container(border=True):
+            if payload and payload.get("history"):
+                st.markdown("**Tier-prob evolution by stage**")
+                tev = _tier_evolution_chart(payload["history"])
+                if tev is not None:
+                    st.altair_chart(tev, width="stretch")
+                else:
+                    st.caption("No multi-stage history.")
             else:
                 st.caption("No multi-stage history.")
-        else:
-            st.caption("No multi-stage history.")
+
+        with st.container(border=True):
+            metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
+            st.markdown(f"**{metric_label} — prospect vs top 5 comps**")
+            st.caption(
+                "The thick mint line is the prospect. Faded colored "
+                "lines are the top 5 comps' production across their "
+                "own dev stages — lets you see whether the comps were "
+                "on a similar arc at the same career timing."
+            )
+            overlay = _comp_trajectory_overlay(traj, proj["comps"], player_type, n_overlay=5)
+            if overlay is not None:
+                st.altair_chart(overlay, width="stretch")
+            else:
+                st.caption("Not enough comp trajectory data to overlay.")
 
         tc1, tc2 = st.columns([0.45, 0.55], gap="medium")
         with tc1:
-            metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
-            st.markdown(f"**{metric_label} trajectory**")
-            ptraj = _production_trajectory_chart(traj, player_type)
-            if ptraj is not None:
-                st.altair_chart(ptraj, width="stretch")
-            else:
-                st.caption("No production data.")
+            with st.container(border=True):
+                metric_label = "MiLBe wOBA" if player_type == "hitter" else "MiLBe FIP"
+                st.markdown(f"**{metric_label} trajectory**")
+                ptraj = _production_trajectory_chart(traj, player_type)
+                if ptraj is not None:
+                    st.altair_chart(ptraj, width="stretch")
+                else:
+                    st.caption("No production data.")
         with tc2:
-            st.markdown("**Year-by-year**")
-            raw_cols = (
-                ["year", "highest_level", "raw_woba", "milbe_woba",
-                 "k_pct", "bb_pct", "total_pa"]
-                if player_type == "hitter"
-                else ["year", "highest_level", "raw_fip", "milbe_fip",
-                      "k_pct", "bb_pct", "total_ip"]
+            with st.container(border=True):
+                st.markdown("**Year-by-year**")
+                raw_cols = (
+                    ["year", "highest_level", "raw_woba", "milbe_woba",
+                     "k_pct", "bb_pct", "total_pa"]
+                    if player_type == "hitter"
+                    else ["year", "highest_level", "raw_fip", "milbe_fip",
+                          "k_pct", "bb_pct", "total_ip"]
+                )
+                raw_cols = [c for c in raw_cols if c in traj.columns]
+                raw_view = traj[raw_cols].copy()
+                for c in ("k_pct", "bb_pct"):
+                    if c in raw_view.columns:
+                        raw_view[c] = raw_view[c] * 100.0
+                st.dataframe(
+                    raw_view,
+                    width="stretch",
+                    hide_index=True,
+                    column_config={
+                        "k_pct":      st.column_config.NumberColumn(format="%.1f%%"),
+                        "bb_pct":     st.column_config.NumberColumn(format="%.1f%%"),
+                        "raw_woba":   st.column_config.NumberColumn(format="%.3f"),
+                        "milbe_woba": st.column_config.NumberColumn(format="%.3f"),
+                        "raw_fip":    st.column_config.NumberColumn(format="%.2f"),
+                        "milbe_fip":  st.column_config.NumberColumn(format="%.2f"),
+                    },
+                    height=230,
+                )
+
+    with tab_comps:
+        with st.container(border=True):
+            st.markdown("**Top comp faces**")
+            st.caption(
+                "Top 12 comps by pool-relative similarity. Tile border "
+                "color encodes their eventual outcome tier."
             )
-            raw_cols = [c for c in raw_cols if c in traj.columns]
-            raw_view = traj[raw_cols].copy()
-            for c in ("k_pct", "bb_pct"):
-                if c in raw_view.columns:
-                    raw_view[c] = raw_view[c] * 100.0
+            tiles = _comp_face_mosaic(proj["comps"], n=12)
+            if tiles:
+                import base64
+                # Render in a 6-wide grid (two rows of 6 for 12 tiles).
+                # Encode headshots inline as base64 so they can sit
+                # inside the colored-border markup; ``file://`` URLs
+                # don't resolve over the browser fetch path.
+                per_row = 6
+                for start in range(0, len(tiles), per_row):
+                    row = tiles[start:start + per_row]
+                    cols = st.columns(per_row, gap="small")
+                    for col, t in zip(cols, row):
+                        with col:
+                            if t["headshot"]:
+                                try:
+                                    b = Path(t["headshot"]).read_bytes()
+                                    b64 = base64.b64encode(b).decode("ascii")
+                                    img_html = (
+                                        f"<img src='data:image/jpeg;base64,{b64}' "
+                                        f"style='width:100%;display:block;"
+                                        f"border-radius:10px;"
+                                        f"border:2px solid {t['color']};"
+                                        f"box-shadow:0 2px 8px rgba(0,0,0,0.3);'>"
+                                    )
+                                except OSError:
+                                    img_html = None
+                            else:
+                                img_html = None
+                            if img_html is None:
+                                img_html = (
+                                    f"<div style='aspect-ratio:1;width:100%;"
+                                    f"background:linear-gradient(135deg,"
+                                    f"#1C2336,#141B2D);border-radius:10px;"
+                                    f"border:2px solid {t['color']};"
+                                    f"display:flex;align-items:center;"
+                                    f"justify-content:center;color:#475569;"
+                                    f"font-size:0.7em;'>no photo</div>"
+                                )
+                            war_str = (f"{float(t['career_war']):.1f} WAR"
+                                        if t.get("career_war") is not None
+                                        and not pd.isna(t.get("career_war"))
+                                        else "")
+                            st.markdown(
+                                f"<div style='margin-bottom:10px;'>"
+                                f"{img_html}"
+                                f"<div style='font-size:11px;font-weight:600;"
+                                f"color:#F8FAFC;margin-top:6px;line-height:1.2;"
+                                f"white-space:nowrap;overflow:hidden;"
+                                f"text-overflow:ellipsis;'>{t['name']}</div>"
+                                f"<div style='font-size:10px;color:"
+                                f"{t['color']};font-weight:600;'>"
+                                f"{t['sim_label']} sim · {war_str}</div>"
+                                f"</div>",
+                                unsafe_allow_html=True,
+                            )
+            else:
+                st.caption("No comps available.")
+
+        cc1, cc2 = st.columns(2, gap="medium")
+        with cc1:
+            with st.container(border=True):
+                st.markdown("**Similarity vs Career WAR**")
+                scatter = _comp_scatter_chart(proj["comps"])
+                if scatter is not None:
+                    st.altair_chart(scatter, width="stretch")
+                else:
+                    st.caption("No comps.")
+        with cc2:
+            with st.container(border=True):
+                st.markdown("**Career vs peak WAR**")
+                cvp = _career_vs_peak_scatter(proj["comps"])
+                if cvp is not None:
+                    st.altair_chart(cvp, width="stretch")
+                else:
+                    st.caption("No comps.")
+
+        with st.container(border=True):
+            st.markdown("**All comps**  (click headers to sort)")
+            st.caption(
+                "Similarity is a pool-relative score: 100% would mean an "
+                "identical profile, 50% is around the median pool player."
+            )
+            names = _name_lookup()
+            comps = proj["comps"].copy()
+            comps["name"] = comps["player_id"].map(names).fillna(
+                comps["player_id"].astype(str).radd("id:")
+            )
+            sim_src = ("similarity_pool_pct"
+                       if "similarity_pool_pct" in comps.columns
+                       else "similarity")
+            comps_display = comps[
+                ["name", "tier", "career_war", "peak_season_war",
+                 "highest_level", sim_src, "year"]
+            ].rename(columns={
+                "career_war": "Career WAR",
+                "peak_season_war": "Peak WAR",
+                "highest_level": "Top level",
+                "year": "Stage year",
+                sim_src: "Sim",
+            })
+            comps_display["Sim"] = comps_display["Sim"] * 100.0
+            comps_display = comps_display.sort_values("Sim", ascending=False)
             st.dataframe(
-                raw_view,
+                comps_display,
                 width="stretch",
                 hide_index=True,
                 column_config={
-                    "k_pct":      st.column_config.NumberColumn(format="%.1f%%"),
-                    "bb_pct":     st.column_config.NumberColumn(format="%.1f%%"),
-                    "raw_woba":   st.column_config.NumberColumn(format="%.3f"),
-                    "milbe_woba": st.column_config.NumberColumn(format="%.3f"),
-                    "raw_fip":    st.column_config.NumberColumn(format="%.2f"),
-                    "milbe_fip":  st.column_config.NumberColumn(format="%.2f"),
+                    "Career WAR": st.column_config.NumberColumn(format="%.1f"),
+                    "Peak WAR":   st.column_config.NumberColumn(format="%.1f"),
+                    "Sim":        st.column_config.NumberColumn(format="%.0f%%"),
                 },
-                height=230,
+                height=300,
             )
 
-    with tab_comps:
-        cc1, cc2 = st.columns(2, gap="medium")
-        with cc1:
-            st.markdown("**Similarity vs Career WAR**")
-            scatter = _comp_scatter_chart(proj["comps"])
-            if scatter is not None:
-                st.altair_chart(scatter, width="stretch")
-            else:
-                st.caption("No comps.")
-        with cc2:
-            st.markdown("**Career vs peak WAR**")
-            cvp = _career_vs_peak_scatter(proj["comps"])
-            if cvp is not None:
-                st.altair_chart(cvp, width="stretch")
-            else:
-                st.caption("No comps.")
-
-        st.markdown("**All comps**  (click headers to sort)")
-        st.caption(
-            "Similarity is a pool-relative score: 100% would mean an "
-            "identical profile, 50% is around the median pool player."
-        )
-        names = _name_lookup()
-        comps = proj["comps"].copy()
-        comps["name"] = comps["player_id"].map(names).fillna(
-            comps["player_id"].astype(str).radd("id:")
-        )
-        sim_src = ("similarity_pool_pct"
-                   if "similarity_pool_pct" in comps.columns
-                   else "similarity")
-        comps_display = comps[
-            ["name", "tier", "career_war", "peak_season_war",
-             "highest_level", sim_src, "year"]
-        ].rename(columns={
-            "career_war": "Career WAR",
-            "peak_season_war": "Peak WAR",
-            "highest_level": "Top level",
-            "year": "Stage year",
-            sim_src: "Sim",
-        })
-        comps_display["Sim"] = comps_display["Sim"] * 100.0
-        comps_display = comps_display.sort_values("Sim", ascending=False)
-        st.dataframe(
-            comps_display,
-            width="stretch",
-            hide_index=True,
-            column_config={
-                "Career WAR": st.column_config.NumberColumn(format="%.1f"),
-                "Peak WAR":   st.column_config.NumberColumn(format="%.1f"),
-                "Sim":        st.column_config.NumberColumn(format="%.0f%%"),
-            },
-            height=300,
-        )
-
     with tab_scout:
+        with st.container(border=True):
+            st.markdown("**Skill profile vs league average**")
+            st.caption(
+                "Each row is one rate stat at the prospect's latest "
+                "dev stage compared to the minor-league baseline. "
+                "Bars to the right (mint) are better-than-average; "
+                "left (red) is worse. Always reads \"right = good\" — "
+                "lower-is-better stats (K% for hitters, BB% / FIP / "
+                "HR/9 for pitchers) are flipped before normalizing."
+            )
+            sr = _skills_radar(traj, player_type)
+            if sr is not None:
+                st.altair_chart(sr, width="stretch")
+            else:
+                st.caption("Not enough rate-stat data at this stage.")
+
         sc1, sc2 = st.columns([0.45, 0.55], gap="medium")
         with sc1:
-            if payload:
-                radar = _scouting_radar(payload["player_data"], player_type)
-                if radar is not None:
-                    st.markdown("**Scouting grades (20–80)**")
-                    st.altair_chart(radar, width="stretch")
+            with st.container(border=True):
+                if payload:
+                    radar_html = _scouting_radar_html(
+                        payload["player_data"], player_type,
+                    )
+                    if radar_html is not None:
+                        st.markdown("**Scouting grades (20–80)**")
+                        st.markdown(radar_html, unsafe_allow_html=True)
+                    else:
+                        st.caption("No FV grades on file.")
                 else:
-                    st.caption("No FV grades on file.")
-            else:
-                st.caption("Payload unavailable.")
+                    st.caption("Payload unavailable.")
         with sc2:
-            st.markdown("**Comp similarity distribution**")
-            simdist = _similarity_distribution(proj["comps"])
-            if simdist is not None:
-                st.altair_chart(simdist, width="stretch")
-            else:
-                st.caption("No comps.")
+            with st.container(border=True):
+                st.markdown("**Comp similarity distribution**")
+                simdist = _similarity_distribution(proj["comps"])
+                if simdist is not None:
+                    st.altair_chart(simdist, width="stretch")
+                else:
+                    st.caption("No comps.")
 
     # ------------------------------------------------------------------
     # Generate Card PNG — uses the SAME payload that drove the page,
