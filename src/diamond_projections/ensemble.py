@@ -115,17 +115,67 @@ def load_gbm(player_type: str) -> GBMBaseline | None:
         return pickle.load(f)
 
 
+# Per-stage comp_weight schedule (2026-05-25 per-stage audit). The
+# original Path A finding was that scalar comp_weight=0.4 was optimal
+# under the picker-averaged headline. Per-stage sweeping showed the
+# scalar masks a real stage interaction for HITTERS:
+#   - Hitter Draft+0/+1/+2: cw=0.4 is correct (MiLB sample is thin,
+#     GBM adds signal)
+#   - Hitter Draft+3/+4/+5+: cw=0.8 is better — MiLB sample is rich
+#     and the GBM hurts. Lifts +0.0023 to +0.0064 AUC at those stages.
+# Pitchers were Pareto-optimal at cw=0.4 across all stages — kept flat.
+_COMP_WEIGHT_BY_STAGE_BY_TYPE: dict[str, dict[str, float]] = {
+    "hitter": {
+        "Draft+0":  0.4,
+        "Draft+1":  0.4,
+        "Draft+2":  0.4,
+        "Draft+3":  0.8,
+        "Draft+4":  0.8,
+        "Draft+5+": 0.8,
+    },
+    "pitcher": {
+        "Draft+0":  0.4,
+        "Draft+1":  0.4,
+        "Draft+2":  0.4,
+        "Draft+3":  0.4,
+        "Draft+4":  0.4,
+        "Draft+5+": 0.4,
+    },
+}
+_COMP_WEIGHT_DEFAULT = 0.4
+
+
+def _resolve_comp_weight(
+    comp_weight: float | None,
+    player_type: str | None,
+    dev_stage: str | None,
+) -> float:
+    """Stage-conditional comp_weight lookup. Scalar override wins."""
+    if comp_weight is not None:
+        return float(comp_weight)
+    sched = _COMP_WEIGHT_BY_STAGE_BY_TYPE.get(player_type or "", {})
+    return float(sched.get(dev_stage or "", _COMP_WEIGHT_DEFAULT))
+
+
 def predict_ensemble(
     comp_model: CompModel,
     gbm: GBMBaseline | None,
     prospect_row: pd.Series,
     n_comps: int = 30,
-    comp_weight: float = 0.7,
+    comp_weight: float | None = None,
+    player_type: str | None = None,
 ) -> dict:
     """Linear blend of comp and GBM probabilities.
 
-    `comp_weight` in [0,1] — 1.0 = comp-only, 0.0 = GBM-only.
+    `comp_weight` in [0,1] — 1.0 = comp-only, 0.0 = GBM-only. When
+    ``None`` (the new default), the stage-conditional schedule in
+    ``_COMP_WEIGHT_BY_STAGE_BY_TYPE`` is consulted using ``player_type``
+    and ``prospect_row['dev_stage']``. Pass a scalar to override (used
+    by validation sweeps).
     """
+    cw = _resolve_comp_weight(
+        comp_weight, player_type, prospect_row.get("dev_stage"),
+    )
     comp_proj = comp_model.project(prospect_row, n_comps=n_comps)
     if gbm is None:
         return comp_proj
@@ -138,13 +188,13 @@ def predict_ensemble(
     blended = dict(comp_proj)
     if not np.isnan(gbm_pred["p_mlber_gbm"]):
         blended["p_mlber"] = (
-            comp_weight * comp_proj["p_mlber"]
-            + (1 - comp_weight) * gbm_pred["p_mlber_gbm"]
+            cw * comp_proj["p_mlber"]
+            + (1 - cw) * gbm_pred["p_mlber_gbm"]
         )
     if not np.isnan(gbm_pred["p_star_gbm"]):
         blended["p_star"] = (
-            comp_weight * comp_proj["p_star"]
-            + (1 - comp_weight) * gbm_pred["p_star_gbm"]
+            cw * comp_proj["p_star"]
+            + (1 - cw) * gbm_pred["p_star_gbm"]
         )
-    blended["ensemble_comp_weight"] = comp_weight
+    blended["ensemble_comp_weight"] = cw
     return blended

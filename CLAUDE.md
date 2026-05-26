@@ -165,14 +165,15 @@ local watchlist YAML.
 
 ---
 
-## State of the Model (as of 2026-05-19, post-Path-B)
+## State of the Model (as of 2026-05-25, post per-stage audit)
 
 The project is **pure MiLB-prospect → MLB projection**. Foreign-pro
 veteran imports, two-way special-casing, and the Tier 8 observed-
 outcome adjustment have all been removed. The pipeline is: comp
-model → GBM blend (comp_weight=0.4) → per-bucket Platt calibrator
-→ FV prior → recent-injury post-comp adjust (pitcher only). That's
-the whole model.
+model → GBM blend (stage-conditional comp_weight; hitter 0.4 at
+Draft+0/+1/+2 and 0.8 at Draft+3/+4/+5+, pitcher 0.4 everywhere) →
+per-bucket Platt calibrator → FV prior → recent-injury post-comp
+adjust (pitcher only). That's the whole model.
 
 **Honest end-to-end walk-forward AUC** — full production pipeline
 on holdout, all four artifacts (CompModel + GBM + Calibrator + FV
@@ -191,10 +192,10 @@ still available — useful when tuning the comp model itself
 | n holdout       | 3,444    | 3,606    |
 | MLBer base rate | 0.052    | 0.036    |
 | Star base rate  | 0.010    | 0.004    |
-| P(MLBer) AUC    | **0.922**| **0.935**|
-| P(Star) AUC     | **0.985**| 0.976    |
-| P(MLBer) Brier  | 0.0308   | 0.0253   |
-| P(Star) Brier   | 0.0068   | 0.0034   |
+| P(MLBer) AUC    | **0.923**| **0.935**|
+| P(Star) AUC     | **0.986**| 0.976    |
+| P(MLBer) Brier  | 0.0306   | 0.0253   |
+| P(Star) Brier   | 0.0067   | 0.0034   |
 | Career WAR RMSE | **2.52** | **1.71** |
 
 The 2026-05-07 snapshot in this file previously published much
@@ -204,6 +205,67 @@ per-player picking — that was replaced 2026-05-12 by the
 production-matching `_latest_per_player` picker. AUCs on the
 newer regime are much higher and were under-reported until this
 update.
+
+**The headline picker hides real early-stage difficulty.** Audit
+2026-05-25 ran ``validate_model_stratified`` and a new full-pipeline
+per-stage variant (``scripts/run_stratified_full_pipeline.py``) on
+the same 2014-2018 holdout. The picker preferentially picks late
+stages for prospects who reached them ("already made it"), which is
+much easier than predicting an 18-21yo Draft+0 prospect's future.
+Per-stage AUC (full production pipeline, every (player, dev_stage)
+row independent):
+
+| stage   | hitter MLBer | hitter Star | pitcher MLBer | pitcher Star |
+|---------|--------------|-------------|---------------|--------------|
+| Draft+0 | 0.909        | 0.980       | **0.919**     | 0.976        |
+| Draft+1 | 0.934        | 0.983       | 0.905         | 0.970        |
+| Draft+2 | 0.942        | 0.984       | 0.900         | 0.962        |
+| Draft+3 | **0.922**    | 0.992       | 0.893         | 0.972        |
+| Draft+4 | **0.963**    | 0.982       | 0.878         | 0.937        |
+| pooled  | 0.927        | 0.983       | 0.907         | 0.969        |
+
+Two unexpected patterns surfaced from the per-stage view:
+
+1. **Hitter late stages USED to REGRESS with the full pipeline
+   relative to raw comp.** Pre-2026-05-25 Draft+3 went raw 0.939
+   → full pipeline 0.920 (-0.019), Draft+4 raw 0.971 → full 0.958
+   (-0.013). Sweeping the FV prior weights ruled them out as the
+   cause; sweeping ``comp_weight`` per-stage isolated it to the
+   GBM blend — at later hitter stages the MiLB sample is rich
+   and the GBM hurts. **Shipped 2026-05-25:** stage-conditional
+   ``comp_weight`` in ``ensemble._COMP_WEIGHT_BY_STAGE_BY_TYPE``
+   — hitter Draft+3/+4/+5+ now use 0.8 (was 0.4); pitcher and
+   early-hitter stages unchanged. Recovers Draft+3 to 0.922
+   (+0.0023 vs prior pipeline output) and Draft+4 to 0.963
+   (+0.0045), with Star AUC bumps of +0.0034 and +0.0064
+   respectively. Headline AUC lift: hitter MLBer 0.9219 → 0.9235
+   (+0.0016), Star 0.9852 → 0.9864 (+0.0012). The table above
+   reflects the post-ship state.
+
+2. **Pitcher full-pipeline AUC DECREASES with stage** (0.919 at
+   Draft+0 → 0.878 at Draft+4). Opposite of raw comp. The FV prior
+   dominates at Draft+0 and contributes less signal at later stages
+   as MiLB sample grows. Not necessarily wrong — late-stage pitcher
+   Stars are often relief-archetype velocity-jump breakouts no
+   model can predict — but it suggests the pitcher headline at
+   later stages is signal-floor-bounded, not architecture-bounded.
+
+**Revised "ceiling" claim:** the model is closer to its ceiling
+than the pre-2026-05-25 framing of "0.92/0.94 AUC, near the
+ceiling" suggested, but not as close as that single number implied.
+Real headroom is concentrated in:
+
+- ~~**Hitter Draft+3/+4 pipeline regression**~~ — CLOSED 2026-05-25
+  via stage-conditional comp_weight (see above).
+- **Hitter Draft+0 MLBer AUC 0.909.** ~0.02-0.03 reachable with
+  trajectory/sequence signal or earlier-cohort pool extension.
+- **Career WAR RMSE 3.2-3.3 hitter / 1.7-3.0 pitcher per-stage.**
+  Unchanged by the pipeline (acts on tier_probs, not WAR mean).
+  Distributional WAR bands surface spread but don't tighten the
+  mean. The WAR mean projection is wide everywhere.
+
+Full per-stage tables (raw comp AND full pipeline, both player
+types) in ``data/validation/walk_forward.md``.
 
 **Cross-era validation** — secondary cohort at as_of=2020 also
 runs in ``data/validation/walk_forward.md``. AUCs come out higher
@@ -882,6 +944,46 @@ by expected impact / effort — not in priority order within a group.
 - **Year-aware Season.org backfill** — needs PDP-shuffle history
   scraping (CLAUDE.md Wave 6 #3); current coverage 71% is good
   enough for the org-rollup use case.
+- **Current-year-thin sample-weight override (V1, tested + rejected
+  2026-05-25).** Motivation: mid-season (April-June) prospects with
+  60-150 PA at a new level produce noisy rate stats that swing
+  projections through the season. Added ``_is_current_year_thin``
+  helper + 2.5× boost on ``sample_pa_log``/``sample_ip_log`` for
+  prospects whose latest stage is in DEFAULT_SEASON_END AND whose
+  ``current_year_pa < 250`` (or ``current_year_ip < 60``).
+
+  **Result on current 2026 prospects:** override fires for ~621
+  hitters / ~423 pitchers (5-7% of pool). Headline e2e_honest AUC
+  unchanged (gating works — historical holdout never triggers).
+  But effect magnitude is small: mean |Δp_mlber| = 0.0016 hitter /
+  0.0030 pitcher; max single mover ~0.056. Direction is
+  bidirectional for hitters (the override changes which comps the
+  kNN finds, not how confident the projection is — some thin-
+  sample elite-rate hitters now match to thin-sample elites and go
+  UP) and one-way down for pitchers (mostly dampening).
+
+  **Why it underperformed:** the existing stage-conditional
+  ``sample_pa_log`` weight already does most of the work at late
+  stages (Draft+3+ weight is 0.3-0.5 base). 2.5× of a small base
+  is still small. The premise that the model was "wildly
+  overconfident on 60 PA" was overstated; the existing weighting
+  was already doing the right thing.
+
+  **Reverted from production** — model.py helper code retained as
+  reference (``_is_current_year_thin``, ``_boost_sample_weight``,
+  ``_CURRENT_YEAR_*`` constants) but unwired from production
+  callers; app_data.py no longer merges current-year columns into
+  feature rows before projection. The override fires only in
+  scripts that explicitly add ``current_year_pa`` to rows.
+
+  **If revisited:** the right approach is V2 — population-baseline
+  shrinkage at projection time. ``p_mlber_final = w *
+  kNN_p_mlber + (1-w) * baseline_p_mlber_at_stage`` where ``w =
+  min(1.0, current_year_pa / 300)``. Directly produces stable,
+  slowly-converging projections through the season instead of
+  fiddling with kNN distance feature weights. ~1 day of work if
+  jumpiness becomes a real complaint. Measurement output preserved
+  in ``data/validation/current_year_thin_override_v1.json``.
 
 ### How these were found
 

@@ -1,0 +1,106 @@
+{
+  "hitter": {
+    "player_type": "hitter",
+    "as_of_year": 2018,
+    "holdout_drafts": "2014-2018",
+    "n_pool": 23939,
+    "n_holdout_stratified": 8142,
+    "n_unique_players": 3444,
+    "p_mlber_auc_pooled": 0.9107748070478553,
+    "p_star_auc_pooled": 0.9472994465857726,
+    "by_stage": {
+      "Draft+0": {
+        "n": 2944,
+        "mlber_rate": 0.049252717391304345,
+        "p_mlber_auc": 0.8769782311416638,
+        "p_star_auc": 0.8690562348430021,
+        "p_mlber_brier": 0.037990557358732954,
+        "career_war_rmse": 3.3062980631824668
+      },
+      "Draft+1": {
+        "n": 2598,
+        "mlber_rate": 0.054657428791377985,
+        "p_mlber_auc": 0.9036421296508694,
+        "p_star_auc": 0.9321002076843198,
+        "p_mlber_brier": 0.03880868011242917,
+        "career_war_rmse": 3.1204716628964406
+      },
+      "Draft+2": {
+        "n": 1534,
+        "mlber_rate": 0.0710560625814863,
+        "p_mlber_auc": 0.9300692097215516,
+        "p_star_auc": 0.9726841460926342,
+        "p_mlber_brier": 0.04378884187414517,
+        "career_war_rmse": 3.1630996464798504
+      },
+      "Draft+3": {
+        "n": 763,
+        "mlber_rate": 0.08781127129750983,
+        "p_mlber_auc": 0.938775947846972,
+        "p_star_auc": 0.993691846711875,
+        "p_mlber_brier": 0.04483463526923512,
+        "career_war_rmse": 3.1508659863492077
+      },
+      "Draft+4": {
+        "n": 303,
+        "mlber_rate": 0.10561056105610561,
+        "p_mlber_auc": 0.9712869003690037,
+        "p_star_auc": 0.9814323607427056,
+        "p_mlber_brier": 0.040712769119601706,
+        "career_war_rmse": 4.050497610043906
+      }
+    }
+  },
+  "pitcher": {
+    "player_type": "pitcher",
+    "as_of_year": 2018,
+    "holdout_drafts": "2014-2018",
+    "n_pool": 22509,
+    "n_holdout_stratified": 7705,
+    "n_unique_players": 3606,
+    "p_mlber_auc_pooled": 0.8512888224510027,
+    "p_star_auc_pooled": 0.9290112596762843,
+    "by_stage": {
+      "Draft+0": {
+        "n": 2539,
+        "mlber_rate": 0.026388341866876722,
+        "p_mlber_auc": 0.8078116698063083,
+        "p_star_auc": 0.9152015013828526,
+        "p_mlber_brier": 0.02758657210574263,
+        "career_war_rmse": 1.7312357078349907
+      },
+      "Draft+1": {
+        "n": 2548,
+        "mlber_rate": 0.04120879120879121,
+        "p_mlber_auc": 0.8404420794105608,
+        "p_star_auc": 0.8515049947423764,
+        "p_mlber_brier": 0.03883515493541366,
+        "career_war_rmse": 1.7160245077135352
+      },
+      "Draft+2": {
+        "n": 1507,
+        "mlber_rate": 0.0617120106171201,
+        "p_mlber_auc": 0.8538653404510959,
+        "p_star_auc": 0.9455406911928651,
+        "p_mlber_brier": 0.052939236385384884,
+        "career_war_rmse": 2.0738361639865164
+      },
+      "Draft+3": {
+        "n": 792,
+        "mlber_rate": 0.07828282828282829,
+        "p_mlber_auc": 0.8561864781263809,
+        "p_star_auc": 0.9367106570171704,
+        "p_mlber_brier": 0.06572284601538703,
+        "career_war_rmse": 2.230633955547725
+      },
+      "Draft+4": {
+        "n": 319,
+        "mlber_rate": 0.11285266457680251,
+        "p_mlber_auc": 0.8774047899489595,
+        "p_star_auc": 0.8979099678456591,
+        "p_mlber_brier": 0.07798183437855893,
+        "career_war_rmse": 3.049870912928755
+      }
+    }
+  }
+}

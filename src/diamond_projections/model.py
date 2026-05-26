@@ -585,6 +585,66 @@ _ASYMM_PENALTIES_BY_TYPE: dict[str, list[tuple[str, float, str]]] = {
 }
 
 
+# Current-year-thin override (V1, 2026-05-25). For prospects whose
+# latest stage is in the current target year (e.g., 2026) AND whose
+# current-year sample is below the "settled" threshold, bump the
+# ``sample_pa_log`` / ``sample_ip_log`` weight back up so the k-NN
+# matches them to thin-sample comps regardless of their stage's
+# default schedule. Goal: dampen April-June projection jumpiness
+# where a 60-PA mid-season sample produces noisy rate stats and
+# the model otherwise treats those rates as fully real. Override
+# is gated on (year, current_year_pa/ip) — historical holdout rows
+# (year < target_year) never trigger it, so headline walk-forward
+# AUC is unchanged.
+_CURRENT_YEAR_THIN_PA = 250.0
+_CURRENT_YEAR_THIN_IP = 60.0
+_CURRENT_YEAR_SAMPLE_BOOST = 2.5  # multiplier on the existing weight
+
+
+def _is_current_year_thin(
+    prospect_row: pd.Series,
+    player_type: str,
+    target_year: int | None,
+) -> bool:
+    """True iff the latest stage is in ``target_year`` and the player's
+    in-season sample is below the settled threshold."""
+    if target_year is None:
+        from diamond_projections.config import DEFAULT_SEASON_END
+        target_year = DEFAULT_SEASON_END
+    row_year = prospect_row.get("year")
+    if row_year is None or pd.isna(row_year):
+        return False
+    try:
+        if int(row_year) != int(target_year):
+            return False
+    except (TypeError, ValueError):
+        return False
+    if player_type == "hitter":
+        cyp = prospect_row.get("current_year_pa")
+        if cyp is None or pd.isna(cyp):
+            return False
+        return float(cyp) < _CURRENT_YEAR_THIN_PA
+    cyi = prospect_row.get("current_year_ip")
+    if cyi is None or pd.isna(cyi):
+        return False
+    return float(cyi) < _CURRENT_YEAR_THIN_IP
+
+
+def _boost_sample_weight(
+    weights: np.ndarray,
+    feature_cols: list[str],
+    boost: float = _CURRENT_YEAR_SAMPLE_BOOST,
+) -> np.ndarray:
+    """Return a copy of ``weights`` with sample-size feature weights
+    multiplied by ``boost``."""
+    out = weights.copy()
+    for col_name in ("sample_pa_log", "sample_ip_log"):
+        if col_name in feature_cols:
+            idx = feature_cols.index(col_name)
+            out[idx] = out[idx] * boost
+    return out
+
+
 def _stage_weight_vector(player_type: str, stage: str) -> np.ndarray:
     """Base weight × stage multiplier for each feature."""
     base = _feature_weights(player_type)
@@ -823,6 +883,13 @@ class CompModel:
         # Use per-stage adaptive weights (falls back to base if stage
         # wasn't fit — e.g. an unseen dev_stage).
         weights = self.weight_vec_by_stage.get(stage, self._weight_vec)
+        # Current-year-thin override: bump sample-size feature weights
+        # when the prospect's latest stage is in the current target
+        # year and the in-season sample is below the settled threshold.
+        # Historical holdout rows (year < target_year) never trigger,
+        # so honest walk-forward AUC is unchanged.
+        if _is_current_year_thin(prospect_row, self.player_type, None):
+            weights = _boost_sample_weight(weights, self.feature_cols)
         return X * weights
 
     def explain_similarity(

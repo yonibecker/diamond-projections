@@ -518,7 +518,8 @@ def _project_with_knobs(
 
     if gbm is not None:
         proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
-                                comp_weight=comp_weight)
+                                comp_weight=comp_weight,
+                                player_type=player_type)
         tp = dict(proj["tier_probs"])
         raw_star = (tp.get("Elite", 0) or 0) + (tp.get("All-Star", 0) or 0)
         if raw_star > 0 and proj["p_star"] >= 0:
@@ -590,9 +591,12 @@ def _project_with_knobs(
     return proj
 
 
-# Default knobs that match production today.
+# Default knobs that match production today. ``comp_weight=None``
+# routes ``predict_ensemble`` through the stage-conditional schedule
+# in ``ensemble._COMP_WEIGHT_BY_STAGE_BY_TYPE`` (2026-05-25). Sweeps
+# pass an explicit scalar to override.
 _PRODUCTION_KNOBS: dict[str, float | None] = {
-    "comp_weight": 0.4,
+    "comp_weight": None,
     "injury_max_mass": 0.20,
     "injury_ramp_max_days": 750.0,
     "fv_prior_stage_weights": None,  # None = use module default

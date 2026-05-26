@@ -1,0 +1,264 @@
+{
+  "headline": {
+    "hitter": {
+      "n_eval": 3444,
+      "p_mlber_auc": 0.9234748090035676,
+      "p_star_auc": 0.9864412627220976,
+      "p_mlber_brier": 0.03060040056572363,
+      "p_star_brier": 0.0066989491498024075,
+      "career_war_rmse": 2.5222681148620127
+    },
+    "pitcher": {
+      "n_eval": 3606,
+      "p_mlber_auc": 0.9352416570771002,
+      "p_star_auc": 0.9762965319758192,
+      "p_mlber_brier": 0.025340011714916174,
+      "p_star_brier": 0.0034339590926131714,
+      "career_war_rmse": 1.7085954369974996
+    }
+  },
+  "production_deltas": {
+    "hitter": {
+      "prior_year": {
+        "n": 5038,
+        "mean_abs_delta_mlber": 0.0,
+        "mean_delta_mlber": 0.0,
+        "max_abs_delta_mlber": 0.0,
+        "mean_abs_delta_star": 0.0,
+        "max_abs_delta_star": 0.0,
+        "mean_abs_delta_war": 0.0
+      },
+      "settled": {
+        "n": 2,
+        "mean_abs_delta_mlber": 0.0,
+        "mean_delta_mlber": 0.0,
+        "max_abs_delta_mlber": 0.0,
+        "mean_abs_delta_star": 0.0,
+        "max_abs_delta_star": 0.0,
+        "mean_abs_delta_war": 0.0
+      },
+      "thin": {
+        "n": 621,
+        "mean_abs_delta_mlber": 0.0015839712641555655,
+        "mean_delta_mlber": -0.0005508451432150951,
+        "max_abs_delta_mlber": 0.05559684275853016,
+        "mean_abs_delta_star": 0.0004867122412907114,
+        "max_abs_delta_star": 0.037792698839547834,
+        "mean_abs_delta_war": 0.08792687481296178
+      },
+      "thin_top_10_movers": [
+        {
+          "player_id": 39273,
+          "current_year_sample": 172.0,
+          "p_mlber_on": 0.4899757105554776,
+          "p_mlber_off": 0.43437886779694745,
+          "delta_mlber": 0.05559684275853016,
+          "war_on": 2.6634775045086236,
+          "war_off": 2.4697294343126877
+        },
+        {
+          "player_id": 41711,
+          "current_year_sample": 167.0,
+          "p_mlber_on": 0.49931341011936514,
+          "p_mlber_off": 0.5454203594485483,
+          "delta_mlber": -0.04610694932918313,
+          "war_on": 7.072194526047055,
+          "war_off": 8.06715604945233
+        },
+        {
+          "player_id": 42132,
+          "current_year_sample": 133.0,
+          "p_mlber_on": 0.4674606597343227,
+          "p_mlber_off": 0.4315770125661915,
+          "delta_mlber": 0.035883647168131194,
+          "war_on": 3.3328349603070984,
+          "war_off": 2.95475723386338
+        },
+        {
+          "player_id": 40636,
+          "current_year_sample": 168.0,
+          "p_mlber_on": 0.7071692910050853,
+          "p_mlber_off": 0.6716787378790814,
+          "delta_mlber": 0.03549055312600391,
+          "war_on": 11.017291198559025,
+          "war_off": 10.957483777760753
+        },
+        {
+          "player_id": 44334,
+          "current_year_sample": 128.0,
+          "p_mlber_on": 0.2570590140556237,
+          "p_mlber_off": 0.2786393083010281,
+          "delta_mlber": -0.02158029424540442,
+          "war_on": 3.34958434707645,
+          "war_off": 5.223535072464971
+        },
+        {
+          "player_id": 37944,
+          "current_year_sample": 122.0,
+          "p_mlber_on": 0.6905681050097119,
+          "p_mlber_off": 0.7109118426437391,
+          "delta_mlber": -0.020343737634027192,
+          "war_on": 3.613909177241613,
+          "war_off": 4.386809434211693
+        },
+        {
+          "player_id": 36258,
+          "current_year_sample": 169.0,
+          "p_mlber_on": 0.679851743841973,
+          "p_mlber_off": 0.6993558202877307,
+          "delta_mlber": -0.01950407644575769,
+          "war_on": 4.702629443391653,
+          "war_off": 5.088374965665206
+        },
+        {
+          "player_id": 44314,
+          "current_year_sample": 154.0,
+          "p_mlber_on": 0.12964848331114864,
+          "p_mlber_off": 0.14491830756991086,
+          "delta_mlber": -0.015269824258762221,
+          "war_on": 3.550448544242057,
+          "war_off": 5.280956786952505
+        },
+        {
+          "player_id": 43760,
+          "current_year_sample": 127.0,
+          "p_mlber_on": 0.1954933729200251,
+          "p_mlber_off": 0.21075157740552353,
+          "delta_mlber": -0.015258204485498417,
+          "war_on": 0.1368891556436175,
+          "war_off": 0.2595602027392117
+        },
+        {
+          "player_id": 45591,
+          "current_year_sample": 127.0,
+          "p_mlber_on": 0.20344831383135076,
+          "p_mlber_off": 0.21686784928804792,
+          "delta_mlber": -0.013419535456697163,
+          "war_on": 0.7789161654429966,
+          "war_off": 1.4997886800573814
+        }
+      ]
+    },
+    "pitcher": {
+      "prior_year": {
+        "n": 5206,
+        "mean_abs_delta_mlber": 0.0,
+        "mean_delta_mlber": 0.0,
+        "max_abs_delta_mlber": 0.0,
+        "mean_abs_delta_star": 0.0,
+        "max_abs_delta_star": 0.0,
+        "mean_abs_delta_war": 0.0
+      },
+      "settled": {
+        "n": 2,
+        "mean_abs_delta_mlber": 0.0,
+        "mean_delta_mlber": 0.0,
+        "max_abs_delta_mlber": 0.0,
+        "mean_abs_delta_star": 0.0,
+        "max_abs_delta_star": 0.0,
+        "mean_abs_delta_war": 0.0
+      },
+      "thin": {
+        "n": 423,
+        "mean_abs_delta_mlber": 0.0029888868420909235,
+        "mean_delta_mlber": -0.0014794680321700035,
+        "max_abs_delta_mlber": 0.058556348934756586,
+        "mean_abs_delta_star": 0.0002664969868770321,
+        "max_abs_delta_star": 0.03117718924042695,
+        "mean_abs_delta_war": 0.1496652034297375
+      },
+      "thin_top_10_movers": [
+        {
+          "player_id": 43750,
+          "current_year_sample": 27.1,
+          "p_mlber_on": 0.18288342641441557,
+          "p_mlber_off": 0.24143977534917216,
+          "delta_mlber": -0.058556348934756586,
+          "war_on": 2.285146679095916,
+          "war_off": 6.350100753407686
+        },
+        {
+          "player_id": 43716,
+          "current_year_sample": 34.1,
+          "p_mlber_on": 0.16432230030761463,
+          "p_mlber_off": 0.21614397524716977,
+          "delta_mlber": -0.05182167493955514,
+          "war_on": 0.7855359017983522,
+          "war_off": 1.5445923356857558
+        },
+        {
+          "player_id": 45437,
+          "current_year_sample": 29.1,
+          "p_mlber_on": 0.03283194448864413,
+          "p_mlber_off": 0.08262763062264966,
+          "delta_mlber": -0.049795686134005535,
+          "war_on": 0.21585764269440294,
+          "war_off": 1.532807137493291
+        },
+        {
+          "player_id": 42437,
+          "current_year_sample": 29.2,
+          "p_mlber_on": 0.2554988238880711,
+          "p_mlber_off": 0.2918158910249662,
+          "delta_mlber": -0.03631706713689509,
+          "war_on": 3.2290039183255983,
+          "war_off": 4.408020979767622
+        },
+        {
+          "player_id": 43664,
+          "current_year_sample": 34.0,
+          "p_mlber_on": 0.16316577208170235,
+          "p_mlber_off": 0.1947561352728162,
+          "delta_mlber": -0.03159036319111386,
+          "war_on": 3.0574299753389376,
+          "war_off": 3.6606329068696293
+        },
+        {
+          "player_id": 44271,
+          "current_year_sample": 30.2,
+          "p_mlber_on": 0.2404682997086438,
+          "p_mlber_off": 0.27055098213191386,
+          "delta_mlber": -0.030082682423270057,
+          "war_on": 1.4046899399196087,
+          "war_off": 2.0358062211606653
+        },
+        {
+          "player_id": 44250,
+          "current_year_sample": 33.2,
+          "p_mlber_on": 0.5699191812744636,
+          "p_mlber_off": 0.5971279629793304,
+          "delta_mlber": -0.027208781704866736,
+          "war_on": 3.8078856720770697,
+          "war_off": 3.898948165315432
+        },
+        {
+          "player_id": 45640,
+          "current_year_sample": 21.0,
+          "p_mlber_on": 0.22988137015393184,
+          "p_mlber_off": 0.25658067733813406,
+          "delta_mlber": -0.026699307184202214,
+          "war_on": 1.3382037891076792,
+          "war_off": 2.0642519032845112
+        },
+        {
+          "player_id": 45462,
+          "current_year_sample": 36.1,
+          "p_mlber_on": 0.09064584272797149,
+          "p_mlber_off": 0.1173140757540092,
+          "delta_mlber": -0.026668233026037713,
+          "war_on": 0.13342140339138606,
+          "war_off": 0.7794443573540613
+        },
+        {
+          "player_id": 43692,
+          "current_year_sample": 32.1,
+          "p_mlber_on": 0.10569185457221997,
+          "p_mlber_off": 0.12960628750220116,
+          "delta_mlber": -0.02391443292998119,
+          "war_on": 1.148779328897954,
+          "war_off": 1.4552613556018998
+        }
+      ]
+    }
+  }
+}

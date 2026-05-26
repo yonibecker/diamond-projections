@@ -506,7 +506,8 @@ def _calibrated_project(
     pipeline that the rendered card uses, so app numbers match the card.
 
     Phase 3 (2026-05-07): Tier 8 observed-outcome adjustment removed.
-    The pipeline is now: comp model → GBM blend (comp_weight=0.4) →
+    The pipeline is now: comp model → GBM blend (stage-conditional
+    comp_weight; hitter Draft+3/+4/+5+ uses 0.8, all others 0.4) →
     per-bucket Platt calibrator → FV prior. Under YOUNG cap the Tier 8
     hard floor was unreachable and the soft Bayesian update on small
     MLB samples added more noise than signal.
@@ -517,7 +518,7 @@ def _calibrated_project(
 
     if gbm is not None:
         proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
-                                comp_weight=0.4)
+                                comp_weight=None, player_type=player_type)
         # Reconcile the tier distribution with the blended scalars
         # (matches cli.generate_cards).
         tp = dict(proj["tier_probs"])
@@ -1684,7 +1685,7 @@ def build_projection_trace(player_id: int, player_type: str,
     # Blended (matches predict_ensemble + the reconciliation in
     # _calibrated_project).
     blended = predict_ensemble(comp_model, gbm, picked, n_comps=n_comps,
-                                comp_weight=0.4)
+                                comp_weight=None, player_type=player_type)
     tp = dict(blended["tier_probs"])
     raw_star = (tp.get("Elite", 0) or 0) + (tp.get("All-Star", 0) or 0)
     if raw_star > 0 and blended["p_star"] >= 0:
