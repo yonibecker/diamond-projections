@@ -17,8 +17,13 @@ dependencies = [
     "psycopg2-binary>=2.9",
     "matplotlib>=3.8",
     "pyarrow>=15.0",
-    "scikit-learn>=1.4",
-    "numpy>=1.26",
+    # Floors kept in lockstep with requirements.txt — pickles under
+    # data/models/*.pkl reference numpy._core.multiarray (numpy 2.0+)
+    # and sklearn._loss.link (sklearn 1.6+); a lower floor here can
+    # drift the resolver on a fresh install and re-break pickle.load
+    # on the deployed app.
+    "scikit-learn>=1.6",
+    "numpy>=2.0",
 ]
 
 [project.optional-dependencies]
