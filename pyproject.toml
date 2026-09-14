@@ -19,10 +19,11 @@ dependencies = [
     "pyarrow>=15.0",
     # Floors kept in lockstep with requirements.txt — pickles under
     # data/models/*.pkl reference numpy._core.multiarray (numpy 2.0+)
-    # and sklearn._loss.link (sklearn 1.6+); a lower floor here can
-    # drift the resolver on a fresh install and re-break pickle.load
-    # on the deployed app.
-    "scikit-learn>=1.6",
+    # and sklearn._loss.link (sklearn 1.6+). ``>=1.6`` was too loose on
+    # Streamlit Cloud (stale pip cache resolved pre-1.6 sklearn and
+    # pickle.load raised ``No module named '_loss'``); narrowed to
+    # 1.8.x — the pickle-authoring band.
+    "scikit-learn>=1.8,<2.0",
     "numpy>=2.0",
 ]
 
