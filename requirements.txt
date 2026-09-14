@@ -11,15 +11,16 @@ click>=8.1
 python-dotenv>=1.0
 matplotlib>=3.8
 pyarrow>=15.0
-# scikit-learn: GBM pickles are authored on 1.8.x and reference
-# ``sklearn._loss.link`` (introduced in 1.6). A loose ``>=1.6`` floor
-# was insufficient on Streamlit Cloud — the container kept resolving
-# a pre-1.6 sklearn from a stale pip cache and pickle.load surfaced
-# ``ModuleNotFoundError: No module named '_loss'`` (bare ``_loss`` is
-# the Cython relative-cimport path from the pre-1.6 ``_hist_gradient_
-# boosting._loss`` extension that got removed in the 1.6 refactor).
-# Narrow to the 1.8 band so the container matches the training env.
-scikit-learn>=1.8,<2.0
+# scikit-learn: GBM pickles are authored on sklearn 1.8.x. sklearn
+# 1.9 broke forward-pickle-compat for HistGradientBoostingClassifier
+# — pickle.load surfaces ``ModuleNotFoundError: No module named
+# '_loss'`` (Cython relative-cimport into a ``_loss`` sibling that
+# got renamed/moved in 1.9). The upper bound MUST be <1.9 until the
+# GBM pickles are retrained under 1.9+. Verified locally: sklearn
+# 1.8.0 loads the committed pickles cleanly; 1.9.1 crashes on
+# unpickle. Streamlit Cloud's uv resolver defaults to the latest
+# 1.9.x without an upper bound, which is how this reached prod.
+scikit-learn>=1.8,<1.9
 # numpy floor: pickles reference ``numpy._core.multiarray`` (the
 # renamed-in-2.0 internal path). numpy 1.x has ``numpy.core.multiarray``
 # — no underscore — and pickle unbrokering fails there with
