@@ -38,7 +38,7 @@ _pipeline_img = (
     / "data" / "images" / "methodology" / "pipeline.png"
 )
 if _pipeline_img.exists():
-    st.image(str(_pipeline_img), use_container_width=True)
+    st.image(str(_pipeline_img), width="stretch")
 else:
     st.warning(f"Pipeline diagram not found at {_pipeline_img}. "
                "Run `python scripts/render_methodology_diagram.py`.")

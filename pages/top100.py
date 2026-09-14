@@ -232,7 +232,7 @@ with tab_side:
                 }
             ),
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             height=720,
         )
     with right:
@@ -258,7 +258,7 @@ with tab_side:
                 }
             ),
             hide_index=True,
-            use_container_width=True,
+            width="stretch",
             height=720,
         )
 
@@ -338,7 +338,7 @@ with tab_bars:
             .properties(height=560)
         )
 
-        st.altair_chart(diag_chart + scatter, use_container_width=True)
+        st.altair_chart(diag_chart + scatter, width="stretch")
 
 with tab_diff:
     st.caption(
@@ -370,7 +370,7 @@ with tab_diff:
             "headline": "Projection",
         })
         st.dataframe(winners_show, hide_index=True,
-                     use_container_width=True, height=560)
+                     width="stretch", height=560)
 
     with right:
         st.subheader("MLB likes more")
@@ -388,7 +388,7 @@ with tab_diff:
             "headline": "Projection",
         })
         st.dataframe(losers_show, hide_index=True,
-                     use_container_width=True, height=560)
+                     width="stretch", height=560)
 
 with tab_combined:
     st.caption(
@@ -416,7 +416,7 @@ with tab_combined:
             "position_mlb": "Pos (MLB)",
         }),
         hide_index=True,
-        use_container_width=True,
+        width="stretch",
         height=720,
     )
 
