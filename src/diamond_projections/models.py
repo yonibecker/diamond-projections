@@ -421,3 +421,96 @@ class PlayerInjury(Base):
     source = Column(String)            # where the injury data came from
 
     created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# ---------------------------------------------------------------------------
+# MLB comp model inputs (front-office rebuild, Phase 1)
+#
+# These tables are keyed on FanGraphs' ``fg_id`` (always present) with the
+# MLBAM id alongside (``mlbam_id``, present for nearly every row). They are
+# deliberately NOT foreign-keyed to ``players``: the MLB pool reaches back to
+# 1995 debuts (and the ingest to 1985 for debut detection), and most of those
+# players never had a MiLB row in ``players``.
+# ---------------------------------------------------------------------------
+
+
+class FGBattingSeason(Base):
+    """FanGraphs MLB batting line per (player, season, all teams combined)."""
+
+    __tablename__ = "fg_batting_seasons"
+    __table_args__ = (
+        UniqueConstraint("fg_id", "year", name="uq_fg_bat_player_year"),
+        Index("ix_fg_bat_mlbam", "mlbam_id"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    fg_id = Column(Integer, nullable=False)
+    mlbam_id = Column(Integer)
+    year = Column(Integer, nullable=False)
+    name = Column(String)
+    team = Column(String)
+    age = Column(Float)            # FanGraphs season age (as of June 30)
+    position = Column(String)      # FG position string, e.g. "SS", "2B/SS", "P"
+    g = Column(Integer)
+    pa = Column(Integer)
+    war = Column(Float)            # fWAR
+    wrc_plus = Column(Float)
+    woba = Column(Float)
+    k_pct = Column(Float)          # fraction, 0-1
+    bb_pct = Column(Float)
+    iso = Column(Float)
+    babip = Column(Float)
+    batting_runs = Column(Float)   # FG "Batting" (wRAA park/league adjusted)
+    baserunning_runs = Column(Float)
+    fielding_runs = Column(Float)  # FG "Fielding": TZ <2002, UZR 2002+, OAA-era blend later
+    positional_runs = Column(Float)
+    framing_runs = Column(Float)   # FG "CFraming" (catchers, 2008+)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class FGPitchingSeason(Base):
+    """FanGraphs MLB pitching line per (player, season, all teams combined)."""
+
+    __tablename__ = "fg_pitching_seasons"
+    __table_args__ = (
+        UniqueConstraint("fg_id", "year", name="uq_fg_pit_player_year"),
+        Index("ix_fg_pit_mlbam", "mlbam_id"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    fg_id = Column(Integer, nullable=False)
+    mlbam_id = Column(Integer)
+    year = Column(Integer, nullable=False)
+    name = Column(String)
+    team = Column(String)
+    age = Column(Float)
+    g = Column(Integer)
+    gs = Column(Integer)
+    ip = Column(Float)             # true innings (253.2 -> 253.667)
+    tbf = Column(Integer)
+    war = Column(Float)            # fWAR (FIP-based)
+    fip = Column(Float)
+    fip_minus = Column(Float)
+    era = Column(Float)
+    k_pct = Column(Float)
+    bb_pct = Column(Float)
+    hr9 = Column(Float)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class SavantOAA(Base):
+    """Baseball Savant Outs Above Average per (fielder, season). 2016+."""
+
+    __tablename__ = "savant_oaa"
+    __table_args__ = (
+        UniqueConstraint("mlbam_id", "year", name="uq_oaa_player_year"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    mlbam_id = Column(Integer, nullable=False)
+    year = Column(Integer, nullable=False)
+    name = Column(String)
+    position = Column(String)      # Savant primary_pos_formatted
+    oaa = Column(Float)
+    fielding_runs_prevented = Column(Float)
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
