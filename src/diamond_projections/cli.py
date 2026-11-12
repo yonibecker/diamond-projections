@@ -1227,6 +1227,45 @@ def ingest_injuries_mlb(start: int, end: int | None):
                f"{counts['skipped_no_player']}")
 
 
+@cli.command("ingest-contracts")
+@click.option("--team", "teams", multiple=True,
+              help="FG team slug (e.g. yankees). Repeatable; default all 30.")
+@click.option("--from-dir", type=click.Path(exists=True, file_okay=False),
+              default=None,
+              help="Parse saved <team-slug>.html payroll pages from this "
+                   "directory instead of fetching live.")
+@click.option("--rate-limit", type=float, default=5.0,
+              help="Seconds between live team-page requests.")
+def ingest_contracts_cmd(teams: tuple[str, ...], from_dir: str | None,
+                         rate_limit: float):
+    """Snapshot MLB contracts from FanGraphs RosterResource payroll pages.
+
+    Replaces each fetched player's rows in ``contracts``. FanGraphs
+    sits behind Cloudflare: when it serves a bot challenge, the
+    command stops fetching and lists the blocked teams (it does not
+    try to bypass the challenge). Use --from-dir with browser-saved
+    pages in that case.
+    """
+    from diamond_projections.contract_ingest import TEAM_SLUGS, ingest_contracts
+    from diamond_projections.db import engine
+    from diamond_projections.models import Base
+    Base.metadata.create_all(engine)
+    counts = ingest_contracts(tuple(teams) or TEAM_SLUGS, from_dir=from_dir,
+                              rate_limit_s=rate_limit)
+    click.echo(f"Teams ingested: {len(counts['teams_ok'])}")
+    if counts["teams_blocked"]:
+        click.echo(f"  Blocked by bot challenge: {', '.join(counts['teams_blocked'])}")
+    if counts["teams_failed"]:
+        click.echo(f"  Failed / missing: {', '.join(counts['teams_failed'])}")
+    click.echo(f"Players: {counts['players']} "
+               f"(matched to players.mlb_id: {counts['matched_players']})")
+    click.echo(f"Contract-season rows written: {counts['rows']}")
+    if counts["skipped"]:
+        click.echo(f"  Skipped: {dict(counts['skipped'])}")
+    if not counts["teams_ok"]:
+        raise SystemExit(1)
+
+
 @cli.command("ingest-statcast")
 @click.option("--start", type=int, default=2016, help="First season.")
 @click.option("--end", type=int, default=None, help="Last season (inclusive).")

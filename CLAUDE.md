@@ -65,6 +65,70 @@ during the rebuild, since this is the offseason.
 5. Next.js front end (Rankings + Methodology).
 6. Deploy (Vercel UI + hosted API, keeping the GH-release DB snapshot).
 
+### Phase 3: contracts + surplus value (built 2026-11-12)
+
+**Source: FanGraphs RosterResource payroll pages**
+(`/roster-resource/payroll/<team>`), parsed from `__NEXT_DATA__`. It is
+the only free source with MLBAM ids, per-season status (guaranteed,
+ARB n, pre-arb, club/player/mutual/vesting option, opt-out, FA),
+option buyouts, service time, and FG arb-salary projections. robots.txt
+allows it. The FG ToS asks for access "through the interface"; that's
+fine for internal use, but a commercial public deploy should license
+the data. Rejected sources:
+- Spotrac: robots.txt disallows ClaudeBot and anthropic-ai.
+- Cot's: Anubis bot wall, free text, no ids.
+- Baseball Reference: its data-use policy bars tools built on scraped
+  data.
+- MLB Stats API: no salary data.
+
+**Pieces.**
+- `contracts` table: one row per (mlb_id, season, fg_contract_id),
+  added by Alembic `a3c1e7f2b9d4`.
+- `contract_ingest.py` + `diamond ingest-contracts [--team] [--from-dir]`.
+- A step in `refresh.sh --offseason` (non-fatal).
+- `value.surplus_value()`, a pure function: WAR by season (point or
+  joint samples) + `ContractYear` rows → surplus $M (point,
+  p10/p50/p90, per-season breakdown) at `DOLLARS_PER_WAR = $8M`.
+  The rules for options, non-tenders, opt-outs, and modeled arb
+  salaries are in the block comment in `value.py`.
+- Only controlled seasons count. FA seasons are assumed to be priced
+  at market, so their surplus is 0.
+- The legacy prospect calculator `value_projection` ($10M/WAR, behind
+  `diamond value`) is untouched in the same module.
+
+**Coverage, honestly: 1 of 30 teams so far.** FanGraphs is behind
+Cloudflare. After the first few requests on 2026-11-12, every page
+(including the prospect board `amateur_ingest` uses) returned an
+interactive challenge. The ingest recognizes the challenge, stops,
+and reports the blocked teams; it does not try to bypass it. Rows
+actually ingested come from the Yankees page only:
+- 22 players and 129 contract-season rows.
+- 22/22 players (100%) matched to `players.mlb_id`.
+- 2027+ status mix: 18 guaranteed, 40 arb (9 with an FG salary
+  projection, 31 left for WAR-share modeling), 11 pre-arb
+  (league-min modeled), 1 club option, 3 opt-out, 21 FA markers.
+
+To fill the rest, re-run `diamond ingest-contracts` when the
+challenge clears. Or save the 30 pages from a browser as
+`<slug>.html` and run `--from-dir`.
+
+**Known gaps.**
+- A payroll page lists only players the club controls (~20-30 per
+  team in the offseason). Minor leaguers off the 40-man roster and
+  unsigned free agents have no rows. The valuation models them with
+  `default_control_schedule` (pre-arb → arb → FA from the given
+  service time and start season).
+- Super Two status is not inferred for modeled players.
+- The league minimum after 2026 carries forward the 2026 value
+  ($780k), because the CBA expires Dec 2026.
+- Not modeled: incentives, deferred-money present value, cash owed
+  from other clubs (`dataOtherPayments`), luxury-tax AAV, and the
+  qualifying offer.
+- A run of opt-out seasons is treated as one walk-or-stay decision at
+  its first season.
+- Arb salaries without a figure use 25/40/60/70% of projected value
+  (arb 1/2/3/4), not a raise from the prior salary.
+
 ---
 
 ## Architecture
