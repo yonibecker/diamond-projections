@@ -11,7 +11,59 @@ Streamlit app. Public deploy is optional and not yet shipped.
 Philosophy: transparent, data-driven projections with enough underlying
 detail (comp lists, percentile bands) that the reader can draw their own
 conclusions. Headline P(MLBer) is a summary; the comp list is the model's
-actual output.
+actual output. **Superseded by the 2026-11-12 direction below.**
+
+---
+
+## Direction (2026-11-12): front-office rebuild
+
+**Philosophy.** Diamond Projections is a tool for front offices. It
+ranks *every* player, from a DSL 17-year-old to a 35-year-old veteran,
+on one forward-looking value scale. The front end is sleek, dense, and
+quick to browse. Comps and p10/p90 bands stay first-class, because
+front offices already think in comps.
+
+**Scope.** Keep only **Rankings** (with filters for position, age, org,
+service time, contract, and status) and **Methodology**. Drop Welcome,
+Top 100, Organizations, and Draft. The approved visual mock is
+dark, dense, uses tabular numerics, has a right-hand player detail
+panel (trajectory + top comps), and is keyboard-first:
+https://claude.ai/artifact/52RYraw4YrpYcUb7NMd9CU
+
+**Ranking metrics.** There are three, all derived from one per-player
+forward WAR trajectory distribution:
+1. Rest-of-career fWAR, as p10/p50/p90.
+2. Next-3-year fWAR.
+3. Surplus value ($M) = Σ projected WAR × flat **$8M/WAR**, minus
+   remaining guaranteed salary. This needs a new contract ingest.
+
+**Model: unified comp paradigm, split feature pipelines.**
+- The prospect comp model (everything below) stays **frozen** and is
+  wrapped, not replaced.
+- A new **MLB comp model** uses kNN over historical `(player, age,
+  season)` rows with known rest-of-career outcomes. Features: wRC+,
+  FIP-, Statcast, defense, injury, position, age. Pool: **1995+**
+  debuts. The pool is NOT restricted to the Statcast era, because that
+  would gut the depth of elite and old-age comps.
+- **OAA (Savant, 2016+)** is a bilaterally-gated feature, the same
+  pattern as the existing Statcast bonus. DRS/UZR (2002+) is the
+  pre-2016 defensive fallback. The catcher framing gap remains.
+- Early-career MLBers get a blend of both models, with the weight
+  shifting to the MLB model as MLB PA/IP grows.
+- The Draft+N cap no longer limits who can be ranked.
+
+**Stack.** Next.js front end + thin FastAPI backend over the same
+SQLite snapshot. The Streamlit app does not need to run in parallel
+during the rebuild, since this is the offseason.
+
+**Phases.**
+1. MLB comp model: pool construction, feature ingest, and walk-forward
+   validation against actual rest-of-career WAR.
+2. Unified trajectory layer (routing + blend, one output schema).
+3. Contract ingest + surplus value.
+4. FastAPI backend.
+5. Next.js front end (Rankings + Methodology).
+6. Deploy (Vercel UI + hosted API, keeping the GH-release DB snapshot).
 
 ---
 
