@@ -11,7 +11,147 @@ Streamlit app. Public deploy is optional and not yet shipped.
 Philosophy: transparent, data-driven projections with enough underlying
 detail (comp lists, percentile bands) that the reader can draw their own
 conclusions. Headline P(MLBer) is a summary; the comp list is the model's
-actual output.
+actual output. **Superseded by the 2026-11-12 direction below.**
+
+---
+
+## Direction (2026-11-12): front-office rebuild
+
+**Philosophy.** Diamond Projections is a tool for front offices. It
+ranks *every* player, from a DSL 17-year-old to a 35-year-old veteran,
+on one forward-looking value scale. The front end is sleek, dense, and
+quick to browse. Comps and p10/p90 bands stay first-class, because
+front offices already think in comps.
+
+**Scope.** Keep only **Rankings** (with filters for position, age, org,
+service time, contract, and status) and **Methodology**. Drop Welcome,
+Top 100, Organizations, and Draft. The approved visual mock is
+dark, dense, uses tabular numerics, has a right-hand player detail
+panel (trajectory + top comps), and is keyboard-first:
+https://claude.ai/artifact/52RYraw4YrpYcUb7NMd9CU
+
+**Ranking metrics.** There are three, all derived from one per-player
+forward WAR trajectory distribution:
+1. Rest-of-career fWAR, as p10/p50/p90.
+2. Next-3-year fWAR.
+3. Surplus value ($M) = Σ projected WAR × flat **$8M/WAR**, minus
+   remaining guaranteed salary. This needs a new contract ingest.
+
+**Model: unified comp paradigm, split feature pipelines.**
+- The prospect comp model (everything below) stays **frozen** and is
+  wrapped, not replaced.
+- A new **MLB comp model** uses kNN over historical `(player, age,
+  season)` rows with known rest-of-career outcomes. Features: wRC+,
+  FIP-, Statcast, defense, injury, position, age. Pool: **1995+**
+  debuts. The pool is NOT restricted to the Statcast era, because that
+  would gut the depth of elite and old-age comps.
+- **OAA (Savant, 2016+)** is a bilaterally-gated feature, the same
+  pattern as the existing Statcast bonus. DRS/UZR (2002+) is the
+  pre-2016 defensive fallback. The catcher framing gap remains.
+- Early-career MLBers get a blend of both models, with the weight
+  shifting to the MLB model as MLB PA/IP grows.
+- The Draft+N cap no longer limits who can be ranked.
+
+**Stack.** Next.js front end + thin FastAPI backend over the same
+SQLite snapshot. The Streamlit app does not need to run in parallel
+during the rebuild, since this is the offseason.
+
+**Phases.**
+1. MLB comp model: pool construction, feature ingest, and walk-forward
+   validation against actual rest-of-career WAR.
+2. Unified trajectory layer (routing + blend, one output schema).
+3. Contract ingest + surplus value.
+4. FastAPI backend.
+5. Next.js front end (Rankings + Methodology).
+6. Deploy (Vercel UI + hosted API, keeping the GH-release DB snapshot).
+
+---
+
+## MLB comp model (Phase 1, shipped 2026-11-12)
+
+**Data.** The DB had no real per-season fWAR before this. `mlb_outcomes`
+carries a home-grown WAR *proxy*, and MLB `seasons` start in 2005. New
+ingest `mlb_ingest.py` (`diamond ingest-mlb-seasons`) pulls free public
+data into three new tables. All three are keyed on FanGraphs `fg_id` +
+MLBAM id, with no FK to `players`. Migration `a1c3e5f7b9d2`.
+- `fg_batting_seasons` / `fg_pitching_seasons`, 1985-2026, from the
+  FanGraphs leaderboard JSON (`type=8`, `qual=0`). Fields: fWAR, wRC+,
+  wOBA, K%/BB%, ISO, BABIP, FIP/FIP-, plus the WAR run components:
+  Batting, BaseRunning, Fielding, Positional, and CFraming. Pre-1995 rows
+  exist only to detect pre-1995 debuts.
+- `savant_oaa`, 2016-2026 (Savant CSV). It covers about 90% of 2016+
+  hitter pool rows. Catchers mostly lack OAA.
+- **Defensive fallback.** FG `Fielding` runs (TZ before 2002, UZR from
+  2002, an OAA-era blend later). **DRS itself is not ingested.** FG's
+  `stats=fld` endpoint timed out, and DRS is SIS-licensed.
+- **Framing.** FG `CFraming` is about 98% populated for catchers 2008+.
+  That partly closes the MLB-level catcher framing gap. Pre-2008 framing
+  is missing, and the MiLB gap is unchanged.
+- **Statcast gaps.** Pitcher Statcast covers only about 23% of 2015+
+  pitcher rows (the existing `statcast_pitching` ingest has a 100-pitch
+  floor and a `players` join). Hitter Statcast covers about 80%.
+- **Injury caveat.** IL data runs 2010+ and is keyed via `players`. A
+  player missing from `players` reads as 0 IL days. IL day counts jump
+  in 2024+ (a parser drift in `injury_ingest`).
+
+**Pool** (`mlb_features.build_mlb_pool`): one row per
+`(player, anchor season)`, for 1995+ debuts with ≥50 PA / ≥20 IP in the
+anchor season. That gives about 13.5K hitter rows and 13.4K pitcher rows.
+- **Features.** Age, service years, career WAR to date, and 5/4/3-weighted
+  rates (wRC+/FIP-, WAR rate, K%, BB%, ISO, BABIP, BsR, Fielding,
+  positional runs, SP fraction). Also volume (2020 prorated), trajectory
+  deltas, and three bilaterally-gated groups: OAA (2016+), IL history
+  (2011+), and Statcast (2015+).
+- **Targets.** `war_y1…war_y20`. A season with no MLB line counts as 0.
+- **Censoring.** A year is observed only if it is ≤ `data_through`. A
+  player is retired once he has been out of MLB ≥3 seasons, and a retired
+  player's whole tail is a known 0.
+- **Player type.** Set by dominant volume, so Ohtani loses his pitching
+  WAR.
+
+**Model** (`mlb_model.MLBCompModel`): standardized, weighted L2 kNN with
+k=100 and a Gaussian kernel.
+- **Gated groups.** A comp that lacks a gated value gets the *median*
+  term, not zero. This deliberately differs from the prospect Statcast
+  bonus, which favours pre-Statcast comps.
+- **Output.** One sampled forward WAR-by-year path per draw. RoC
+  p10/p50/p90 and next-3 are sums over those same paths.
+- **Censored comps.** Their tails are filled by survivor-conditioned
+  hot-deck from other neighbours.
+- **Anchoring.** Played comp seasons shift by 0.8 × the Marcel-level gap
+  between query and comp. Tuned on as-of 2012/2016 only.
+
+**Validation** (`validate_mlb.py`, `diamond validate-mlb`,
+`data/validation/mlb_walk_forward.md`): as-of 2012/2016/2019/2022,
+about 2,100 eval rows per type. The baseline is Marcel applied to fWAR,
+with empirical aging; "Marcel-ext" is that baseline plus survival
+weighting for careers.
+
+| next-3 fWAR (pooled) | comp | Marcel |
+|---|---|---|
+| hitter RMSE / MAE / ρ | **3.01 / 2.10 / 0.593** | 3.17 / 2.32 / 0.578 |
+| pitcher RMSE / MAE / ρ | **2.31 / 1.53 / 0.537** | 2.49 / 1.71 / 0.521 |
+| p10-p90 coverage (target 0.80) | 0.84 hitter / 0.82 pitcher | — |
+
+- **Next 3 years.** The comp model beats Marcel on RMSE and MAE in every
+  as-of year, including the untouched 2019/2022 holdouts. It also wins
+  on RMSE in every age and position stratum, except hitters ≤25, which
+  is a tie (Marcel's MAE is slightly better there). Its Spearman edge is
+  small (+0.01 to +0.02).
+  The biggest gains are at age 30+, where Marcel's flat playing-time
+  rule over-projects decliners.
+- **Long horizon** (every player, all seasons through 2026, nothing
+  censored). At as-of 2012 (14 seasons) the comp model wins clearly
+  (ρ 0.608 vs 0.571 hitter, 0.582 vs 0.519 pitcher, with lower RMSE).
+  At as-of 2016 (10 seasons) the two are roughly tied.
+- **Weaknesses.**
+  - The comp model over-projects long-horizon WAR by +0.7 to +1.5 over
+    10-14 seasons. The hot-deck tails are a likely cause.
+  - Its ρ for ages 34+ is no better than Marcel's.
+  - Reliever ranking is weak for both models (ρ about 0.36).
+  - The retired-only rest-of-career table favours Marcel-ext. That table
+    is selection-biased (it drops players who kept producing), so treat
+    it as secondary.
 
 ---
 
