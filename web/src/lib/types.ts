@@ -1,0 +1,312 @@
+/**
+ * Diamond Projections API types — v1.
+ *
+ * These mirror web/API_CONTRACT.md exactly. Phase 4 (FastAPI) implements the
+ * contract; this file is the front end's source of truth. If the two ever
+ * disagree, API_CONTRACT.md wins and this file is the bug.
+ *
+ * Conventions:
+ *  - All keys are snake_case.
+ *  - WAR is FanGraphs WAR (fWAR). Money is in millions of USD (`_m` suffix).
+ *  - Ids are opaque strings. Never parse them.
+ *  - Nullable means "the field is always present, value may be null".
+ */
+
+/* ------------------------------------------------------------------ */
+/* Enums                                                               */
+/* ------------------------------------------------------------------ */
+
+/** Primary position as reported by the backend. Two-way players report `TWP`. */
+export type Position =
+  | "C"
+  | "1B"
+  | "2B"
+  | "3B"
+  | "SS"
+  | "LF"
+  | "CF"
+  | "RF"
+  | "DH"
+  | "SP"
+  | "RP"
+  | "TWP";
+
+export type PlayerType = "hitter" | "pitcher";
+
+/**
+ * prospect: rookie-eligible (< 130 MLB AB and < 50 MLB IP, the MLB rule).
+ * mlb:      exhausted rookie eligibility, < 6.000 MLB service years.
+ * vet:      >= 6.000 MLB service years.
+ */
+export type Status = "prospect" | "mlb" | "vet";
+
+/**
+ * minor_league: not on a 40-man roster (includes unsigned/amateur-signed).
+ * pre_arb:      on the 40-man, < 3.000 service (Super Two counts as arb).
+ * arb:          arbitration-eligible, on a one-year deal or unsigned.
+ * guaranteed:   signed to a multi-year guaranteed MLB contract.
+ * free_agent:   unsigned free agent as of `as_of_date`.
+ */
+export type ContractStatus = "minor_league" | "pre_arb" | "arb" | "guaranteed" | "free_agent";
+
+/** Minor-league level for prospects; `MLB` once on the active roster. */
+export type Level = "DSL" | "CPX" | "A" | "A+" | "AA" | "AAA" | "MLB";
+
+/** Which projection model produced the trajectory (see "routing" in contract). */
+export type ModelSource = "prospect" | "mlb" | "blend";
+
+export type SortKey = "roc_war" | "war_3yr" | "surplus";
+export type SortOrder = "desc" | "asc";
+
+/* ------------------------------------------------------------------ */
+/* Shared shapes                                                       */
+/* ------------------------------------------------------------------ */
+
+/** A projected quantity's distribution. Invariant: p10 <= p50 <= p90. */
+export interface Band {
+  p10: number;
+  p50: number;
+  p90: number;
+}
+
+/** Ranks are 1-based over the full, unfiltered population at `as_of_date`. */
+export interface Ranks {
+  roc_war: number;
+  war_3yr: number;
+  surplus: number;
+}
+
+/** MLB service time. `display` is the conventional "Y.DDD" string (172 days/yr). */
+export interface ServiceTime {
+  years: number;
+  days: number;
+  /** years + days / 172, rounded to 3 decimals. The value used by service filters. */
+  decimal: number;
+  display: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /rankings                                                        */
+/* ------------------------------------------------------------------ */
+
+export interface RankingsQuery {
+  /** Comma-separated in the URL. OR within the list. */
+  position?: Position[];
+  player_type?: PlayerType;
+  age_min?: number;
+  age_max?: number;
+  /** Org abbreviations (see /filters). `FA` selects unsigned free agents. */
+  org?: string[];
+  status?: Status[];
+  service_min?: number;
+  service_max?: number;
+  contract?: ContractStatus[];
+  /** Case- and accent-insensitive substring match on player name. */
+  q?: string;
+  sort?: SortKey;
+  order?: SortOrder;
+  limit?: number;
+  offset?: number;
+}
+
+export interface RankingRow {
+  id: string;
+  name: string;
+  position: Position;
+  player_type: PlayerType;
+  /** Decimal age at `as_of_date`, 1 decimal. */
+  age: number;
+  /** Parent MLB org abbreviation, or null for free agents. */
+  org: string | null;
+  level: Level;
+  status: Status;
+  contract_status: ContractStatus;
+  service_time: ServiceTime;
+  ranks: Ranks;
+  /** Change in rank under the active `sort` vs the previous model run. Positive = moved up. null = new. */
+  rank_delta: number | null;
+  roc_war: Band;
+  war_3yr: Band;
+  /** $M. Can be negative. */
+  surplus_m: Band;
+  model_source: ModelSource;
+}
+
+export interface RankingsResponse {
+  items: RankingRow[];
+  /** Total rows matching the filters (not the page size). */
+  total: number;
+  limit: number;
+  offset: number;
+  sort: SortKey;
+  order: SortOrder;
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /players/{id}                                                    */
+/* ------------------------------------------------------------------ */
+
+export interface Contract {
+  status: ContractStatus;
+  /** Remaining guaranteed salary from the next season on, $M. 0 for pre-arb/minors. */
+  guaranteed_remaining_m: number;
+  /** Last season covered by a guaranteed deal, or null. */
+  guaranteed_through: number | null;
+  /** Average annual value of the current guaranteed deal, $M, or null. */
+  aav_m: number | null;
+  /** Season in which the player is first eligible for free agency, or null if already FA. */
+  fa_eligible_season: number | null;
+  /** Club/player/vesting options remaining, human-readable. Empty if none. */
+  options: string[];
+}
+
+export interface SurplusBreakdown {
+  /** Projected WAR inside the surplus horizon. */
+  horizon_war: Band;
+  /** horizon_war × war_dollar_rate_m. */
+  value_m: Band;
+  /** Expected cost over the horizon: guaranteed salary + projected arb/pre-arb salary, $M. */
+  cost_m: number;
+  /** value_m − cost_m. Same as the row's surplus_m. */
+  surplus_m: Band;
+  /** Last season counted. */
+  horizon_through: number;
+  war_dollar_rate_m: number;
+}
+
+export interface PlayerDetail extends RankingRow {
+  bats: "L" | "R" | "S" | null;
+  throws: "L" | "R" | null;
+  /** ISO date. */
+  birth_date: string;
+  height_in: number | null;
+  weight_lb: number | null;
+  draft: { year: number; round: number; pick: number } | null;
+  /** True if the player signed as an international amateur. */
+  international: boolean;
+  debut_season: number | null;
+  /** Career-to-date MLB fWAR (0 for prospects). */
+  career_war: number;
+  contract: Contract;
+  surplus: SurplusBreakdown;
+  /** Weight on the MLB comp model in a blend (0 = pure prospect model, 1 = pure MLB). */
+  mlb_model_weight: number;
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /players/{id}/trajectory                                         */
+/* ------------------------------------------------------------------ */
+
+export interface PastSeason {
+  season: number;
+  age: number;
+  /** MLB fWAR that season (summed across teams). */
+  war: number;
+  pa: number | null;
+  ip: number | null;
+}
+
+export interface ProjectedSeason extends Band {
+  season: number;
+  age: number;
+  /** Probability the player records any MLB playing time that season (0–1). */
+  p_active: number;
+}
+
+export interface TrajectoryResponse {
+  player_id: string;
+  /** MLB seasons only, ascending. Empty for players without MLB time. */
+  past: PastSeason[];
+  /** Ascending, starting at as_of season + 1. Ends when p50 and p90 both round to 0 or at age 42. */
+  projected: ProjectedSeason[];
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /players/{id}/comps                                              */
+/* ------------------------------------------------------------------ */
+
+export interface Comp {
+  comp_id: string;
+  name: string;
+  debut_season: number;
+  /** null while the comp is still active. */
+  final_season: number | null;
+  /** The comp's age and season at the matched point. */
+  match_age: number;
+  match_season: number;
+  /** fWAR the comp produced AFTER the matched point (the outcome the model learns from). */
+  outcome_war: number;
+  /** True if the comp is still active, i.e. outcome_war is right-censored. */
+  outcome_censored: boolean;
+  /** 0–1; 1 = identical feature vector. */
+  similarity: number;
+  /** Normalised kNN weight; sums to 1 over the full k. */
+  weight: number;
+}
+
+export interface CompsResponse {
+  player_id: string;
+  model_source: ModelSource;
+  /** Neighbours used by the model (the list below is the top `limit`). */
+  k: number;
+  comps: Comp[];
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /filters                                                         */
+/* ------------------------------------------------------------------ */
+
+export interface Option<T extends string = string> {
+  value: T;
+  label: string;
+  /** Rows in the full population with this value. */
+  count: number;
+}
+
+export interface FiltersResponse {
+  positions: (Option<Position> & { player_type: PlayerType })[];
+  orgs: Option[];
+  statuses: Option<Status>[];
+  contract_statuses: Option<ContractStatus>[];
+  age: { min: number; max: number };
+  service: { min: number; max: number };
+}
+
+/* ------------------------------------------------------------------ */
+/* GET /meta                                                            */
+/* ------------------------------------------------------------------ */
+
+export interface ValidationMetric {
+  label: string;
+  value: number | null;
+  note: string | null;
+}
+
+export interface MetaResponse {
+  api_version: "v1";
+  model_version: string;
+  /** ISO date the projections are as of. */
+  as_of_date: string;
+  /** ISO datetime the snapshot was built. */
+  generated_at: string;
+  war_dollar_rate_m: number;
+  pool: {
+    first_debut_season: number;
+    last_debut_season: number;
+    n_mlb_rows: number;
+    n_prospect_rows: number;
+  };
+  population: { total: number; prospect: number; mlb: number; vet: number };
+  /** Walk-forward validation summaries; values may be null until computed. */
+  validation: ValidationMetric[];
+  /** True only for the bundled fixture data. The real API always sends false. */
+  is_fixture: boolean;
+}
+
+/* ------------------------------------------------------------------ */
+/* Errors                                                               */
+/* ------------------------------------------------------------------ */
+
+export interface ApiError {
+  error: { code: "not_found" | "invalid_param" | "internal"; message: string; param?: string };
+}
