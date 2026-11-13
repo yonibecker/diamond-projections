@@ -418,6 +418,25 @@ at whichever offset hits 2020.
     0.286, exactly the pool mean for call-ups with MiLB time, because the
     2026 Texas League factor is 0.706 (0.779 in 2025). Being 21 at AA is
     what makes the line special, and an age interaction did not validate.
+  - **Learned handoff: tested and rejected (2026-11-13).** The MLB-model
+    weight was fit as a logistic function of log MLB volume, age vs
+    level, logit P(MLBer) and age (`scripts/check_learned_handoff.py`).
+    Checked leave-one-cohort-out on four as-of years (2012/2014/2016/2019:
+    1,552 hitters, 2,065 pitchers with MLB time), on next-3 and 7-yr fWAR.
+    - Every spec lands within ±0.03 RMSE of the ramp, and the ordering
+      flips between cohorts. On 7-yr pooled RMSE: hitters, ramp 6.107
+      vs best learned 6.096; pitchers, ramp 3.995 vs best learned 3.990.
+    - Adding age vs level and P(MLBer) does not help, and adding age
+      overfits (hitter 7-yr RMSE 6.21).
+    - The De Paula profile is short call-ups who are young for their
+      level (≤ −1.5 yr) with P(MLBer) ≥ 0.5: n=186 hitters, 7-yr fWAR.
+      Here the MLB model alone is unbiased (−0.09) with ρ 0.34. The
+      prospect model alone over-projects by +2.60, with ρ 0.16. A 25%
+      prospect share trims RMSE 5.80 → 5.76, but raises the bias to +0.58
+      and lowers ρ to 0.31. Pitchers show the same pattern (n=278).
+    - So the ramp stays. A prospect-model view far above the MLB view
+      (De Paula's 21.6 vs 1.8) has historically been the over-projection,
+      not hidden signal.
   - **Also shipped:** a hitter's position comes from his latest MLB
     season only if that season had ≥100 PA
     (`snapshot.latest_mlb_position`). Otherwise it falls back to the
