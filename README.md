@@ -72,6 +72,37 @@ PYTHONPATH=src .venv/bin/streamlit run app.py
 PYTHONPATH=src .venv/bin/python -m diamond_projections.cli --help
 ```
 
+## API (Phase 4)
+
+A read-only FastAPI server for the Next.js front end. It serves
+[`web/API_CONTRACT.md`](web/API_CONTRACT.md) under `/v1` and reads only the
+snapshot tables (`projection_snapshots`, `player_projections`,
+`player_trajectory_points`, `player_comps`), using the snapshot whose
+`is_current` is true.
+
+```sh
+.venv/bin/pip install -e .[api]
+
+# No real snapshot yet? Load web/fixtures into a scratch DB (flagged is_fixture).
+PYTHONPATH=src .venv/bin/python -m diamond_projections.cli load-fixture-snapshot \
+  --db /tmp/dp-api.db --create-tables
+
+PYTHONPATH=src .venv/bin/python -m diamond_projections.cli serve-api --db /tmp/dp-api.db
+# -> http://127.0.0.1:8000/v1/rankings  (OpenAPI docs at /v1/docs)
+
+# Point the UI at it
+cd web && NEXT_PUBLIC_API_URL=http://localhost:8000/v1 npm run dev
+```
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `DIAMOND_API_DB` | `data/diamond.db` | SQLite file to serve (opened read-only). `--db` overrides it. |
+| `DIAMOND_API_CORS_ORIGINS` | none | Extra allowed origins, comma-separated. `http://localhost:3000` is always allowed. |
+
+`load-fixture-snapshot` refuses to replace a current snapshot that is real
+data unless you pass `--force`. Against a real DB the tables come from
+`alembic upgrade head`; `--create-tables` is for scratch DBs only.
+
 ## Tests
 
 ```sh
