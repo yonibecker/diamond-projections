@@ -323,7 +323,7 @@ def _images(p: dict) -> dict:
 
 
 def test_image_urls():
-    assert headshot_url("m660271").endswith("/people/660271/headshot/67/current")
+    assert headshot_url("m660271") == "https://midfield.mlbstatic.com/v1/people/660271/spots/120"
     assert headshot_url("p123") is None and headshot_url("fx-0001") is None
     assert org_logo_url("NYY") == "https://www.mlbstatic.com/team-logos/147.svg"
     assert org_logo_url(None) is None and org_logo_url("XXX") is None
@@ -341,7 +341,7 @@ ENDPOINTS = ["/v1/rankings", "/v1/players/fx-0001", "/v1/players/fx-0001/traject
 def test_cache_headers_and_304(client, path):
     r = client.get(path)
     assert r.status_code == 200
-    assert r.headers["cache-control"] == "public, max-age=300"
+    assert r.headers["cache-control"] == "public, no-cache"
     etag = r.headers["etag"]
     assert etag
     again = client.get(path, headers={"If-None-Match": etag})
@@ -361,6 +361,15 @@ def test_etag_keyed_on_model_version_and_date(fresh_db):
     with Session(create_engine(f"sqlite:///{fresh_db}")) as s, s.begin():
         s.execute(update(ProjectionSnapshot).values(as_of_date=date(2027, 1, 1)))
     assert c.get("/v1/meta").headers["etag"] != after
+
+
+def test_etag_changes_for_same_day_rebuild(fresh_db):
+    # A rebuild keeps model_version + as_of_date; the tag must still change.
+    c = TestClient(create_app(fresh_db))
+    before = c.get("/v1/meta").headers["etag"]
+    with Session(create_engine(f"sqlite:///{fresh_db}")) as s, s.begin():
+        s.execute(update(ProjectionSnapshot).values(generated_at=datetime(2026, 11, 13, 1, 0)))
+    assert c.get("/v1/meta").headers["etag"] != before
 
 
 def test_cors_localhost_allowed(client):

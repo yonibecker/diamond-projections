@@ -14,11 +14,11 @@ export function Avatar({ src, name, className }: { src: string | null; name: str
   const show = src && failed !== src;
   return (
     <div className={`${className}${show ? " has-img" : ""}`} aria-hidden="true">
-      {show ? (
+      {initials(name)}
+      {show && (
+        // Covers the initials once loaded; they show while it loads.
         // eslint-disable-next-line @next/next/no-img-element
         <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} />
-      ) : (
-        initials(name)
       )}
     </div>
   );

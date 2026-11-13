@@ -438,13 +438,12 @@ table.rankings {
   background: var(--accent);
   border: 2px solid var(--bg);
 }
-/* MLB headshots are 2:3 portraits; fill the circle and crop to the face. */
+/* MLB "spots" headshots are square and already circled: show them whole. */
 .avatar.has-img, .d-avatar.has-img { position: relative; border-radius: 50%; }
 .avatar img, .d-avatar img {
   position: absolute; inset: 0;
   width: 100%; height: 100%;
-  object-fit: cover; object-position: 50% 20%;
-  border-radius: 50%;
+  object-fit: contain;
   display: block;
 }
 .org-label { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; }

@@ -27,8 +27,10 @@ changes.
   list, AND across parameters.
 - **CORS.** Allow `GET` from the deployed UI origin and `http://localhost:3000`.
 - **Caching.** Responses are immutable per snapshot. Send
-  `Cache-Control: public, max-age=300` and an `ETag` keyed on
-  `model_version + as_of_date`.
+  `Cache-Control: public, no-cache` (revalidate every request; an unchanged
+  response is a 304) and an `ETag` keyed on the snapshot (id, build time,
+  model version, as-of date) plus a server response revision. A `max-age`
+  let browsers keep serving a superseded snapshot after a rebuild.
 - **Errors.** Non-2xx responses carry
   `{"error": {"code": "...", "message": "...", "param": "..."}}`:
   - `404 not_found`: unknown player id.

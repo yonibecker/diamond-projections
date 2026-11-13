@@ -77,11 +77,11 @@ MLB_TEAM_IDS = {
     "CWS": 145, "KC": 118, "SD": 135, "SF": 137, "TB": 139, "WSH": 120,
 }
 
-# MLB's public image CDN. The headshot URL falls back to MLB's generic
-# silhouette server-side when a player has no photo. MLB owns these images:
+# MLB's public image CDN. "spots" are square, pre-circled headshots on a
+# team-colour disc (the 2:3 portrait headshot crops badly into a circle);
+# players without a photo get MLB's grey silhouette. MLB owns these images:
 # fine for internal use, but a commercial public deploy should license them.
-_HEADSHOT = ("https://img.mlbstatic.com/mlb-photos/image/upload/"
-             "d_people:generic:headshot:67:current.png/w_120,q_auto:best/v1/people/{}/headshot/67/current")
+_HEADSHOT = "https://midfield.mlbstatic.com/v1/people/{}/spots/120"
 _LOGO = "https://www.mlbstatic.com/team-logos/{}.svg"
 
 

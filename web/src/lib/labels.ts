@@ -78,12 +78,10 @@ export const MLB_TEAM_IDS: Record<string, number> = {
   CWS: 145, KC: 118, SD: 135, SF: 137, TB: 139, WSH: 120,
 };
 
-/** MLB CDN headshot; only `m<mlbam_id>` ids have one. Falls back to MLB's generic silhouette. */
+/** MLB CDN square "spots" headshot; only `m<mlbam_id>` ids have one. Mirrors api/labels.py. */
 export function headshotUrl(id: string | null | undefined): string | null {
   const m = id ? /^m(\d+)$/.exec(id) : null;
-  return m
-    ? `https://img.mlbstatic.com/mlb-photos/image/upload/d_people:generic:headshot:67:current.png/w_120,q_auto:best/v1/people/${m[1]}/headshot/67/current`
-    : null;
+  return m ? `https://midfield.mlbstatic.com/v1/people/${m[1]}/spots/120` : null;
 }
 
 export function orgLogoUrl(org: string | null | undefined): string | null {
