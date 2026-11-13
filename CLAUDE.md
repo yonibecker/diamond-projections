@@ -178,6 +178,184 @@ extract, or a FanGraphs data agreement.
 - Arb salaries without a figure use 25/40/60/70% of projected value
   (arb 1/2/3/4), not a raise from the prior salary.
 
+### Phase 2: trajectory layer + snapshot writer (built 2026-11-12)
+
+**Pieces.**
+- `trajectory.py`: per-player joint draws `S[draw, season]` (1,000
+  draws × 20 seasons from 2027) plus a matching `played` matrix. RoC,
+  next-3, per-season bands, `p_active` and surplus are all computed from
+  the same draws. No quantiles are summed.
+- `validate_trajectory.py` + `diamond validate-trajectory [--cache-dir]`:
+  the walk-forward scale check and ramp sweep. It writes
+  `data/validation/trajectory_walk_forward.md` and
+  `trajectory_corrections.json` (correction factors, ramp, Methodology
+  entries). It takes about 1 h cold; with a cache dir, re-running the
+  analysis takes seconds.
+- `snapshot.py` + `diamond build-snapshot [--as-of --draws --limit
+  --keep]`: population → routing → corrections → surplus → one
+  transaction that inserts the snapshot and flips `is_current`. It keeps
+  the last 2 snapshots (each is ~55 MB in the DB, mostly 394k comp rows;
+  the gzipped DB went from ~24 MB to ~49 MB). It is a non-fatal step in `refresh.sh
+  --offseason`, after `prebuild-prospects`.
+- Small additive hooks in Phase 1/3 code:
+  - `MLBCompModel.project` also returns `played_samples`.
+  - `build_mlb_pool(min_anchor_vol=)` builds query rows for low-volume
+    players.
+  - `SurplusResult.samples_m` holds per-draw totals.
+
+**Population** (main DB, as-of 2026-11-12): **13,124 players**.
+- By status: 11,793 prospect, 1,093 mlb, 238 vet.
+- By model source: 11,299 prospect, 1,651 mlb, 174 blend.
+- Inputs: the prospect table (11,926 players) ∪ every player with an FG
+  MLB season in 2025-26 ∪ every player with a `contracts` row.
+- 104 are excluded as *presumed retired*: last MLB season 2025, no 2026
+  MLB or MiLB line, and no contract season ≥ 2027. There is no
+  retirement feed, so this is a proxy.
+- Players whose prospect-table side differs from their dominant MLB side
+  stay prospect-routed. They are counted in `meta_json`.
+
+**Prospect per-season paths** (`trajectory.prospect_draws`).
+- Comp weights = similarity² rescaled per tier, so the weighted tier mix
+  equals the *calibrated* tier probabilities.
+- A calibrated tier with no comp borrows 40 pool rows of that tier at
+  the same dev stage.
+- Each comp's path is its realized same-side fWAR, **aligned by years
+  since draft**. The stage `year` can't be used: a `Draft+5+` row
+  aggregates every season from draft+5 to the end of the comp's career,
+  so its `year` is his last season. Aligning on it gave all-zero paths.
+- Never-MLB comps are a known 0. Comps whose last MLB season was ≥3
+  seasons before the cutoff are retired, so their tails are a known 0.
+- Active comps' tails are hot-decked from comps with the same MLB
+  activity over the prior two offsets.
+
+**Scale check: the main risk, and what it found.** All checks are
+walk-forward. 2020 is prorated to 162 games, since projections assume
+full seasons and the 60-game season otherwise reads as a ~65% WAR drop
+at whichever offset hits 2020.
+- **Raw prospect paths are compressed.** The bottom 80% over-project
+  and the top under-project by about 2×. Top 5% projected 7-yr fWAR:
+  - as-of 2016 hitters: 3.0 vs 6.5 realized; pitchers 2.2 vs 3.8.
+  - as-of 2019 hitters: 4.1 vs 6.5; pitchers 1.8 vs 4.3.
+  - A global factor can't fix that shape.
+- **Fix: a calibration tilt.**
+  - An isotonic curve maps projected → realized 7-yr fWAR. Past the top
+    knot it adds a constant shift; a proportional tail over-shot the
+    2019 top 1% by ~50%.
+  - Each prospect's own draws are exponentially tilted so their 7-yr
+    mean hits the curve, then resampled. Every draw is still a real comp
+    path, so the p90s don't get inflated.
+  - Out of sample (fit 2016 → check 2019), top 5% after the tilt:
+    hitters 8.1 projected vs 6.5 realized (**over** by 25%), pitchers
+    3.1 vs 4.3 (**under** by 26%).
+  - All-prospect 7-yr RMSE: hitters 2.34 → 2.31, pitchers 1.69 → 1.61.
+  - Production uses the curve refit on both years pooled. The
+    correction is unstable across cohorts (pool censoring differs by
+    as-of), so treat prospect WAR as about ±25% at the top.
+- **The MLB model over-projects aging players.** By age at anchor,
+  realized / projected:
+  - ≤26 is about right (0.95-1.08 for y1-6).
+  - 27-29: 0.67-0.83 in y2-3 and 0.19 in y7-10.
+  - 30-33: 0.58-0.82 in y1-3 and 0.29 in y4-6.
+  - 34+: 0.30-0.42 in y1-3.
+  - The same direction shows up at as-of 2012 and 2016.
+- **The over-projection is concentrated in low-projection players.**
+  Top-quartile 27-29 hitters realize 0.67× (2012) and 0.90× (2016) of
+  projection; bottom quartiles realize ~0.3×.
+  - A first version used flat per-(age × offset) factors. It crushed
+    stars' tails (Soto RoC p50 14.8 at 28, Judge 5.8), so it was
+    replaced.
+- **Fix: the same tilt as prospects.** One isotonic 10-yr curve per age
+  bucket (≤26 / 27-29 / 30-33 / 34+) is applied to each player's MLB
+  draws. Fit on as-of 2012, checked on 2016:
+  - Hitters: next-3 RMSE 3.09 → 3.02 (bias +0.24 → −0.24); 10-yr RMSE
+    7.53 → 7.34 (bias +0.80 → −0.29).
+  - Pitchers: bias fixed (10-yr +0.42 → −0.02), but RMSE is slightly
+    worse (next-3 2.35 → 2.39, 10-yr 5.36 → 5.45). Kept for scale
+    consistency; it costs pitcher accuracy.
+  - Production curves are pooled over 2012 + 2016. That replaces Phase
+    1's "+0.7-1.5 over-projection" caveat: the bias is an aging plus
+    projection-level effect, now corrected on average.
+  - Still weak: 34+ (n≈40-70 per year) and anything past 10 seasons,
+    which no cohort observes.
+- **Same scale at the seam.** On the same early-career players (both
+  models, corrected), mean next-3 is:
+  - hitters: prospect 2.55, MLB 2.51, realized 2.52;
+  - pitchers: prospect 1.02, MLB 1.43, realized 1.31.
+
+**Gray-zone ramp.** `mlb_model_weight = clip(career MLB vol / hi, 0, 1)`.
+- Swept on holdout prospects who already had MLB time at as-of 2016 and
+  2019 (n=701 hitters, 993 pitchers). Next-3 RMSE uses the corrected
+  sources.
+- Chosen ramp: hitters **0 → 25 PA**, pitchers **0 → 20 IP**. Once a
+  prospect has *any* MLB line, the MLB model wins.
+- Next-3 RMSE, blend vs prospect-only vs MLB-only:
+
+  | | blend | prospect-only | MLB-only |
+  |---|---|---|---|
+  | hitters, 2016 | **3.08** | 4.15 | 3.11 |
+  | hitters, 2019 | **3.13** | 3.48 | 3.13 |
+  | pitchers, 2016 | **2.19** | 2.43 | 2.20 |
+  | pitchers, 2019 | **2.26** | 2.57 | 2.27 |
+
+  The blend is at least as good as either model alone in both years.
+- The ramp was selected on both years pooled (in-sample). Nearby ramps
+  differ by a few hundredths of RMSE and the ordering flips between
+  years.
+- Consequence: `blend` rows are rare. The prospect model effectively
+  ranks only players with no MLB time.
+
+**Surplus, contract and status fields.**
+- **Contract players:** `surplus_value()` runs on the joint draws.
+- **Minor-leaguers without a 40-man row:** draws are grouped by MLB
+  debut season, and each group is valued with
+  `default_control_schedule(debut)`. Never-debut draws earn and cost 0.
+  `fa_eligible_season` / `horizon_through` come from the median debut.
+- **Free agents:** 0.
+- `contract_status` comes from the 2027 contract row. If there is none:
+  prospect-routed → `minor_league`; a non-prospect whose latest season
+  is MiLB → `minor_league`; else `free_agent`.
+- Released minor leaguers can't be told apart from active ones (no
+  transaction feed).
+- Service time:
+  - Comes from RosterResource when present.
+  - Otherwise it is *estimated* from MLB volume (per season,
+    max(PA/550, G/140) or max(IP/160, G/60, GS/30) × 172 days).
+- `status`: rookie-eligible (< 130 MLB AB, < 50 IP) → `prospect`; ≥
+  6.000 service → `vet`; otherwise `mlb`.
+- `aav_m` is the mean of the *remaining* guaranteed seasons, not the
+  deal's AAV.
+- Generic `OF` maps to LF; `College` level maps to CPX (the level enum
+  has no amateur value).
+
+**Snapshot.** Comps are top-30 by similarity, from the model with the
+larger weight.
+- MLB-model similarity = the unnormalized kernel `exp(-½(d/h)²)`.
+- `outcome_war` = observed fWAR after the match.
+- Prospect-model comps' match point is the years-since-draft-aligned
+  season.
+- `detail_json.rank_delta` is the RoC delta (the default sort). The API
+  should swap in the active sort's `rank_delta_*` column.
+- `meta_json` is `/meta` minus `generated_at`. It also has extras for
+  Phase 4: `org_labels` (for `/filters`), `population_exclusions`,
+  `routing_counts`, `ramp`, `corrections`.
+
+**Runtime + sanity.**
+- `diamond build-snapshot`: 8 min 44 s wall on the main DB (projection
+  468 s, assembly 53 s, write 2 s).
+- Rows written: 13,124 projections, 49,918 projected + 8,303 past
+  trajectory points, 393,720 comps.
+- The top-25 tables are in the PR description.
+- The top of each table is sensible: PCA, Witt, McGonigle, Caminero, De
+  La Cruz by RoC; pre-arb breakouts and top prospects by surplus; Soto,
+  Vlad Jr. and Ohtani have the most negative surplus.
+- Two things to know:
+  - The Phase 1 MLB model reacts strongly to a down anchor season. In
+    this DB, Soto's 2026 is 3.1 WAR in 482 PA, so his RoC p50 is 14
+    (raw model 19).
+  - Top prospects rank high after the tilt (Arias #6 RoC, p50 35). That
+    is the ±25% top-end uncertainty above, and RoC past 7 seasons is not
+    validated for prospects at all.
+
 ---
 
 ## MLB comp model (Phase 1, shipped 2026-11-12)

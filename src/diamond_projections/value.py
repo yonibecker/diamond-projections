@@ -360,6 +360,9 @@ class SurplusResult:
     p90: float
     controlled_seasons: int
     by_season: list[SeasonSurplus] = field(default_factory=list)
+    # Per-sample total surplus in $M (length 1 for a point projection), so
+    # callers can pool results across separately-valued groups of draws.
+    samples_m: np.ndarray | None = None
 
 
 def _normalize_war(war_by_season: Mapping[int, float | Sequence[float]]
@@ -514,4 +517,5 @@ def surplus_value(war_by_season: Mapping[int, float | Sequence[float]],
         p10=p10 * to_m, p50=p50 * to_m, p90=p90 * to_m,
         controlled_seasons=controlled,
         by_season=by_season,
+        samples_m=total * to_m,
     )
