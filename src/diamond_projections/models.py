@@ -27,6 +27,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.orm import DeclarativeBase, relationship
@@ -558,3 +559,116 @@ class SavantOAA(Base):
     oaa = Column(Float)
     fielding_runs_prevented = Column(Float)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+# ---------------------------------------------------------------------------
+# Projection snapshots (front-office rebuild: Phase 2 writes, Phase 4 serves)
+#
+# One snapshot = one full ranking run. The API (web/API_CONTRACT.md) reads
+# only these tables, so the model pipeline and the server stay decoupled.
+# ``player_key`` is the contract's opaque, snapshot-stable ``id``.
+# ---------------------------------------------------------------------------
+
+
+class ProjectionSnapshot(Base):
+    __tablename__ = "projection_snapshots"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    model_version = Column(String, nullable=False)
+    as_of_date = Column(Date, nullable=False)
+    generated_at = Column(DateTime, nullable=False, default=datetime.utcnow)
+    is_current = Column(Boolean, nullable=False, default=False)
+    meta_json = Column(Text, nullable=False)  # GET /meta minus volatile fields
+
+
+class PlayerProjection(Base):
+    """One ranked player in a snapshot.
+
+    Filter / sort columns are denormalized; ``detail_json`` is the full
+    ``PlayerDetail`` body (RankingRow fields included) as served.
+    """
+
+    __tablename__ = "player_projections"
+    __table_args__ = (
+        UniqueConstraint("snapshot_id", "player_key", name="uq_projection_snapshot_player"),
+        Index("ix_projection_snapshot_roc", "snapshot_id", "roc_p50"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id = Column(Integer, ForeignKey("projection_snapshots.id"), nullable=False)
+    player_key = Column(String, nullable=False)
+    player_id = Column(Integer, ForeignKey("players.id"), nullable=True)
+    mlbam_id = Column(Integer)
+    name = Column(String, nullable=False)
+    name_search = Column(String, nullable=False)  # lowercased, accents stripped
+    position = Column(String, nullable=False)
+    player_type = Column(String, nullable=False)  # hitter / pitcher
+    age = Column(Float, nullable=False)
+    org = Column(String)  # null = free agent
+    level = Column(String, nullable=False)
+    status = Column(String, nullable=False)
+    contract_status = Column(String, nullable=False)
+    service_decimal = Column(Float, nullable=False)
+    roc_p10 = Column(Float, nullable=False)
+    roc_p50 = Column(Float, nullable=False)
+    roc_p90 = Column(Float, nullable=False)
+    war3_p10 = Column(Float, nullable=False)
+    war3_p50 = Column(Float, nullable=False)
+    war3_p90 = Column(Float, nullable=False)
+    surplus_p10 = Column(Float, nullable=False)
+    surplus_p50 = Column(Float, nullable=False)
+    surplus_p90 = Column(Float, nullable=False)
+    rank_roc = Column(Integer, nullable=False)
+    rank_war3 = Column(Integer, nullable=False)
+    rank_surplus = Column(Integer, nullable=False)
+    # Rank change vs the previous snapshot per sort key; null = new player.
+    rank_delta_roc = Column(Integer)
+    rank_delta_war3 = Column(Integer)
+    rank_delta_surplus = Column(Integer)
+    model_source = Column(String, nullable=False)  # prospect / mlb / blend
+    mlb_model_weight = Column(Float, nullable=False)
+    comps_k = Column(Integer, nullable=False)
+    detail_json = Column(Text, nullable=False)
+
+
+class PlayerTrajectoryPoint(Base):
+    __tablename__ = "player_trajectory_points"
+    __table_args__ = (
+        Index("ix_trajectory_snapshot_player", "snapshot_id", "player_key"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id = Column(Integer, ForeignKey("projection_snapshots.id"), nullable=False)
+    player_key = Column(String, nullable=False)
+    kind = Column(String, nullable=False)  # past / projected
+    season = Column(Integer, nullable=False)
+    age = Column(Integer, nullable=False)
+    war = Column(Float)  # past only
+    pa = Column(Integer)
+    ip = Column(Float)
+    p10 = Column(Float)  # projected only
+    p50 = Column(Float)
+    p90 = Column(Float)
+    p_active = Column(Float)
+
+
+class PlayerComp(Base):
+    __tablename__ = "player_comps"
+    __table_args__ = (
+        Index("ix_comps_snapshot_player", "snapshot_id", "player_key"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id = Column(Integer, ForeignKey("projection_snapshots.id"), nullable=False)
+    player_key = Column(String, nullable=False)
+    rank = Column(Integer, nullable=False)  # 1 = most similar
+    comp_key = Column(String, nullable=False)
+    name = Column(String, nullable=False)
+    debut_season = Column(Integer)
+    final_season = Column(Integer)
+    match_age = Column(Integer)
+    match_season = Column(Integer)
+    outcome_war = Column(Float, nullable=False)
+    outcome_censored = Column(Boolean, nullable=False)
+    similarity = Column(Float, nullable=False)
+    weight = Column(Float, nullable=False)

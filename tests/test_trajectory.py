@@ -1,0 +1,386 @@
+"""Tests for the Phase 2 trajectory layer and snapshot writer.
+
+Synthetic frames only for the trajectory math; the snapshot-writer test
+uses an in-memory SQLite DB built from the ORM metadata.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import numpy as np
+import pandas as pd
+import pytest
+from sqlalchemy import create_engine, text
+
+from diamond_projections import snapshot as SN
+from diamond_projections import trajectory as T
+from diamond_projections import value as V
+from diamond_projections.mlb_features import HORIZON
+from diamond_projections.validate_trajectory import fit_mlb_curves, prorate_short_seasons
+
+
+def _fg(rows, vol):
+    cols = ["fg_id", "mlbam_id", "year", "war", vol]
+    return pd.DataFrame(rows, columns=cols)
+
+
+def _hist(bat_rows=(), pit_rows=(), through=2026):
+    bat = _fg(list(bat_rows), "pa")
+    pit = _fg(list(pit_rows), "ip")
+    return T.FGHistory(bat, pit, through)
+
+
+# ---------------------------------------------------------------------------
+# FGHistory.comp_path censoring
+# ---------------------------------------------------------------------------
+
+class TestCompPath:
+    def test_never_mlb_is_known_zero(self):
+        h = _hist()
+        war, played, n_obs, retired = h.comp_path("hitter", 1, 2020)
+        assert n_obs == HORIZON and retired
+        assert war.sum() == 0 and played.sum() == 0
+
+    def test_retired_tail_is_known_zero(self):
+        h = _hist([(1, 7, 2015, 3.0, 500), (1, 7, 2016, 2.0, 500)])
+        war, played, n_obs, retired = h.comp_path("hitter", 7, 2015)
+        assert retired and n_obs == HORIZON
+        assert war[:2].tolist() == [3.0, 2.0] and war[2:].sum() == 0
+        assert played[:2].tolist() == [1, 1]
+
+    def test_active_comp_censored_after_data_through(self):
+        h = _hist([(1, 7, 2025, 3.0, 500), (1, 7, 2026, 2.0, 500)], through=2026)
+        war, played, n_obs, retired = h.comp_path("hitter", 7, 2025)
+        assert not retired and n_obs == 2
+        assert np.isnan(war[2:]).all()
+
+    def test_data_through_hides_future(self):
+        h = _hist([(1, 7, 2015, 3.0, 500), (1, 7, 2020, 5.0, 500)], through=2016)
+        assert 2020 not in h.seasons("hitter", 7)
+
+
+# ---------------------------------------------------------------------------
+# Sampling + hot-deck
+# ---------------------------------------------------------------------------
+
+class TestSamplePaths:
+    def test_censored_tails_filled_from_observed_donors(self):
+        H = HORIZON
+        Y = np.zeros((2, H))
+        P = np.zeros((2, H))
+        Y[0, :2], P[0, :2] = 1.0, 1.0            # censored after 2 years, active
+        Y[0, 2:], P[0, 2:] = np.nan, np.nan
+        Y[1, :], P[1, :] = 2.0, 1.0              # fully observed, active
+        S, PL = T.sample_paths(Y, P, np.array([2, H]), np.array([0.5, 0.5]), 400,
+                               np.random.default_rng(0))
+        assert not np.isnan(S).any()
+        # draws of comp 0 continue with comp 1's tail
+        c0 = S[:, 0] == 1.0
+        assert c0.any() and (S[c0, 2:] == 2.0).all()
+
+    def test_inactive_at_cut_borrows_from_inactive_donor(self):
+        H = HORIZON
+        Y = np.zeros((3, H))
+        P = np.zeros((3, H))
+        Y[0, 3:] = np.nan                         # out of MLB y1-3, censored
+        P[0, 3:] = np.nan
+        Y[1, :] = 4.0                             # star, active throughout
+        P[1, :] = 1.0
+        # comp 2: never in MLB (all zeros), fully observed
+        S, _ = T.sample_paths(Y, P, np.array([3, H, H]), np.array([0.98, 0.01, 0.01]),
+                              500, np.random.default_rng(1))
+        c0 = (S[:, :3] == 0).all(axis=1) & (S[:, 0] == 0)
+        # an inactive comp's tail comes from the inactive donor, not the star
+        assert (S[c0, 3:] == 0).all()
+
+    def test_weights_respected(self):
+        H = HORIZON
+        Y = np.vstack([np.full(H, 1.0), np.full(H, 3.0)])
+        P = np.ones((2, H))
+        S, _ = T.sample_paths(Y, P, np.array([H, H]), np.array([0.9, 0.1]), 5000,
+                              np.random.default_rng(2))
+        assert abs((S[:, 0] == 3.0).mean() - 0.1) < 0.02
+
+
+class TestTierReweight:
+    def test_matches_calibrated_tiers(self):
+        comps = pd.DataFrame({"similarity": [0.9, 0.8, 0.7, 0.6],
+                              "tier": ["Elite", "Bust", "Bust", "Starter"]})
+        cal = {"Elite": 0.05, "All-Star": 0.0, "Starter": 0.15, "Platoon-Bench": 0.0,
+               "Bust": 0.80}
+        w, missing = T.tier_reweight(comps, cal)
+        assert w.sum() == pytest.approx(1.0)
+        assert w[0] == pytest.approx(0.05)
+        assert w[1] + w[2] == pytest.approx(0.80)
+        assert missing == {}
+
+    def test_missing_tier_reported(self):
+        comps = pd.DataFrame({"similarity": [0.9, 0.8], "tier": ["Bust", "Bust"]})
+        cal = {"Elite": 0.1, "Bust": 0.9}
+        w, missing = T.tier_reweight(comps, cal)
+        assert missing == {"Elite": 0.1}
+        assert w.sum() == pytest.approx(0.9)
+
+
+class _StubCM:
+    pool_meta = {"Draft+2": pd.DataFrame({"player_id": [99], "year": [2010],
+                                          "tier": ["Elite"]})}
+
+
+class TestProspectDraws:
+    def _ctx(self):
+        # comp 1 (pid 1 -> mlbam 11) drafted 2010, 4 WAR/yr 2013-2016
+        bat = [(1, 11, y, 4.0, 600) for y in range(2013, 2017)]
+        bat += [(2, 22, y, 8.0, 600) for y in range(2013, 2020)]
+        h = _hist(bat)
+        return T.ProspectContext("hitter", h, {1: 11, 2: 22, 99: 22}, {1: 2010, 2: 2010, 99: 2010},
+                                 2027, comp_model=_StubCM())
+
+    def test_draft_aligned_paths(self):
+        ctx = self._ctx()
+        comps = pd.DataFrame({"player_id": [1], "year": [2012], "tier": ["Starter"],
+                              "similarity": [1.0]})
+        proj = {"comps": comps, "tier_probs": {"Starter": 1.0}}
+        # prospect drafted 2024 -> first projected season 2027 is draft+3,
+        # i.e. comp season 2013 (draft 2010 + 3).
+        row = pd.Series({"dev_stage": "Draft+2", "year": 2026, "effective_draft_year": 2024})
+        S, PL = T.prospect_draws(proj, row, ctx, np.random.default_rng(0), n_draws=50)
+        assert (S[:, :4] == 4.0).all() and (S[:, 4:] == 0).all()
+        assert (PL[:, :4] == 1).all()
+
+    def test_missing_tier_uses_library(self):
+        ctx = self._ctx()
+        comps = pd.DataFrame({"player_id": [1], "year": [2012], "tier": ["Starter"],
+                              "similarity": [1.0]})
+        proj = {"comps": comps, "tier_probs": {"Starter": 0.5, "Elite": 0.5}}
+        row = pd.Series({"dev_stage": "Draft+2", "year": 2026, "effective_draft_year": 2024})
+        S, _ = T.prospect_draws(proj, row, ctx, np.random.default_rng(0), n_draws=2000)
+        assert abs((S[:, 0] == 8.0).mean() - 0.5) < 0.05
+
+
+# ---------------------------------------------------------------------------
+# Routing / blend / corrections / summaries
+# ---------------------------------------------------------------------------
+
+class TestBlend:
+    def test_ramp(self):
+        r = {"hitter": (100.0, 600.0)}
+        assert T.ramp_weight("hitter", 0, r) == 0.0
+        assert T.ramp_weight("hitter", 350, r) == pytest.approx(0.5)
+        assert T.ramp_weight("hitter", 5000, r) == 1.0
+
+    def test_mixture_share(self):
+        H = HORIZON
+        pros = (np.zeros((1000, H)), np.zeros((1000, H)))
+        mlb = (np.ones((1000, H)), np.ones((1000, H)))
+        S, PL = T.blend_draws(pros, mlb, 0.3, np.random.default_rng(0), 1000)
+        assert S.shape == (1000, H)
+        assert (S[:, 0] == 1).mean() == pytest.approx(0.3, abs=0.001)
+
+    def test_ends(self):
+        a = (np.zeros((5, HORIZON)), np.zeros((5, HORIZON)))
+        b = (np.ones((5, HORIZON)), np.ones((5, HORIZON)))
+        assert T.blend_draws(a, b, 0.0, np.random.default_rng(0), 5) is a
+        assert T.blend_draws(a, b, 1.0, np.random.default_rng(0), 5) is b
+        assert T.model_source(0) == "prospect" and T.model_source(1) == "mlb"
+        assert T.model_source(0.4) == "blend"
+
+    def test_bands_from_summed_draws(self):
+        # two independent years: quantile of the sum != sum of quantiles
+        rng = np.random.default_rng(0)
+        S = np.zeros((4000, HORIZON))
+        S[:, 0] = rng.choice([0.0, 4.0], 4000)
+        S[:, 1] = rng.choice([0.0, 4.0], 4000)
+        s = T.summarize(S, (S != 0).astype(float))
+        assert s["roc"]["p50"] == pytest.approx(4.0)
+        assert s["war3"]["p90"] == pytest.approx(8.0)
+        assert s["p_active"][0] == pytest.approx(0.5, abs=0.05)
+
+    def test_corrections_roundtrip(self):
+        ident = {"x": np.array([1.0, 2.0]), "y": np.array([1.0, 2.0])}
+        half = {"x": np.array([1.0, 10.0]), "y": np.array([0.5, 5.0])}
+        c = T.Corrections(prospect={"hitter": {"x": np.array([0.1, 1.0]),
+                                               "y": np.array([0.05, 2.0])}},
+                          mlb={"hitter": [ident, ident, ident, half]})
+        c2 = T.Corrections.from_json(json.loads(json.dumps(c.to_json())))
+        assert c2.mlb_target(2.0, 24, "hitter") == pytest.approx(2.0)
+        assert c2.mlb_target(4.0, 36, "hitter") == pytest.approx(2.0)
+        assert c2.mlb_target(4.0, 30, "pitcher") is None
+        assert c2.prospect_target(1.0, "hitter") == pytest.approx(2.0)
+        assert c2.prospect_target(2.0, "hitter") == pytest.approx(3.0)  # additive tail
+
+    def test_apply_mlb_tilts_old_players_down(self):
+        half = {"x": np.array([1.0, 10.0]), "y": np.array([0.5, 5.0])}
+        c = T.Corrections(mlb={"hitter": [half] * 4}, player_type="hitter")
+        rng = np.random.default_rng(0)
+        S = np.vstack([np.zeros((500, HORIZON)), np.full((500, HORIZON), 0.8)])
+        PL = (S != 0).astype(float)
+        S2, PL2 = c.apply_mlb(S, PL, 35, rng)
+        v0 = S[:, :T.MLB_TILT_WINDOW].sum(1).mean()
+        assert S2[:, :T.MLB_TILT_WINDOW].sum(1).mean() == pytest.approx(v0 / 2, rel=0.15)
+        assert ((S2 != 0) == (PL2 != 0)).all()
+
+
+class TestTilt:
+    def test_hits_target_inside_support(self):
+        v = np.random.default_rng(0).choice([0.0, 1.0, 10.0], 1000, p=[0.8, 0.15, 0.05])
+        w = T.tilt_weights(v, 2.0)
+        assert (w * v).sum() == pytest.approx(2.0, abs=1e-3)
+        assert w.sum() == pytest.approx(1.0)
+
+    def test_target_clipped_to_support(self):
+        v = np.array([0.0, 1.0, 2.0])
+        w = T.tilt_weights(v, 50.0)
+        assert (w * v).sum() <= 2.0
+
+    def test_apply_prospect_resamples_own_draws(self):
+        c = T.Corrections(prospect={"hitter": {"x": np.array([0.5, 1.0]),
+                                               "y": np.array([1.0, 2.0])}}, player_type="hitter")
+        S = np.zeros((1000, HORIZON))
+        S[:100, :7] = 1.0     # 7-yr sum 7 on 10% of draws -> mean 0.7
+        PL = (S != 0).astype(float)
+        S2, PL2 = c.apply_prospect(S, PL, np.random.default_rng(0))
+        target = T.calibration_curve([0.5, 1.0], [1.0, 2.0], 0.7)
+        assert S2[:, :7].sum(1).mean() == pytest.approx(target, rel=0.15)
+        assert set(np.unique(S2)) <= {0.0, 1.0}
+        assert ((S2 != 0) == (PL2 != 0)).all()
+
+
+def test_prorate_2020():
+    real = np.ones((2, 5))
+    out = prorate_short_seasons(real, 2017)
+    assert out[0, 3] == pytest.approx(2.7) and out[0, 2] == 1.0
+
+
+def test_mlb_curves_by_age_bucket():
+    rng = np.random.default_rng(0)
+    n = 200
+    ages = np.r_[np.full(n, 24), np.full(n, 36)]
+    proj_level = rng.uniform(0, 10, 2 * n)
+    draws = np.repeat(proj_level[:, None, None], 3, axis=1) * np.ones((1, 1, 50))
+    real = np.zeros((2 * n, HORIZON))
+    real[:, :10] = (proj_level / 10)[:, None] * np.where(ages >= 34, 0.5, 1.0)[:, None]
+    ev = {"frame": pd.DataFrame({"age": ages}), "draws": draws, "real_paths": real,
+          "mean_paths": np.zeros((2 * n, HORIZON)), "n_win": 10, "first": 2010}
+    c = fit_mlb_curves([ev])
+    young, old = c[0], c[3]
+    assert np.allclose(young["y"], young["x"], rtol=0.05)
+    assert np.allclose(old["y"], 0.5 * old["x"], rtol=0.05)
+    assert c[1]["n"] == [0]                 # empty bucket -> identity-ish stub
+
+
+# ---------------------------------------------------------------------------
+# Contract fields + surplus
+# ---------------------------------------------------------------------------
+
+class TestContracts:
+    def test_contract_fields(self):
+        rows = [V.ContractYear(2027, V.STATUS_GUARANTEED, 20e6),
+                V.ContractYear(2028, V.STATUS_GUARANTEED, 22e6),
+                V.ContractYear(2029, V.STATUS_CLUB_OPTION, 18e6, buyout=2e6),
+                V.ContractYear(2030, V.STATUS_FREE_AGENT)]
+        cf = SN.contract_fields(rows, 2027)
+        assert cf["status"] == "guaranteed"
+        assert cf["guaranteed_through"] == 2028
+        assert cf["guaranteed_remaining_m"] == pytest.approx(44.0)
+        assert cf["fa_eligible_season"] == 2030
+        assert cf["options"] == ["2029 club option $18.0M ($2.0M buyout)"]
+
+    def test_no_next_season_row_is_free_agent(self):
+        cf = SN.contract_fields([V.ContractYear(2026, V.STATUS_GUARANTEED, 5e6)], 2027)
+        assert cf["status"] == "free_agent" and cf["fa_eligible_season"] is None
+
+    def test_surplus_contract_and_free_agent(self):
+        S = np.full((200, HORIZON), 2.0)
+        PL = np.ones_like(S)
+        rows = [V.ContractYear(2027, V.STATUS_GUARANTEED, 6e6),
+                V.ContractYear(2028, V.STATUS_FREE_AGENT)]
+        s, _ = SN.surplus_for(S, PL, 2027, rows, modeled_control=False, service=6.0)
+        assert s["surplus_m"]["p50"] == pytest.approx(16.0 - 6.0)
+        assert s["horizon_through"] == 2027 and s["cost_m"] == pytest.approx(6.0)
+        fa, _ = SN.surplus_for(S, PL, 2027, [], modeled_control=False, service=6.0)
+        assert fa["surplus_m"]["p50"] == 0 and fa["horizon_through"] == 2026
+
+    def test_modeled_control_groups_by_debut(self):
+        S = np.zeros((100, HORIZON))
+        PL = np.zeros_like(S)
+        S[:50, 2:] = 3.0             # half debut in 2029
+        PL[:50, 2:] = 1.0            # half never debut
+        s, fa = SN.surplus_for(S, PL, 2027, [], modeled_control=True, service=0.0)
+        assert fa == 2035            # 2029 debut + 6 control years
+        assert s["horizon_through"] == 2034
+        assert s["surplus_m"]["p10"] == 0.0
+        assert s["surplus_m"]["p90"] > 0
+
+
+def test_helpers():
+    assert SN.player_key(660271, 5) == "m660271"
+    assert SN.player_key(9_500_001, 5) == "p5"
+    assert SN.player_key(None, 5) == "p5"
+    assert SN.name_search(" Peña ") == "pena"
+    assert SN.service_display(2.5)["display"] == "2.086"
+    assert SN.season_age(date(2000, 7, 1), 2027) == 26
+    assert SN.season_age(date(2000, 6, 30), 2027) == 27
+    assert SN.map_level("Rookie", "Dominican Summer League") == "DSL"
+    assert SN.map_level("Rookie", "Arizona Complex League") == "CPX"
+    assert SN.hitter_position("2B/SS", None) == "2B"
+    assert SN.hitter_position("OF", "CF") == "CF"
+
+
+# ---------------------------------------------------------------------------
+# Ranks + snapshot write
+# ---------------------------------------------------------------------------
+
+def _item(key, roc, war3, surplus):
+    def b(v):
+        return {"p10": v - 1, "p50": v, "p90": v + 1}
+
+    row = {"id": key, "name": key, "position": "SS", "player_type": "hitter", "age": 25.0,
+           "org": "PIT", "level": "MLB", "status": "mlb", "contract_status": "arb",
+           "service_time": SN.service_display(3.1), "roc_war": b(roc), "war_3yr": b(war3),
+           "surplus_m": b(surplus), "model_source": "mlb"}
+    extra = {"mlb_model_weight": 1.0, "contract": {}, "surplus": {}}
+    return {"row": row, "detail_extra": extra, "past": [], "comps": [], "comps_k": 100,
+            "projected": [{"season": 2027, "age": 26, "p10": 0.0, "p50": 1.0, "p90": 2.0,
+                           "p_active": 0.9}], "player_id": None, "mlbam": None}
+
+
+def test_rank_ties_break_on_roc_then_id():
+    items = [_item("b", 10, 5, 1), _item("a", 10, 5, 1), _item("c", 20, 5, 1)]
+    SN.rank_population(items)
+    r = {it["row"]["id"]: it["row"]["ranks"] for it in items}
+    assert r["c"]["roc_war"] == 1 and r["a"]["roc_war"] == 2 and r["b"]["roc_war"] == 3
+    assert r["c"]["war_3yr"] == 1 and r["a"]["war_3yr"] == 2
+
+
+def test_write_snapshot_flips_current_and_deltas():
+    from diamond_projections.models import Base
+
+    eng = create_engine("sqlite://")
+    Base.metadata.create_all(eng)
+    items = [_item("m1", 10, 5, 1), _item("m2", 20, 6, 2)]
+    SN.rank_population(items)
+    SN.write_snapshot(eng, items, {"model_version": "t"}, date(2026, 11, 12))
+    items2 = [_item("m1", 30, 7, 3), _item("m2", 20, 6, 2), _item("m3", 1, 1, 1)]
+    SN.rank_population(items2)
+    s2 = SN.write_snapshot(eng, items2, {"model_version": "t"}, date(2026, 11, 13))
+    with eng.connect() as c:
+        cur = c.execute(text("select id from projection_snapshots where is_current=1")).all()
+        assert cur == [(s2,)]
+        rows = {k: (d, dj) for k, d, dj in c.execute(text(
+            "select player_key, rank_delta_roc, detail_json from player_projections "
+            "where snapshot_id=:s"), {"s": s2})}
+        assert rows["m1"][0] == 1          # 2 -> 1
+        assert rows["m2"][0] == -1         # 1 -> 2
+        assert rows["m3"][0] is None       # new
+        assert json.loads(rows["m1"][1])["rank_delta"] == 1
+        n_pts = c.execute(text("select count(*) from player_trajectory_points "
+                               "where snapshot_id=:s"), {"s": s2}).scalar()
+        assert n_pts == 3
+    # retention: keep=1 prunes the older snapshot's rows
+    SN.write_snapshot(eng, items2, {"model_version": "t"}, date(2026, 11, 14), keep_snapshots=1)
+    with eng.connect() as c:
+        assert c.execute(text("select count(*) from projection_snapshots")).scalar() == 1
+        assert c.execute(text("select count(distinct snapshot_id) from player_projections")).scalar() == 1

@@ -267,6 +267,7 @@ class MLBCompModel:
             paths = paths + self.anchor_strength * gap[:, None] * played
         draw = rng.choice(len(paths), size=n_samples, p=pw / pw.sum())
         S = paths[draw]
+        played_S = played[draw]
         roc = S.sum(axis=1)
         nxt3 = S[:, :3].sum(axis=1)
         q = [0.1, 0.5, 0.9]
@@ -285,6 +286,7 @@ class MLBCompModel:
                 float(p10), float(p50), float(p90))
         if return_samples:
             out["samples"] = S
+            out["played_samples"] = played_S   # 1 = draw has an MLB line that year
         return out
 
 

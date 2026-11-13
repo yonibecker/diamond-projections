@@ -167,6 +167,17 @@ fi
     echo "--- prebuild-prospects"
     $PY -m diamond_projections.cli prebuild-prospects || \
       echo "prebuild-prospects failed (non-fatal); app will fall back to live build"
+
+    # Front-office snapshot (Phase 2): project every current player
+    # through the unified trajectory layer and write one ranking run to
+    # the projection_snapshots tables the API serves. Runs after the
+    # prospect artifacts + prebuilt table are fresh. Non-fatal: on
+    # failure the previous snapshot stays is_current. The walk-forward
+    # correction factors (data/validation/trajectory_corrections.json)
+    # are refit only on demand via `validate-trajectory`.
+    echo "--- build-snapshot"
+    $PY -m diamond_projections.cli build-snapshot || \
+      echo "build-snapshot failed (non-fatal); API keeps the previous snapshot"
   else
     # Daily path still needs to clear the cache so feature rebuilds
     # pick up freshly recomputed factors.
