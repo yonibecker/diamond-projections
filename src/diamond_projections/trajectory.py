@@ -334,7 +334,12 @@ def model_source(w: float) -> str:
     return "blend"
 
 
-MLB_AGE_BUCKETS = ((0, 26), (27, 29), (30, 33), (34, 99))
+# ≤26 and 27-29 used to be separate buckets. Their curves were noise (on
+# the 2012↔2016 cross-check neither beat the uncorrected model), and the
+# split put a cliff at 27: the same raw projection of 30 → 35 at age 26
+# but 24 at age 27. Pooled they validate the same and the cliff is gone.
+# The 30+ buckets cut over-projection in both directions and stay.
+MLB_AGE_BUCKETS = ((0, 29), (30, 33), (34, 99))
 PROSPECT_TILT_WINDOW = 7
 MLB_TILT_WINDOW = 10
 
@@ -448,8 +453,14 @@ class Corrections:
         d = d or {}
         pros = {k: {"x": np.asarray(v["x"]), "y": np.asarray(v["y"])}
                 for k, v in (d.get("prospect") or {}).items() if v}
-        mlb = {k: [{"x": np.asarray(c["x"]), "y": np.asarray(c["y"])} for c in v["curves"]]
-               for k, v in (d.get("mlb") or {}).items() if v}
+        mlb = {}
+        for k, v in (d.get("mlb") or {}).items():
+            if not v:
+                continue
+            if [tuple(b) for b in v["age_buckets"]] != list(MLB_AGE_BUCKETS):
+                raise ValueError(f"corrections fit for age buckets {v['age_buckets']}, "
+                                 f"code expects {MLB_AGE_BUCKETS}; rerun validate-trajectory")
+            mlb[k] = [{"x": np.asarray(c["x"]), "y": np.asarray(c["y"])} for c in v["curves"]]
         return cls(pros, mlb)
 
 
