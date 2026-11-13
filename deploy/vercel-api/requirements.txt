@@ -1,0 +1,4 @@
+# The API needs only these; the pipeline's pandas / sklearn stay out.
+fastapi>=0.115
+sqlalchemy>=2.0
+python-dotenv>=1.0

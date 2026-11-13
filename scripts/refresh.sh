@@ -204,6 +204,12 @@ fi
       echo "build-snapshot failed (non-fatal); API keeps the previous snapshot"
   fi
 
+  # 6b. Push the new snapshot to the live API (Vercel). Non-fatal, and a
+  #     no-op without a Vercel login; the site keeps the previous data.
+  echo "--- deploy_vercel --api-only"
+  "$PROJECT_DIR/scripts/deploy_vercel.sh" --api-only || \
+    echo "deploy_vercel failed (non-fatal); live site keeps the previous snapshot"
+
   # 7. Snapshot a version stamp so every projection can be traced back.
   STAMP_FILE="$PROJECT_DIR/data/refresh_stamp.txt"
   GIT_SHA="$(git -C "$PROJECT_DIR" rev-parse --short HEAD 2>/dev/null || echo unknown)"

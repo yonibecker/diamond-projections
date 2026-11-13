@@ -65,6 +65,25 @@ during the rebuild, since this is the offseason.
 4. FastAPI backend.
 5. Next.js front end (Rankings + Methodology).
 6. Deploy (Vercel UI + hosted API, keeping the GH-release DB snapshot).
+   **Done 2026-11-13**, for internal use with no login:
+   - Site: <https://diamond-projections.vercel.app>.
+   - API: <https://diamond-projections-api.vercel.app/v1>, a Vercel
+     FastAPI function (`deploy/vercel-api/index.py`) that bundles a
+     current-snapshot-only SQLite file (`scripts/build_api_db.py`,
+     ~58 MB).
+   - `scripts/deploy_vercel.sh` deploys both. `refresh.sh` runs it with
+     `--api-only` after `build-snapshot`; it is a no-op without a Vercel
+     login. Both projects are on the yonibecker Hobby team, deployed from
+     this Mac, not from git.
+   - Gotchas:
+     - The FastAPI preset needs `app` in a root `index.py`. A
+       `vercel.json` rewrite to `api/index.py` 404'd every route.
+     - The production alias lags a deploy by a few seconds, so the script
+       polls `/v1/meta`.
+     - The first site build failed once on a transient Google Fonts fetch
+       in `next/font`; a retry passed.
+     - `vercel link` writes `web/.env.local` with an OIDC token. Delete
+       it; nothing here needs it.
 
 **Phase 2 → Phase 4 handoff: snapshot tables** (`models.py`, Alembic
 `b7e2d4c6a8f1`). Phase 2 writes one complete ranking run per
