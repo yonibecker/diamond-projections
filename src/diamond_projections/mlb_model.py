@@ -69,6 +69,14 @@ GATED_WEIGHTS = {
     "hitter": {"oaa": 1.0, "injury": 0.5, "statcast": 0.8},
     "pitcher": {"injury": 0.7, "statcast": 0.8},
 }
+# MiLB level shift (hitters). The comp search sees only the MLB line, so a
+# 42-PA call-up after 588 strong AA PA projects like any 42-PA call-up.
+# Each played forward season of the query's paths is shifted by
+#   DEFAULT_MILB_SHIFT * milb_share_y0 * z(milbe_woba_y0)
+# WAR, where z is standardized over pool rows with MiLB time (clipped
+# to ±3). Full-season MLBers (share 0) are untouched. Pitchers: no
+# MiLB shift (FIP and K/BB variants were noise in walk-forward).
+DEFAULT_MILB_SHIFT = 0.3          # swept 0-0.6 on as-of 2012+2016; 2019 held out
 _MAX_HOPS = 4
 # Tuned on as-of 2012 + 2016 only (scripts/sweep_mlb_comp.py); 2019/2022 held out.
 DEFAULT_ANCHOR = 0.8
@@ -101,7 +109,8 @@ class MLBCompModel:
 
     def __init__(self, player_type: str, feature_weights: dict | None = None,
                  gated_weights: dict | None = None,
-                 anchor_strength: float = DEFAULT_ANCHOR):
+                 anchor_strength: float = DEFAULT_ANCHOR,
+                 milb_shift: float | None = None):
         if player_type not in ("hitter", "pitcher"):
             raise ValueError(player_type)
         self.player_type = player_type
@@ -115,6 +124,8 @@ class MLBCompModel:
         # 0 = raw comp futures; 1 = shift every *played* comp season by the
         # full Marcel-level gap between query and comp.
         self.anchor_strength = anchor_strength
+        self.milb_shift = (0.0 if player_type == "pitcher" else
+                           DEFAULT_MILB_SHIFT if milb_shift is None else milb_shift)
         self.fitted = False
 
     # ------------------------------------------------------------------
@@ -151,6 +162,11 @@ class MLBCompModel:
         vol = pool["raw_vol_0"].to_numpy(float)
         self.mean_rate = float(pool["raw_war_0"].to_numpy(float).sum() / max(vol.sum(), 1.0))
         self.level = marcel_level(pool, self.player_type, self.mean_rate)
+        self.milb_stats = None
+        if "milbe_woba_y0" in pool.columns:
+            w = pool.loc[pool["milb_share_y0"] > 0, "milbe_woba_y0"].dropna()
+            if len(w) > 1:
+                self.milb_stats = (float(w.mean()), float(w.std()) or 1.0)
         keep = ["fg_id", "name", "anchor_year", "age", "position_group",
                 "war_y0", "retired"]
         self.meta = pool[[c for c in keep if c in pool.columns]].reset_index(drop=True)
@@ -249,6 +265,18 @@ class MLBCompModel:
         played = np.where(np.isnan(played), 0.0, played)
         return paths, played, pw, owner
 
+    def milb_level_shift(self, row: pd.Series) -> float:
+        """WAR added to each played forward season for the anchor season's
+        MiLB line (see ``DEFAULT_MILB_SHIFT``); 0 when it doesn't apply."""
+        gamma = getattr(self, "milb_shift", 0.0)      # pickles predating it
+        stats = getattr(self, "milb_stats", None)
+        share = row.get("milb_share_y0", np.nan)
+        woba = row.get("milbe_woba_y0", np.nan)
+        if not gamma or stats is None or not (share > 0) or not np.isfinite(woba):
+            return 0.0
+        z = float(np.clip((woba - stats[0]) / stats[1], -3.0, 3.0))
+        return gamma * float(share) * z
+
     def project(self, row: pd.Series, n_comps: int = DEFAULT_N_COMPS, n_samples: int = 1000,
                 seed: int = 0, return_samples: bool = False) -> dict:
         """Forward WAR-by-year distribution and derived summaries."""
@@ -265,7 +293,10 @@ class MLBCompModel:
                                          self.mean_rate)[0])
             gap = q_level - self.level[idx][owner]
             paths = paths + self.anchor_strength * gap[:, None] * played
-        draw = rng.choice(len(paths), size=n_samples, p=pw / pw.sum())
+        shift = self.milb_level_shift(row)
+        if shift:
+            paths = paths + shift * played
+        draw =rng.choice(len(paths), size=n_samples, p=pw / pw.sum())
         S = paths[draw]
         played_S = played[draw]
         roc = S.sum(axis=1)

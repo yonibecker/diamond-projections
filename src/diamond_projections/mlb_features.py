@@ -45,6 +45,7 @@ SHORT_SEASON_SCALE = {2020: 162.0 / 60.0}   # volume proration for features
 OAA_FIRST_YEAR = 2016
 INJURY_FIRST_YEAR = 2011     # need anchor-1 coverage; IL feed starts 2010
 STATCAST_FIRST_YEAR = 2015
+MILB_FIRST_YEAR = 2005       # MiLB seasons in the DB start in 2005
 
 HITTER_FEATURES = [
     "age", "service_years", "career_war_to_date",
@@ -69,6 +70,14 @@ PITCHER_GATED = {
     "injury": ["il_days_2y_log", "il_count_2y"],
     "statcast": ["sc_avg_fb_velo", "sc_xwoba_allowed"],
 }
+# Hitters only: the anchor season's MiLB line. Not distance features
+# (tested as gated comp features and rejected); mlb_model uses them for
+# the MiLB level shift. ``milb_share_y0`` is the MiLB share of the
+# season's PA (0 = whole season in MLB; NaN before 2005, when the DB has
+# no MiLB seasons). ``milbe_woba_y0`` is the MiLBe-translated wOBA, NaN
+# without MiLB PA. MiLBe values are not on the absolute MLB scale (AAA
+# wOBA x0.79), so they are only compared with other MiLBe values.
+MILB_COLS = ["milb_share_y0", "milbe_woba_y0"]
 TARGET_COLS = [f"war_y{k}" for k in range(1, HORIZON + 1)]
 PLAYED_COLS = [f"played_y{k}" for k in range(1, HORIZON + 1)]
 
@@ -103,7 +112,49 @@ def load_side_tables(con=None) -> dict[str, pd.DataFrame]:
         "select p.mlb_id as mlbam_id, s.year, s.avg_fb_velo as sc_avg_fb_velo, "
         "s.xwoba_allowed as sc_xwoba_allowed "
         "from statcast_pitching s join players p on p.id = s.player_id", con)
+    out["milb_bat"] = load_milb_batting(con)
     return out
+
+
+def load_milb_batting(con=None) -> pd.DataFrame:
+    """Per (mlbam_id, year) MiLB PA and PA-weighted MiLBe wOBA.
+
+    Same translation as the prospect features: park-neutral wOBA times
+    the (league, year) batting factor, with the level fallback. College
+    and MLB rows are excluded.
+    """
+    from diamond_projections.metrics import BattingLine, calc_woba
+    from diamond_projections.milbe import (get_factor_with_level_fallback,
+                                           load_league_season_factors,
+                                           load_level_year_factors)
+    from diamond_projections.park_factors import park_factor
+
+    con = con or engine
+    lf = load_league_season_factors().get("batting", {})
+    lv = load_level_year_factors().get("batting", {})
+    b = pd.read_sql(
+        "select p.mlb_id as mlbam_id, s.year, s.league, s.level, s.team, b.pa, b.ab, "
+        "b.hits, b.doubles, b.triples, b.home_runs, b.walks, b.strikeouts, b.hbp "
+        "from seasons s join players p on p.id = s.player_id "
+        "join batting_stats b on b.season_id = s.id "
+        "where s.level not in ('MLB', 'College') and p.mlb_id is not null "
+        f"and s.year >= {MILB_FIRST_YEAR} and b.pa > 0", con)
+    if len(b):
+        b["woba"] = [calc_woba(BattingLine(
+            pa=int(r.pa), ab=int(r.ab or 0), hits=int(r.hits or 0),
+            doubles=int(r.doubles or 0), triples=int(r.triples or 0),
+            home_runs=int(r.home_runs or 0), walks=int(r.walks or 0),
+            strikeouts=int(r.strikeouts or 0), hbp=int(r.hbp or 0)), year=int(r.year))
+            / (park_factor(r.team) or 1.0) for r in b.itertuples()]
+        b["milbe"] = b["woba"] * [
+            get_factor_with_level_fallback(lf, lv, r.league, r.level, int(r.year))
+            for r in b.itertuples()]
+        b["wx"] = b["milbe"] * b["pa"]
+        b = (b.dropna(subset=["wx"]).groupby(["mlbam_id", "year"], as_index=False)
+             .agg(milb_pa=("pa", "sum"), wx=("wx", "sum")))
+        b["milbe_woba"] = b["wx"] / b["milb_pa"]
+        b = b.drop(columns="wx")
+    return b
 
 
 # ---------------------------------------------------------------------------
@@ -208,6 +259,10 @@ def build_mlb_pool(
     inj = _index_side(side.get("injury"), data_through)
     sc = _index_side(side.get("sc_bat" if player_type == "hitter" else "sc_pit"),
                      data_through)
+    milb = _index_side(side.get("milb_bat"), data_through)
+    # No MiLB table at all (old side dicts / caches): leave the columns NaN
+    # so the shift never fires, rather than reading every row as "share 0".
+    has_milb = bool(milb)
 
     rows = []
     for fg_id, seasons in by_player.items():
@@ -232,6 +287,8 @@ def build_mlb_pool(
                 continue
             row = _features(player_type, seasons, t, cum_war, m)
             row.update(_gated(player_type, m["mlbam_id"], t, oaa, inj, sc, seasons))
+            if player_type == "hitter":
+                row.update(_milb(m["mlbam_id"], t, s0, milb if has_milb else None))
             row.update(_targets(seasons, t, data_through, retired))
             row.update(dict(fg_id=fg_id, mlbam_id=m["mlbam_id"], name=m["name"],
                             anchor_year=t, debut_year=int(m["debut_year"]),
@@ -359,6 +416,21 @@ def _gated(player_type, mlbam_id, t, oaa, inj, sc, seasons) -> dict:
     for c in cols:
         v = r.get(c) if r is not None else None
         f[c] = np.nan if v is None else float(v)
+    return f
+
+
+def _milb(mlbam_id, t, s0, milb) -> dict:
+    """Hitter's anchor-season MiLB share and MiLBe wOBA (``MILB_COLS``)."""
+    f = {c: np.nan for c in MILB_COLS}
+    mid = None if mlbam_id is None or pd.isna(mlbam_id) else int(mlbam_id)
+    if milb is None or mid is None or t < MILB_FIRST_YEAR:
+        return f
+    r = milb.get((mid, t))
+    mv = float(s0.get("pa") or 0.0)
+    lv = float(r["milb_pa"]) if r is not None else 0.0
+    if r is not None:
+        f["milbe_woba_y0"] = float(r["milbe_woba"])
+    f["milb_share_y0"] = lv / (lv + mv) if (lv + mv) > 0 else np.nan
     return f
 
 
