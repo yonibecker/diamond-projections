@@ -293,7 +293,8 @@ at whichever offset hits 2020.
     stars' tails (Soto RoC p50 14.8 at 28, Judge 5.8), so it was
     replaced.
 - **Fix: the same tilt as prospects.** One isotonic 10-yr curve per age
-  bucket (≤26 / 27-29 / 30-33 / 34+) is applied to each player's MLB
+  bucket (originally ≤26 / 27-29 / 30-33 / 34+; now ≤29 / 30-33 / 34+,
+  see below) is applied to each player's MLB
   draws. Fit on as-of 2012, checked on 2016:
   - Hitters: next-3 RMSE 3.09 → 3.02 (bias +0.24 → −0.24); 10-yr RMSE
     7.53 → 7.34 (bias +0.80 → −0.29).
@@ -305,6 +306,27 @@ at whichever offset hits 2020.
     projection-level effect, now corrected on average.
   - Still weak: 34+ (n≈40-70 per year) and anything past 10 seasons,
     which no cohort observes.
+- **Buckets merged to ≤29 / 30-33 / 34+ (2026-11-12 vet fix).** The
+  separate ≤26 and 27-29 curves caused a cliff at 27: the same raw 10-yr
+  projection of 30 came out as 35 at age 26 and 24 at age 27, which
+  pulled down prime-age stars (Soto, at age 27, was cut from a raw 20 to
+  15).
+  - On the two-way cross-check (fit 2012 → check 2016, and fit 2016 →
+    check 2012), neither ≤29 curve beat the uncorrected model; they
+    differed by noise of about 0.1 RMSE. The 30+ curves cut 10-yr RMSE
+    in both directions, for both hitters and pitchers, so they stay.
+  - The pooled ≤29 curve validates the same as the split one. Blend
+    next-3 RMSE: hitters 3.11 → 3.12, pitchers 2.23 → 2.20.
+  - `Corrections.from_json` now refuses a corrections file fit with a
+    different bucket layout.
+  - **Tested and rejected:** lowering the weight on last season.
+    Configs tried: `war_y0` 2 → 1 or 0.5 (with `war_ym1` raised), and
+    lighter y0 volume weights. Next-3/10-yr RMSE moved ±0.03 and ρ
+    ±0.005. The "down-year players rebound" residual flips sign between
+    cohorts.
+  - Vlad Jr.'s and Soto's low numbers are mostly the data: both had down
+    2026s. Proven 27-29 hitters in the 2012 and 2016 cohorts realized
+    about 14-16 fWAR over the next 10 years.
 - **Same scale at the seam.** On the same early-career players (both
   models, corrected), mean next-3 is:
   - hitters: prospect 2.55, MLB 2.51, realized 2.52;

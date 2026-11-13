@@ -203,7 +203,7 @@ class TestBlend:
         half = {"x": np.array([1.0, 10.0]), "y": np.array([0.5, 5.0])}
         c = T.Corrections(prospect={"hitter": {"x": np.array([0.1, 1.0]),
                                                "y": np.array([0.05, 2.0])}},
-                          mlb={"hitter": [ident, ident, ident, half]})
+                          mlb={"hitter": [ident, ident, half]})
         c2 = T.Corrections.from_json(json.loads(json.dumps(c.to_json())))
         assert c2.mlb_target(2.0, 24, "hitter") == pytest.approx(2.0)
         assert c2.mlb_target(4.0, 36, "hitter") == pytest.approx(2.0)
@@ -265,10 +265,22 @@ def test_mlb_curves_by_age_bucket():
     ev = {"frame": pd.DataFrame({"age": ages}), "draws": draws, "real_paths": real,
           "mean_paths": np.zeros((2 * n, HORIZON)), "n_win": 10, "first": 2010}
     c = fit_mlb_curves([ev])
-    young, old = c[0], c[3]
+    young, old = c[0], c[-1]
     assert np.allclose(young["y"], young["x"], rtol=0.05)
     assert np.allclose(old["y"], 0.5 * old["x"], rtol=0.05)
     assert c[1]["n"] == [0]                 # empty bucket -> identity-ish stub
+
+
+def test_no_age_bucket_cliff_before_30():
+    # 26 and 27 used to get different curves (a ~45% jump at one birthday)
+    assert len({T.age_bucket_index(a) for a in range(20, 30)}) == 1
+
+
+def test_corrections_reject_stale_bucket_layout():
+    d = {"mlb": {"hitter": {"age_buckets": [[0, 26], [27, 29], [30, 33], [34, 99]],
+                            "curves": [{"x": [1.0], "y": [1.0]}] * 4}}}
+    with pytest.raises(ValueError, match="age buckets"):
+        T.Corrections.from_json(d)
 
 
 # ---------------------------------------------------------------------------
