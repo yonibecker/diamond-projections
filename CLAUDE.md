@@ -96,26 +96,41 @@ the data. Rejected sources:
 - The legacy prospect calculator `value_projection` ($10M/WAR, behind
   `diamond value`) is untouched in the same module.
 
-**Coverage, honestly: 1 of 30 teams so far.** FanGraphs is behind
-Cloudflare. After the first few requests on 2026-11-12, every page
-(including the prospect board `amateur_ingest` uses) returned an
-interactive challenge. The ingest recognizes the challenge, stops,
-and reports the blocked teams; it does not try to bypass it. Rows
-actually ingested come from the Yankees page only:
-- 22 players and 129 contract-season rows.
-- 22/22 players (100%) matched to `players.mlb_id`.
-- 2027+ status mix: 18 guaranteed, 40 arb (9 with an FG salary
-  projection, 31 left for WAR-share modeling), 11 pre-arb
-  (league-min modeled), 1 club option, 3 opt-out, 21 FA markers.
+**Coverage: 30 of 30 teams (2026-11-12), from browser-saved pages.**
+FanGraphs is behind Cloudflare. After the first few scripted requests
+on 2026-11-12, every page returned an interactive challenge, including
+the prospect board `amateur_ingest` uses. The ingest recognizes the
+challenge, stops, and reports the blocked teams; it does not try to
+bypass it. Polite retries at 18:22, 18:35 and 18:57 PT were all
+challenged.
 
-Retries were polite single requests at ~18:22 and ~18:35, then an
-attempt at 18:57 PT with 15s spacing that stops at the first
-challenge. All were still challenged. Missing: all fields for the
-other 29 clubs (Angels through White Sox). To fill them, re-run
-`diamond ingest-contracts` when the challenge clears. Or save the 29
-pages from a browser as `<slug>.html` and run `--from-dir`. Every row
-carries `source` and `as_of`, so a later mixed-source fill stays
-traceable.
+The user then saved all 30 payroll pages from their own browser, and
+they were ingested with `--from-dir`:
+- 680 players and 3,480 contract-season rows (2025-2035).
+- 680/680 players (100%) matched to `players.mlb_id`.
+- 0 rows skipped.
+- 2027+ status mix:
+  - 1,350 arb seasons. 269 have an FG salary projection; the rest are
+    left for WAR-share modeling.
+  - 603 free-agent markers.
+  - 560 guaranteed.
+  - 360 pre-arb, at modeled league minimum.
+  - 78 club options, 20 opt-outs, 15 player options, 11 mutual
+    options, 10 vesting options.
+
+**How to save pages for a refresh:**
+- Open `view-source:https://www.fangraphs.com/roster-resource/payroll/<slug>`,
+  then Cmd+S as `<slug>.html`. `--from-dir` unwraps Chrome's
+  view-source format.
+- Don't click from one RosterResource page to another and then save.
+  FG navigates client-side, so the embedded `__NEXT_DATA__` stays the
+  first page's (e.g. a depth chart) and has no contracts.
+- Seven 2027 label variants are mapped in `_TYPE_MAP`. `NOT 40 MAN`
+  (5 rows, e.g. outrighted or restricted-list players still owed
+  money) is treated as guaranteed; `raw_type` keeps the label.
+
+Every row carries `source` and `as_of`, so a later mixed-source fill
+stays traceable.
 
 **Alternative-source survey (2026-11-12): nothing usable for free.**
 - MLB Trade Rumors contract tracker: subscriber-only, and has no
