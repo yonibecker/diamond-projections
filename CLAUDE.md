@@ -108,9 +108,31 @@ actually ingested come from the Yankees page only:
   projection, 31 left for WAR-share modeling), 11 pre-arb
   (league-min modeled), 1 club option, 3 opt-out, 21 FA markers.
 
-To fill the rest, re-run `diamond ingest-contracts` when the
-challenge clears. Or save the 30 pages from a browser as
-`<slug>.html` and run `--from-dir`.
+Retries were polite single requests at ~18:22 and ~18:35, then an
+attempt at 18:57 PT with 15s spacing that stops at the first
+challenge. All were still challenged. Missing: all fields for the
+other 29 clubs (Angels through White Sox). To fill them, re-run
+`diamond ingest-contracts` when the challenge clears. Or save the 29
+pages from a browser as `<slug>.html` and run `--from-dir`. Every row
+carries `source` and `as_of`, so a later mixed-source fill stays
+traceable.
+
+**Alternative-source survey (2026-11-12): nothing usable for free.**
+- MLB Trade Rumors contract tracker: subscriber-only, and has no
+  per-season salaries.
+- The Baseball Cube: a paid dump; its FAQ forbids using the whole DB
+  to support a site.
+- USA Today salary DB: robots.txt blocks Claude and anthropic-ai.
+- Wikipedia: no structured payroll; season pages only mention
+  contracts in prose.
+- MLB StatsAPI transactions: no dollar figures ("signed free agent
+  LF Cody Bellinger").
+- Sportradar: has a salary field, but it's a licensed paid API.
+- Lahman / Chadwick: salaries end in 2016.
+- Kaggle/GitHub CSVs: no clear license, mostly re-scraped Spotrac.
+
+Licensed options if this matters: Sportradar, a Baseball Cube
+extract, or a FanGraphs data agreement.
 
 **Known gaps.**
 - A payroll page lists only players the club controls (~20-30 per
