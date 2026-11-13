@@ -438,12 +438,15 @@ table.rankings {
   background: var(--accent);
   border: 2px solid var(--bg);
 }
-.avatar.has-img, .d-avatar.has-img { overflow: hidden; background: var(--bg-elev-2); }
-.avatar img, .d-avatar img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
-.avatar.has-img { border-radius: 50%; }
-.d-avatar.has-img { border-radius: 50%; }
-.avatar.cmp.has-img { overflow: visible; }
-.avatar.cmp.has-img img { border-radius: 50%; }
+/* MLB headshots are 2:3 portraits; fill the circle and crop to the face. */
+.avatar.has-img, .d-avatar.has-img { position: relative; border-radius: 50%; }
+.avatar img, .d-avatar img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: cover; object-position: 50% 20%;
+  border-radius: 50%;
+  display: block;
+}
 .org-label { display: inline-flex; align-items: center; gap: 4px; vertical-align: bottom; }
 .org-label img { width: 14px; height: 14px; object-fit: contain; flex-shrink: 0; }
 .data-updated {
