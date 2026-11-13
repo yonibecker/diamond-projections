@@ -375,6 +375,28 @@ at whichever offset hits 2020.
   years.
 - Consequence: `blend` rows are rare. The prospect model effectively
   ranks only players with no MLB time.
+- **Re-checked on 7-yr outcomes for elite call-ups (2026-11-12): the fast
+  ramp stays.** This was prompted by Josue De Paula. He hit .303/.401/.547
+  in 588 AA PA at 21 and had a 42-PA call-up. The prospect model gives
+  him RoC 12.0; the MLB model, which sees only MLB lines, gives 1.7.
+  - Holdout prospects with P(MLBer) ≥ 0.5 and a short call-up (<150 PA
+    hitters, <40 IP pitchers), 7-yr fWAR, 2016 and 2019 pooled, with
+    corrections fit on the other cohort:
+    - The prospect model over-projects (bias +2.35 hitters / +2.26
+      pitchers) and ranks worse (ρ 0.21 / 0.20).
+    - The MLB model is close to unbiased (−0.66 / +0.09) and ranks
+      better (ρ 0.39 / 0.40).
+    - A 50/50 mix beats the prospect model but loses to MLB-only.
+  - Longer ramps (to 50-1000 PA) lose on 7-yr RMSE in every cohort.
+  - The elite subgroup (P(MLBer) ≥ 0.7, short call-up) is n=12 hitters,
+    too small to override.
+  - The real fix is giving the MLB model the same-season MiLB line. Its
+    features are MLB-only, so a 42-PA anchor ignores 588 AA PA. Not done
+    yet.
+  - **Shipped instead:** a hitter's position comes from his latest MLB
+    season only if that season had ≥100 PA
+    (`snapshot.latest_mlb_position`). Otherwise it falls back to the
+    MiLB/roster position, so De Paula shows as CF, not DH.
 
 **Surplus, contract and status fields.**
 - **Contract players:** `surplus_value()` runs on the joint draws.

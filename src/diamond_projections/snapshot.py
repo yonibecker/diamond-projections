@@ -140,6 +140,21 @@ def map_level(level: str | None, league: str | None) -> str:
     return "CPX"   # College / unknown: entry level (no enum value for amateur)
 
 
+MIN_POSITION_PA = 100  # latest MLB season must clear this to set a hitter's position
+
+
+def latest_mlb_position(brows: pd.DataFrame) -> str | None:
+    """FG position of the latest MLB season, or None below ``MIN_POSITION_PA``.
+
+    A short call-up's position is noise (De Paula 2026: 11 games at DH, a
+    career CF); the caller then falls back to the MiLB / roster position.
+    """
+    if not len(brows):
+        return None
+    last = brows.sort_values("year").iloc[-1]
+    return last["position"] if float(last["pa"] or 0) >= MIN_POSITION_PA else None
+
+
 def hitter_position(raw: str | None, primary: str | None) -> str:
     valid = {"C", "1B", "2B", "3B", "SS", "LF", "CF", "RF", "DH"}
     first = str(raw or "").split("/")[0].upper()
@@ -619,9 +634,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
             sp = rec["row"].get("is_starter")
         position = "SP" if sp is not None and not pd.isna(sp) and float(sp) >= 0.5 else "RP"
     else:
-        raw = None
-        if len(brows):
-            raw = brows.sort_values("year").iloc[-1]["position"]
+        raw = latest_mlb_position(brows)
         if (raw is None or str(raw).upper() in ("", "P")) and rec["row"] is not None:
             raw = rec["row"].get("position")
         position = hitter_position(raw, prow["primary_position"] if prow is not None else None)
