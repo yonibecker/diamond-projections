@@ -4,7 +4,7 @@
 # Two modes:
 #
 # - Default (in-season): ingest current-year stats, recompute factors,
-#   regenerate cards/rankings. Fast (~5 min). Skips label-outcomes,
+#   rebuild the projection snapshot. Skips label-outcomes,
 #   train-comp-models, and fit-calibration — those are no-ops in-season
 #   because outcome labels only update when a season closes.
 #
@@ -73,7 +73,7 @@ fi
 
   # 1b. Pull current-year Savant Statcast leaderboards (Tier 6B #13).
   #     Cheap CSV pull from Baseball Savant — 2026 rookie-eligibles
-  #     pick up Statcast metrics on their cards as soon as they debut,
+  #     pick up Statcast metrics as soon as they debut,
   #     instead of capping at 2025. Non-fatal: refresh keeps going if
   #     Savant is unreachable.
   echo "--- ingest-statcast $CURRENT_YEAR"
@@ -81,7 +81,7 @@ fi
   #     season stayed frozen at its first daily fetch (2026: May / Aug).
   $PY -m diamond_projections.cli ingest-statcast \
       --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" --kind both --refresh \
-      || echo "ingest-statcast failed (non-fatal); cards will use prior Statcast"
+      || echo "ingest-statcast failed (non-fatal); projections use prior Statcast"
 
   # 1c. Refresh amateur draft boards (FG + MLB Pipeline). The cloud's
   #     daily-refresh container ships without ScoutingGrades.updated_at
@@ -122,7 +122,7 @@ fi
       --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" \
       || echo "ingest-injuries-mlb failed (non-fatal); will retry tomorrow"
 
-  # 2. Recompute MiLBe factors. Cheap and worth doing daily so cards
+  # 2. Recompute MiLBe factors. Cheap and worth doing daily so projections
   #    pick up the latest in-season transitions, even if the in-season
   #    cells are mostly fallback until ~July.
   echo "--- compute-league-factors"
@@ -162,10 +162,10 @@ fi
 
     echo "--- fit-calibration"
     $PY -m diamond_projections.cli fit-calibration || \
-      echo "fit-calibration failed (non-fatal); cards will use prior calibrator"
+      echo "fit-calibration failed (non-fatal); projections use prior calibrator"
 
-    # Pre-project every prospect into a SQLite table so the deployed
-    # Streamlit app skips the slow per-prospect compute on first load.
+    # Pre-project every prospect into a SQLite table; build-snapshot
+    # reads it for prospect routing and the prospect model's inputs.
     echo "--- prebuild-prospects"
     $PY -m diamond_projections.cli prebuild-prospects || \
       echo "prebuild-prospects failed (non-fatal); app will fall back to live build"
@@ -196,10 +196,13 @@ fi
       echo "prebuild-prospects failed (non-fatal); table will read stale until next refresh"
   fi
 
-  # 6. Rebuild rankings and org-strength boards.
-  echo "--- rankings + org-strength"
-  $PY -m diamond_projections.cli rankings --top-n 100
-  $PY -m diamond_projections.cli org-strength --top-per-org 10
+  # 6. Daily: rebuild the snapshot the website serves (the offseason path
+  #    built it above). Non-fatal: on failure the API keeps the previous one.
+  if [[ "$MODE" == "daily" ]]; then
+    echo "--- build-snapshot"
+    $PY -m diamond_projections.cli build-snapshot || \
+      echo "build-snapshot failed (non-fatal); API keeps the previous snapshot"
+  fi
 
   # 7. Snapshot a version stamp so every projection can be traced back.
   STAMP_FILE="$PROJECT_DIR/data/refresh_stamp.txt"

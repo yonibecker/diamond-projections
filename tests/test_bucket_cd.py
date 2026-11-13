@@ -156,41 +156,6 @@ class TestAgeAdjustment:
 
 
 # ---------------------------------------------------------------------------
-# History — round-trip append and readback
-# ---------------------------------------------------------------------------
-class TestHistory:
-    def test_append_and_previous(self, tmp_path, monkeypatch):
-        import diamond_projections.history as h
-        hp = tmp_path / "hist.jsonl"
-        monkeypatch.setattr(h, "HISTORY_PATH", hp)
-
-        # Initial snapshot on day 1
-        h.append_snapshot(123, {
-            "projected_career_war": 10.0,
-            "projected_peak_war": 3.0,
-            "headline_tier": "Starter",
-        }, run_date="2026-01-01")
-        # Day 2 — bigger number
-        h.append_snapshot(123, {
-            "projected_career_war": 15.0,
-            "projected_peak_war": 3.5,
-            "headline_tier": "All-Star",
-        }, run_date="2026-04-21")
-
-        # Read back delta (called on 2026-04-21, so "previous" is 2026-01-01)
-        prev = h.previous_snapshot(123, before_date="2026-04-21")
-        assert prev is not None
-        assert prev["career_war"] == 10.0
-
-        # Delta against a "current" projection
-        d = h.run_over_run_delta(123, {
-            "projected_career_war": 18.0, "projected_peak_war": 4.2,
-        })
-        assert d is not None
-        assert abs(d["delta_career_war"] - 8.0) < 0.01  # 18 - 10
-
-
-# ---------------------------------------------------------------------------
 # Cumulative-probability headline (regression)
 # ---------------------------------------------------------------------------
 class TestHeadlineCumulative:
@@ -202,29 +167,6 @@ class TestHeadlineCumulative:
         text, tier = out
         assert tier == "Elite"
         assert "Likely" in text or "Probable" in text
-
-
-# ---------------------------------------------------------------------------
-# Affiliate resolver
-# ---------------------------------------------------------------------------
-class TestAffiliateResolver:
-    def test_parent_mlb_club_passes_through(self):
-        from diamond_projections.images import resolve_parent_team
-        assert resolve_parent_team("Boston Red Sox") == "Boston Red Sox"
-
-    def test_aa_affiliate_resolves_to_parent(self):
-        from diamond_projections.images import resolve_parent_team
-        assert resolve_parent_team("Portland Sea Dogs") == "Boston Red Sox"
-        assert resolve_parent_team("San Antonio Missions") == "San Diego Padres"
-
-    def test_high_a_affiliate_resolves(self):
-        from diamond_projections.images import resolve_parent_team
-        assert resolve_parent_team("Great Lakes Loons") == "Los Angeles Dodgers"
-        assert resolve_parent_team("Lehigh Valley IronPigs") == "Philadelphia Phillies"
-
-    def test_unknown_team_returns_none(self):
-        from diamond_projections.images import resolve_parent_team
-        assert resolve_parent_team("Independence Bay Mudcats") is None
 
 
 # ---------------------------------------------------------------------------

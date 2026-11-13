@@ -5,8 +5,9 @@
 Inspired by Nick Iacoban's [Watch the Stats](https://buymeacoffee.com/watchthestats)
 (NHLe in hockey). We do the analog for baseball — translate minor-league
 production across levels onto an MLB-equivalent scale, then forecast each
-prospect's MLB outcome via a comp model. Scope: local PNG/CSV outputs +
-Streamlit app. Public deploy is optional and not yet shipped.
+prospect's MLB outcome via a comp model. Scope today: the snapshot
+pipeline, the FastAPI backend and the Next.js site (`web/`). The
+Streamlit app, PNG cards and CSV/PDF outputs were removed 2026-11-12.
 
 Philosophy: transparent, data-driven projections with enough underlying
 detail (comp lists, percentile bands) that the reader can draw their own
@@ -543,7 +544,7 @@ weighting for careers.
 ## Architecture
 
 ```
-Data Pipeline → MiLBe Engine → Projection Model → Output (cards, rankings, app)
+Data Pipeline → MiLBe Engine → Projection Models → Trajectory layer → Snapshot → API → web/
 ```
 
 - **Data Pipeline** — scrape / API ingestion → SQLite DB at `data/diamond.db`.
@@ -552,9 +553,8 @@ Data Pipeline → MiLBe Engine → Projection Model → Output (cards, rankings,
   transitions (CJ Turtoro / WTS-style).
 - **Projection Model** — k-NN comp model + GBM blend + Platt calibration;
   outputs P(MLBer), P(Star), tier probs, projected career and peak WAR.
-- **Output** — local PNG cards, CSV rankings, Streamlit app
-  (`pages/welcome.py`, `pages/rankings.py`, `pages/organizations.py`,
-  `pages/methodology.py`).
+- **Output** — `build-snapshot` writes the `projection_snapshots` tables;
+  `serve-api` serves them; `web/` (Next.js) renders Rankings + Methodology.
 
 ---
 
@@ -664,29 +664,21 @@ maturity buffer, holdout drafts 2014-2018. Two regimes:
 
 ---
 
-## Phase 4: Prospect Cards & Visual Output
+## Phase 4: Prospect Cards & Visual Output — removed 2026-11-12
 
-PNG cards via matplotlib/Pillow contain: player headline (name, position,
-age, org, level, draft year), MiLBe headline rates, P(MLBer) and P(Star)
-gauges, projected role + career fWAR, top 3-5 historical comps with
-similarity %, dev-stage trajectory sparkline, model version + update date.
-
-Cards write to `output/cards/<season>/<model_version>/`. Same payload
-shape powers the Streamlit card-viewer panel via
-`app_data.build_card_payload()` + `app_data.render_card_to_path()`.
-
-Other outputs: ranking CSVs, draft board PDF, prospect-pool org CSV,
-local watchlist YAML.
-
----
+The matplotlib PNG cards (`cards.py`, `images.py`, `data/fonts`,
+`data/images`) and the `rankings` / `org-strength` / `compare` CSV/PNG
+commands were removed with the Streamlit app. The web detail panel
+replaces them.
 
 ## Technical Conventions
 
-- Python 3.11+. Black + Ruff. Tests: pytest, 216 cases (post-Tier-6).
+- Python 3.11+. Black + Ruff. Tests: pytest (`-k 'not smoke'` is the fast
+  suite, ~470 cases in seconds; the smoke tests take over an hour). Web:
+  vitest + `tsc --noEmit` + eslint.
 - `.env` for secrets; never commit API keys.
 - Run via `PYTHONPATH=src .venv/bin/python ...` or installed `diamond` CLI.
-- Streamlit: `PYTHONPATH=src .venv/bin/streamlit run app.py`.
-- Model artifacts versioned semver-style; cards stamp the version.
+- Model artifacts versioned semver-style; the snapshot stamps the version.
 
 ---
 
@@ -1894,76 +1886,16 @@ unchanged.
 
 ---
 
-## Phase 6: Streamlit App (shipped 2026-04-30)
+## Phase 6: Streamlit App — removed 2026-11-12
 
-`app.py` is the entry point; `st.navigation` defines six pages:
-**Welcome** (default — quick stats, page overview, "how to read"),
-**Rankings**, **Top 100**, **Organizations**, **Draft**,
-**Methodology**. Data layer: `src/diamond_projections/app_data.py`;
-reads `data/diamond.db` via SQLAlchemy ORM.
-
-**Rankings.** Two-row layout: top is a card viewer (player selectbox →
-rendered PNG card on left, interactive widgets that mirror the card on
-right). Bottom is a sortable, multi-row-selectable prospects table.
-Selecting one row updates the card; selecting 2-4 opens a side-by-side
-compare panel above the table. Sidebar holds all filters. Selection
-persists across filter changes via `?player=ID&player=ID...`.
-
-**Top 100.** Side-by-side comparison of MLB Pipeline's official Top
-100 prospects list vs. our model's Top 100 (rookie-eligible re-rank
-by `upside`). MLB list fetched live from the same `data-graph.mlb.com`
-GraphQL endpoint as `pipeline_ingest` (slug `sel-pr-<year>-top100`),
-1-hour Streamlit cache, no DB persistence. Four views: side-by-side
-ranks, scatter plot (MLB rank × our rank, diagonal = perfect
-agreement), disagreement leaderboards (top 15 each direction),
-combined sortable table. Headline metrics include overlap count,
-exclusive-to-each-list counts, and Spearman ρ on the overlap.
-
-**Organizations.** League-wide farm-system table at the top (restricted
-to the 30 MLB orgs via `app_data.load_team_parent_map()`'s 232-team
-team→parent map cached from MLB Stats API), then a single-team drilldown
-with optional org comparison.
-
-**Methodology.** Static markdown — explains MiLBe, the comp model,
-calibration (post-Tier-6A: stage-stratified holdout + per-rank Platt
-scaling + FV prior), tier thresholds, walk-forward AUCs (loaded from
-`data/validation/walk_forward.md`), known data gaps.
-
-**Calibration parity invariant.** `_calibrated_project()` in
-`app_data.py` is the single shared path used by table builder, single-
-player projection, and card-payload builder. GBM blend → tier-
-distribution reconciliation → Platt calibration + FV prior. Cards and
-table cannot drift in calibrated probabilities.
-
-**Phase 6 milestone 8 — shipped 2026-05-02.** Public app at
-<https://diamond-projections.streamlit.app>. Deploy infrastructure:
-`scripts/snapshot_db.py` gzips `data/diamond.db` (60MB → 24MB) into a
-`db-YYYY-MM-DD` GitHub release on each `--offseason` refresh;
-`src/diamond_projections/db_bootstrap.py` runs at app startup and
-downloads the latest snapshot if the local DB is missing (auth via
-`GITHUB_TOKEN` from Streamlit Cloud secrets). See `DEPLOY.md` for the
-full walkthrough. App access defaults to Streamlit Cloud's auth gate;
-flip to fully-public via the app's settings if needed.
-
----
-
-## Phase 7: Visual Identity (DIY pass shipped 2026-05-02)
-
-**Logo.** `scripts/generate_logo.py` emits a stylized rhombus + upward
-trajectory arrow into `data/images/logo/` (color mark @ 256/512/1024,
-mono white, mono navy, favicons @ 32/64). `cards.py` renders the small
-color mark to the LEFT of the "Diamond Projections" wordmark in the
-footer. `app.py` uses `favicon_64.png` as the Streamlit page icon. SVG
-not generated — PNG-at-multiple-sizes covers current uses. ~1 hour of
-DIY effort; revisit polished/SVG version if a public deploy creates
-need for higher polish.
-
-**Card visual polish.** All originally-noted items shipped — fallback-
-MiLBe badge, two-way badge, production-bar legend (portrait + compact).
-Additional badges shipped under Tier 6C #15 + 6B #10 (No FV grade,
-Foreign-pro veteran, MLB-only sample, Pre-July sample).
-
----
+Superseded by the Next.js site and the FastAPI backend. Removed along with
+it: `app.py`, `pages/`, `theme.py`, `history.py`, the card and trace helpers
+in `app_data.py`, `DEPLOY.md`, `docs/`, and the one-off backfill modules
+(`bonus_backfill`, `fv_backfill`, whose data is already in the DB). The
+GitHub-release DB snapshot (`scripts/snapshot_db.py`, `db_bootstrap.py`)
+and `daily-refresh.yml` stay for the Phase 6 front-office deploy. The old
+<https://diamond-projections.streamlit.app> deploy pointed at `main`, so it
+stops working once this lands; delete it in Streamlit Cloud.
 
 ## Roadmap
 

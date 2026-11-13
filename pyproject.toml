@@ -14,8 +14,6 @@ dependencies = [
     "pandas>=2.2",
     "click>=8.1",
     "python-dotenv>=1.0",
-    "psycopg2-binary>=2.9",
-    "matplotlib>=3.8",
     "pyarrow>=15.0",
     # Floors kept in lockstep with requirements.txt — pickles under
     # data/models/*.pkl reference numpy._core.multiarray (numpy 2.0+)
@@ -33,9 +31,6 @@ dev = [
     "pytest>=8.0",
     "black>=24.0",
     "ruff>=0.3",
-]
-app = [
-    "streamlit>=1.32",
 ]
 api = [
     "fastapi>=0.115",
