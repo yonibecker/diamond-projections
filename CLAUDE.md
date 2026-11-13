@@ -65,6 +65,18 @@ during the rebuild, since this is the offseason.
 5. Next.js front end (Rankings + Methodology).
 6. Deploy (Vercel UI + hosted API, keeping the GH-release DB snapshot).
 
+**Phase 2 → Phase 4 handoff: snapshot tables** (`models.py`, Alembic
+`b7e2d4c6a8f1`). Phase 2 writes one complete ranking run per
+`projection_snapshots` row, with exactly one `is_current=True`, into
+`player_projections`, `player_trajectory_points` and `player_comps`.
+The API reads only these tables and serves `web/API_CONTRACT.md`.
+- **Filter/sort columns** are denormalized on `player_projections`.
+- **`detail_json`** is the full `PlayerDetail` body, served as-is.
+- **Ranks** are over the full population, and the `rank_delta_*`
+  columns hold the change vs the previous snapshot.
+- **`player_key`** is the contract's stable opaque id:
+  `m<mlbam_id>` when the player has an MLBAM id, else `p<players.id>`.
+
 ### Phase 3: contracts + surplus value (built 2026-11-12)
 
 **Source: FanGraphs RosterResource payroll pages**
