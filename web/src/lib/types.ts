@@ -195,6 +195,16 @@ export interface PlayerDetail extends RankingRow {
   surplus: SurplusBreakdown;
   /** Weight on the MLB comp model in a blend (0 = pure prospect model, 1 = pure MLB). */
   mlb_model_weight: number;
+  /**
+   * Each model's own projection before weighting. Only when both models
+   * projected the player (a prospect with MLB time); absent in older snapshots.
+   */
+  model_views?: { prospect: ModelView; mlb: ModelView } | null;
+}
+
+export interface ModelView {
+  roc_war: Band;
+  war_3yr: Band;
 }
 
 /* ------------------------------------------------------------------ */

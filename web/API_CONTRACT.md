@@ -134,6 +134,7 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `contract` | `Contract` | See below. |
 | `surplus` | `SurplusBreakdown` | See below. |
 | `mlb_model_weight` | number | 0–1. 0 when `model_source = prospect`, 1 when `mlb`. |
+| `model_views` | `{prospect: ModelView, mlb: ModelView}` \| null | Each model's own projection, before weighting. Set only when both models projected the player (a prospect with MLB time); null otherwise and in snapshots built before 2026-11-13. `ModelView` = `{roc_war: Band, war_3yr: Band}`. |
 
 `Contract`:
 

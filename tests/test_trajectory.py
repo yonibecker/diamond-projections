@@ -405,3 +405,34 @@ def test_short_callup_position_falls_back():
     b2 = pd.DataFrame({"year": [2025, 2026], "pa": [600, 550], "position": ["LF", "DH"]})
     assert SN.latest_mlb_position(b2) == "DH"
     assert SN.latest_mlb_position(b2.iloc[:0]) is None
+
+
+def test_model_views_only_when_both_models_ran():
+    S_p = np.full((10, 20), 1.0)          # prospect: 1 WAR/season
+    S_m = np.full((10, 20), 0.1)          # MLB: 0.1 WAR/season
+    PL = np.ones((10, 20))
+    v = SN.model_views((S_p, PL), (S_m, PL))
+    assert v["prospect"]["roc_war"]["p50"] == pytest.approx(20.0)
+    assert v["prospect"]["war_3yr"]["p50"] == pytest.approx(3.0)
+    assert v["mlb"]["roc_war"]["p50"] == pytest.approx(2.0)
+    assert SN.model_views(None, (S_m, PL)) is None
+    assert SN.model_views((S_p, PL), None) is None
+
+
+def test_latest_milb_org_takes_the_last_stint():
+    # Zyhir Hope 2026: Tulsa (LAD) stopped updating in May; Erie (DET)
+    # kept updating; Erie's org is missing (NaN) and must use the map.
+    ss = pd.DataFrame([
+        dict(id=278462, year=2026, level="AA", team="Tulsa Drillers",
+             org="Los Angeles Dodgers", updated_at="2026-05-06 00:44:23"),
+        dict(id=285081, year=2026, level="AA", team="Erie SeaWolves",
+             org=np.nan, updated_at="2026-09-14 11:41:25"),
+        dict(id=285080, year=2026, level="AA", team="", org=np.nan,
+             updated_at="2026-09-14 11:41:26"),        # season total, no team
+        dict(id=1, year=2025, level="A+", team="Great Lakes Loons",
+             org="Los Angeles Dodgers", updated_at="2025-09-01"),
+    ])
+    pm = {"Erie SeaWolves": "Detroit Tigers"}
+    assert SN.latest_milb_org(ss, pm) == "DET"
+    assert SN.latest_milb_org(ss[ss.id != 285081], pm) == "LAD"
+    assert SN.latest_milb_org(ss.iloc[:0], pm) is None

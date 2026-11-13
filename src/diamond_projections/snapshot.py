@@ -306,7 +306,7 @@ class Inputs:
         self.pid_to_mlbam = dict(zip(self.players["id"], self.players["mlb_id"]))
         self.contracts = pd.read_sql("select * from contracts", engine)
         self.seasons = pd.read_sql(
-            "select player_id, year, level, league, team, org, position from seasons "
+            "select id, player_id, year, level, league, team, org, position, updated_at from seasons "
             f"where year >= {data_through - 6}", engine)
         self.mlb_ab = dict(pd.read_sql(
             "select s.player_id, sum(b.ab) ab from seasons s join batting_stats b "
@@ -517,6 +517,42 @@ def _validation_entries(corr_json: dict) -> list[dict]:
     return ent
 
 
+def latest_milb_org(ss: pd.DataFrame, parent_map: dict) -> str | None:
+    """Org abbreviation of a player's most recent affiliated MiLB stint.
+
+    College / indy / Mexican League rows don't resolve to a parent org.
+    Stints within a season are ordered by last update, then row id:
+    ``stint_order`` is always 1, and a traded player's old-team row stops
+    updating at the trade. A missing ``org`` (NaN, which is truthy) falls
+    back to the team -> parent map. Before 2026-11-13, NaN skipped the map
+    and same-season stints came out in arbitrary order, so mid-season
+    trades kept the old org (e.g. Zyhir Hope: LAD, not DET).
+    """
+    if not len(ss):
+        return None
+    cur = ss[ss["level"].isin(["AAA", "AA", "A+", "A", "Rookie"])]
+    keys = [c for c in ("year", "updated_at", "id") if c in cur.columns]
+    for _, t in cur.sort_values(keys, na_position="first").iloc[::-1].iterrows():
+        org = t["org"] if isinstance(t["org"], str) and t["org"] else None
+        abbr = NAME_TO_ABBR.get(org or parent_map.get(t["team"] or "", ""))
+        if abbr:
+            return abbr
+    return None
+
+
+def model_views(pros, mlbd) -> dict | None:
+    """Each model's own RoC / next-3 bands, when both projected the player.
+
+    ``pros`` / ``mlbd`` are ``(S, PL)`` draw pairs (corrections applied) or
+    None. Shown in the detail panel so a prospect with a short call-up shows
+    both views, not just the weighted blend.
+    """
+    if pros is None or mlbd is None:
+        return None
+    return {name: {"roc_war": T.band(S.sum(axis=1)), "war_3yr": T.band(S[:, :3].sum(axis=1))}
+            for name, (S, _) in (("prospect", pros), ("mlb", mlbd))}
+
+
 def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                        feats: dict, corrections: T.Corrections, ramp: dict,
                        n_draws: int = T.N_DRAWS, limit: int | None = None) -> list[dict]:
@@ -579,10 +615,12 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             draws = T.blend_draws(pros, mlbd, w, rng, n_draws)
             if draws is None:
                 continue
+            views = model_views(pros, mlbd)
             recs.append({"key": p["key"], "player_id": p["player_id"], "mlbam": mlbam,
                          "player_type": pt, "routing": p["routing"],
                          "in_prospect_table": p["in_prospect_table"], "mlb_vol": mv,
                          "w": w, "S": draws[0], "PL": draws[1], "row": row,
+                         "views": views,
                          "qrow": qr,
                          "proj_p": proj_p, "proj_m": proj_m, "pid_draft": pid_draft,
                          "model": model})
@@ -673,15 +711,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         crow = inp.contracts[(inp.contracts["mlb_id"] == mlbam) & (inp.contracts["season"] >= first)]
         if len(crow):
             org = SLUG_TO_ABBR.get(crow.sort_values("season").iloc[0]["team"])
-    milb_org = None
-    if len(ss):
-        # Most recent affiliated minor-league season (College / indy /
-        # Mexican League rows don't resolve to a parent org).
-        cur = ss[ss["level"].isin(["AAA", "AA", "A+", "A", "Rookie"])].sort_values("year")
-        for _, t in cur.iloc[::-1].iterrows():
-            milb_org = NAME_TO_ABBR.get(t["org"] or inp.parent_map.get(t["team"] or "", ""))
-            if milb_org:
-                break
+    milb_org = latest_milb_org(ss, inp.parent_map)
     if cf is not None and cf["status"] != "free_agent":
         contract_status = cf["status"]
     elif rec["routing"] != "mlb" or (milb_org is not None and level != "MLB"):
@@ -782,6 +812,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         "draft": draft, "international": bool(international), "debut_season": debut,
         "career_war": round(career_war, 1), "contract": cf, "surplus": surplus,
         "mlb_model_weight": round(float(w), 3),
+        "model_views": rec.get("views"),
     }
     return {"row": row, "detail_extra": detail_extra, "past": past, "projected": projected,
             "comps": comps, "comps_k": comps_k, "player_id": pid, "mlbam": mlbam,
