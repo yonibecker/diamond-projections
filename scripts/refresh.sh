@@ -135,6 +135,14 @@ fi
     echo "--- label-outcomes (through $LAST_COMPLETED_YEAR)"
     $PY -m diamond_projections.cli label-outcomes --through-year "$LAST_COMPLETED_YEAR"
 
+    # Contract snapshot for surplus value. Offseason-only: contracts
+    # mostly change between seasons. Non-fatal, since FanGraphs may
+    # serve a Cloudflare challenge. Rows from the last good snapshot
+    # stay in place.
+    echo "--- ingest-contracts"
+    $PY -m diamond_projections.cli ingest-contracts || \
+      echo "ingest-contracts failed (non-fatal); contracts keep last snapshot"
+
     echo "--- clear-cache"
     $PY -m diamond_projections.cli clear-cache
 

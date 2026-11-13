@@ -423,6 +423,50 @@ class PlayerInjury(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class Contract(Base):
+    """Per-(player, season) contract / control row (Phase 3, 2026-11-12).
+
+    Snapshot of FanGraphs RosterResource payroll pages; see
+    ``contract_ingest`` for source notes. ``status`` uses the
+    normalized vocabulary in ``value.CONTRACT_STATUSES``. ``raw_type``
+    keeps FG's original label. ``salary`` is NULL for an arb season
+    with no known figure (modeled at valuation time) and for
+    free-agent seasons. ``salary_source`` says where a salary came
+    from: contract / fg_arb_projection / modeled_league_min.
+    """
+
+    __tablename__ = "contracts"
+    __table_args__ = (
+        UniqueConstraint("mlb_id", "season", "fg_contract_id",
+                         name="uq_contract_player_season"),
+        Index("ix_contracts_player_id", "player_id"),
+        Index("ix_contracts_mlb_id", "mlb_id"),
+    )
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    player_id = Column(Integer, ForeignKey("players.id"), nullable=True)
+    mlb_id = Column(Integer, nullable=False)
+    season = Column(Integer, nullable=False)
+    team = Column(String)
+    fg_contract_id = Column(Integer)
+    contract_type = Column(String)      # Free Agent / Extension / Arbitration / Pre-Arbitration
+    raw_type = Column(String)           # FG per-season Type, e.g. "ARB 2", "CLUB OPTION"
+    status = Column(String, nullable=False)
+    salary = Column(Float)
+    salary_source = Column(String)
+    is_guaranteed = Column(Boolean, default=False)
+    option_type = Column(String)        # club / player / mutual / vesting
+    option_buyout = Column(Float)
+    arb_year = Column(Integer)
+    is_estimate = Column(Boolean, default=False)
+    service_time_raw = Column(String)   # "Y.DDD" as published
+    service_years = Column(Float)       # Y + DDD/172
+    source = Column(String)
+    as_of = Column(Date)
+
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # ---------------------------------------------------------------------------
 # MLB comp model inputs (front-office rebuild, Phase 1)
 #
