@@ -72,7 +72,7 @@ jobs:
       - name: Install project
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[app]"
+          pip install -e .
 
       - name: Bootstrap DB from latest db-* release
         # db_bootstrap.ensure_db downloads the most recent db-* release,

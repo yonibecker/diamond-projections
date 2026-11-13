@@ -1,142 +1,83 @@
 # Diamond Projections
 
-A baseball-prospect projection model: minor-league stats translated onto
-an MLB-equivalent scale, fed into a comp-based model that predicts each
-prospect's MLB outcome.
-
-**Live app:** <https://diamond-projections.streamlit.app>
+A projection tool for front offices. It ranks every player, from a DSL
+17-year-old to a 35-year-old veteran, on one forward-looking value scale:
+rest-of-career fWAR (p10/p50/p90), next-3-year fWAR, and surplus value
+at $8M/WAR minus remaining salary.
 
 Inspired by Nick Iacoban's [Watch the Stats](https://buymeacoffee.com/watchthestats)
-(NHLe in hockey). This is the analog for baseball — translate
-minor-league production across levels onto the MLB scale, then
-forecast each prospect's MLB outcome via a k-NN comp model + GBM
-blend + Platt-calibrated probabilities.
+(NHLe in hockey), but not affiliated with it.
 
-## Walk-forward performance
-
-Trained on drafts ≤ 2015 (10-year maturity buffer); held out on
-2016-2019:
-
-| Metric           | Hitter    | Pitcher   |
-|------------------|-----------|-----------|
-| P(MLBer) AUC     | **0.871** | **0.887** |
-| P(Star) AUC      | 0.938     | 0.919     |
-| Career WAR RMSE  | 5.99      | 3.47      |
-
-These numbers reflect *raw comp-model output*. Calibration changes
-the probabilities surfaced in the app, not the model's discrimination
-— so the AUCs are honest under any post-Tier-6A calibration tweak.
-
-## Architecture
+## How it works
 
 ```
-Data Pipeline → MiLBe Engine → Projection Model → Output (cards, rankings, app)
+Ingest → MiLBe → prospect comp model ┐
+                 MLB comp model      ┴→ trajectory layer → snapshot → FastAPI → Next.js
 ```
 
-- **Data pipeline** — MLB Stats API, Baseball Reference, FanGraphs,
-  Baseball Savant. SQLite at `data/diamond.db`. Daily refresh via
-  launchd cron.
-- **MiLBe engine** — multipliers per (league, year) putting wOBA / FIP /
-  K%–BB% on an MLB-equivalent scale. Fit jointly via a network of
-  player transitions (CJ Turtoro / WTS-style). Park-neutralized,
-  survivorship-balanced, age-weighted, frozen for walk-forward
-  validation.
-- **Comp model** — two k-NN models (hitter, pitcher) over a historical
-  pool of 2005-2015 drafts. GBM blend at `comp_weight=0.4`. Per-rank
-  Platt calibration keyed on `highest_level_rank` (post-Tier-6A;
-  isotonic was the prior default).
-- **Output** — PNG cards (matplotlib/Pillow), CSV rankings, Streamlit
-  app at the URL above.
+- **Ingest:** MLB Stats API, FanGraphs, Baseball Savant and RosterResource
+  contracts, into SQLite at `data/diamond.db`.
+- **MiLBe:** per-(league, year) multipliers that put minor-league wOBA,
+  FIP and K%–BB% on an MLB scale.
+- **Prospect model (frozen):** kNN comps, a GBM blend and Platt
+  calibration.
+- **MLB comp model:** kNN over 1995+ (player, season) rows with known
+  rest-of-career outcomes.
+- **Trajectory layer** (`trajectory.py`): 1,000 joint WAR-by-season draws
+  per player. It routes each player to one model or blends the two. Every
+  metric and band comes from those same draws.
+- **Snapshot** (`diamond build-snapshot`): one complete ranking run in the
+  `projection_snapshots` tables. The API serves only these.
 
-For deeper detail, see [`CLAUDE.md`](./CLAUDE.md).
+Validation numbers, model details and known gaps are in
+[`CLAUDE.md`](./CLAUDE.md) and on the site's Methodology page.
 
 ## Running locally
 
 ```sh
-git clone https://github.com/yonibecker/diamond-projections
-cd diamond-projections
-
-# Use the Python interpreter the project's pyproject.toml is pinned to.
 python -m venv .venv
-.venv/bin/pip install -e .[dev,app]
+.venv/bin/pip install -e .[dev,api]
 
-# Bootstrap the DB — pulls the latest snapshot from a GitHub release.
-# Needs GITHUB_TOKEN with Contents: Read for the diamond-projections repo.
-GITHUB_TOKEN=ghp_xxx PYTHONPATH=src .venv/bin/python -c \
+# Bootstrap the DB from the latest GitHub release snapshot.
+# Needs a GITHUB_TOKEN with Contents: Read on this repo.
+GITHUB_TOKEN=... PYTHONPATH=src .venv/bin/python -c \
   "from diamond_projections.db_bootstrap import ensure_db; ensure_db()"
 
-# Streamlit app
-PYTHONPATH=src .venv/bin/streamlit run app.py
-
-# Or any CLI command (model training, ingestion, validation)
-PYTHONPATH=src .venv/bin/python -m diamond_projections.cli --help
-```
-
-## API (Phase 4)
-
-A read-only FastAPI server for the Next.js front end. It serves
-[`web/API_CONTRACT.md`](web/API_CONTRACT.md) under `/v1` and reads only the
-snapshot tables (`projection_snapshots`, `player_projections`,
-`player_trajectory_points`, `player_comps`), using the snapshot whose
-`is_current` is true.
-
-```sh
-.venv/bin/pip install -e .[api]
-
-# No real snapshot yet? Load web/fixtures into a scratch DB (flagged is_fixture).
-PYTHONPATH=src .venv/bin/python -m diamond_projections.cli load-fixture-snapshot \
-  --db /tmp/dp-api.db --create-tables
-
-PYTHONPATH=src .venv/bin/python -m diamond_projections.cli serve-api --db /tmp/dp-api.db
+# API, from data/diamond.db (read-only)
+PYTHONPATH=src .venv/bin/python -m diamond_projections.cli serve-api
 # -> http://127.0.0.1:8000/v1/rankings  (OpenAPI docs at /v1/docs)
 
-# Point the UI at it
-cd web && NEXT_PUBLIC_API_URL=http://localhost:8000/v1 npm run dev
+# Website
+cd web && npm install && NEXT_PUBLIC_API_URL=http://localhost:8000/v1 npm run dev
 ```
+
+The website needs no API to try: without `NEXT_PUBLIC_API_URL` it runs on
+bundled fixture data. To get an API without the real DB, use
+`load-fixture-snapshot --db /tmp/dp-api.db --create-tables` and then
+`serve-api --db /tmp/dp-api.db`.
 
 | Env var | Default | Meaning |
 |---|---|---|
 | `DIAMOND_API_DB` | `data/diamond.db` | SQLite file to serve (opened read-only). `--db` overrides it. |
 | `DIAMOND_API_CORS_ORIGINS` | none | Extra allowed origins, comma-separated. `http://localhost:3000` is always allowed. |
 
-`load-fixture-snapshot` refuses to replace a current snapshot that is real
-data unless you pass `--force`. Against a real DB the tables come from
-`alembic upgrade head`; `--create-tables` is for scratch DBs only.
+The API contract is [`web/API_CONTRACT.md`](web/API_CONTRACT.md).
+
+## Refreshing data
+
+```sh
+scripts/refresh.sh            # daily: current-season ingest + factors + snapshot
+scripts/refresh.sh --offseason  # also relabels outcomes, retrains, rebuilds
+```
+
+After a refresh, `python scripts/snapshot_db.py` publishes the DB as a
+`db-YYYY-MM-DD` GitHub release, which `db_bootstrap` downloads.
 
 ## Tests
 
 ```sh
-PYTHONPATH=src .venv/bin/pytest
+PYTHONPATH=src .venv/bin/pytest -k 'not smoke'   # fast suite, a few seconds
+cd web && npx vitest run && npx tsc --noEmit
 ```
 
-233 tests as of 2026-05-03 covering MiLBe equivalency, comp model,
-calibration, ingestion (player + bonus + Statcast + international),
-card rendering, app data layer.
-
-## Deploy
-
-The Streamlit Cloud deploy snapshots `data/diamond.db` to a GitHub
-release on each `--offseason` refresh; the deployed app pulls the
-latest snapshot at startup. Full walkthrough in [`DEPLOY.md`](./DEPLOY.md).
-
-## Status (2026-05-03)
-
-- **Tier 6** (calibrator overhaul + refresh-pipeline repair) shipped.
-  Top `p_bust` plateau cluster collapsed from 3,352 → 21 prospects;
-  daily refresh runs end-to-end via launchd.
-- **Wave 2** historical data backfill — 32% bonus coverage on 2005-2014
-  drafts; NPB / KBO / CPBL ingest in flight.
-- **Tier 8** post-data model work — `signing_bonus_log` added to comp
-  distance with stage-heavy weighting at Draft+0/+1.
-
-See [`CLAUDE.md`](./CLAUDE.md) for the full audit history, roadmap,
-and the calibration / MiLBe / comp-model methodology.
-
-## Origin
-
-Built as a personal project; the public Streamlit app is the
-artifact. Architecture and audit history are documented in CLAUDE.md
-so anyone (including future Claudes) can pick up where it left off.
-
-Inspired by, but not affiliated with, Nick Iacoban's hockey-side
-work at Watch the Stats.
+The `smoke` tests build the full prospect table and take over an hour.
