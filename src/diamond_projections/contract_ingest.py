@@ -45,6 +45,7 @@ pre-arb → arb → FA schedule for them.
 
 from __future__ import annotations
 
+import html as _html
 import json
 import logging
 import re
@@ -71,6 +72,10 @@ _NEXT_DATA_RE = re.compile(
     r'<script id="__NEXT_DATA__"[^>]*>(.*?)</script>', flags=re.DOTALL,
 )
 _CHALLENGE_MARKERS = ("_cf_chl_opt", "challenge-platform", "Just a moment...")
+# Chrome's "save" of a view-source: tab wraps each source line in an
+# escaped <td class="line-content">; real "<" in the source is always &lt;.
+_VIEW_SOURCE_CELL_RE = re.compile(r'<td class="line-content">(.*?)</td>', flags=re.DOTALL)
+_TAG_RE = re.compile(r"<[^>]+>")
 SOURCE = "fangraphs_rosterresource"
 
 # FanGraphs RosterResource URL slugs for the 30 clubs.
@@ -105,6 +110,17 @@ _TYPE_MAP: dict[str, tuple[str, str | None, bool]] = {
     "ARB 3": (V.STATUS_ARB, None, False),
     "ARB 4": (V.STATUS_ARB, None, False),
     "FREE AGENT": (V.STATUS_FREE_AGENT, None, False),
+    # Variants seen on the 2027 pages. FG cuts the label at 24 chars, so
+    # "(NON-GUARANT" / "(NOT DISPLAYE" are the literal stored strings.
+    "VESTING": (V.STATUS_VESTING_OPTION, "vesting", False),
+    "VESTING/CLUB": (V.STATUS_VESTING_OPTION, "vesting", False),
+    "CLUB OPTION (NON-GUARANT": (V.STATUS_CLUB_OPTION, "club", False),
+    "PRE-ARB (PLACEHOLDER)": (V.STATUS_PRE_ARB, None, False),
+    "FREE AGENT (DISPLAYED)": (V.STATUS_FREE_AGENT, None, False),
+    "FREE AGENT (NOT DISPLAYE": (V.STATUS_FREE_AGENT, None, False),
+    # Off the 40-man roster but still owed the contract (e.g. outrighted
+    # or restricted list); raw_type keeps the label for anyone filtering.
+    "NOT 40 MAN": (V.STATUS_GUARANTEED, None, True),
 }
 _ARB_N_RE = re.compile(r"^ARB (\d)$")
 
@@ -169,6 +185,10 @@ def extract_payroll(html: str) -> tuple[int | None, list[dict]]:
     when a record is missing a required field.
     """
     m = _NEXT_DATA_RE.search(html)
+    if not m and 'class="line-content"' in html:
+        html = "\n".join(_html.unescape(_TAG_RE.sub("", c))
+                         for c in _VIEW_SOURCE_CELL_RE.findall(html))
+        m = _NEXT_DATA_RE.search(html)
     if not m:
         if _is_challenge(html):
             raise FetchBlocked("page is a Cloudflare challenge, not a payroll page")

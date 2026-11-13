@@ -88,6 +88,34 @@ class TestParsing:
         rows, skipped = ci.parse_contract_records([rec], "t", 2027)
         assert rows == [] and skipped["type:WEIRD NEW TYPE"] == 1
 
+    @pytest.mark.parametrize("raw, status, guaranteed", [
+        ("VESTING", V.STATUS_VESTING_OPTION, False),
+        ("VESTING/CLUB", V.STATUS_VESTING_OPTION, False),
+        ("CLUB OPTION (NON-GUARANT", V.STATUS_CLUB_OPTION, False),
+        ("PRE-ARB (PLACEHOLDER)", V.STATUS_PRE_ARB, False),
+        ("FREE AGENT (DISPLAYED)", V.STATUS_FREE_AGENT, False),
+        ("FREE AGENT (NOT DISPLAYE", V.STATUS_FREE_AGENT, False),
+        ("NOT 40 MAN", V.STATUS_GUARANTEED, True),
+    ])
+    def test_2027_label_variants_map(self, raw, status, guaranteed):
+        rec = {"contractSummary": {"MLBAMID": 1, "ContractId": 9, "ContractType": "X"},
+               "contractYears": [{"Season": 2028, "Type": raw, "Salary": 5_000_000}]}
+        rows, skipped = ci.parse_contract_records([rec], "t", 2027)
+        assert not skipped
+        (r,) = rows
+        assert r["status"] == status and r["is_guaranteed"] is guaranteed
+        assert r["raw_type"] == raw
+
+    def test_chrome_view_source_save_is_unwrapped(self):
+        raw = FIXTURE.read_text()
+        import html as _html
+        cells = "".join(
+            f'<tr><td class="line-number" value="{i}"></td><td class="line-content">'
+            f'<span class="html-tag">{_html.escape(line)}</span><br></td></tr>'
+            for i, line in enumerate(raw.split("\n"), 1))
+        wrapped = f"<html><body><div class=\"source-container\"><table><tbody>{cells}</tbody></table></div></body></html>"
+        assert ci.extract_payroll(wrapped) == ci.extract_payroll(raw)
+
     def test_schema_change_raises(self):
         html = ('<script id="__NEXT_DATA__">{"props":{"pageProps":{"dehydratedState":'
                 '{"queries":[{"state":{"data":{"dataContract":[{"contractSummary":{},'
