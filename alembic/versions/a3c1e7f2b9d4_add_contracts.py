@@ -1,7 +1,7 @@
 """add contracts table (Phase 3: contract ingest + surplus value)
 
 Revision ID: a3c1e7f2b9d4
-Revises: 0d2b81f7d58b
+Revises: a1c3e5f7b9d2
 Create Date: 2026-11-12
 """
 from typing import Sequence, Union
@@ -11,7 +11,7 @@ from alembic import op
 
 
 revision: str = "a3c1e7f2b9d4"
-down_revision: Union[str, Sequence[str], None] = "0d2b81f7d58b"
+down_revision: Union[str, Sequence[str], None] = "a1c3e5f7b9d2"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

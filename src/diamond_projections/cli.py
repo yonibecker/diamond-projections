@@ -1266,6 +1266,41 @@ def ingest_contracts_cmd(teams: tuple[str, ...], from_dir: str | None,
         raise SystemExit(1)
 
 
+@cli.command("ingest-mlb-seasons")
+@click.option("--start", type=int, default=1985,
+              help="First season (default 1985 — pre-1995 rows are only "
+                   "used to detect pre-1995 debuts).")
+@click.option("--end", type=int, default=DEFAULT_SEASON_END,
+              help="Last season, inclusive.")
+@click.option("--kinds", default="bat,pit,oaa",
+              help="Comma list of bat / pit / oaa.")
+@click.option("--sleep", type=float, default=3.0,
+              help="Seconds between requests.")
+def ingest_mlb_seasons_cmd(start: int, end: int, kinds: str, sleep: float):
+    """FanGraphs per-season fWAR lines + Savant OAA for the MLB comp model."""
+    from diamond_projections.mlb_ingest import ingest_mlb_seasons
+    counts = ingest_mlb_seasons(start, end, kinds=tuple(kinds.split(",")),
+                                sleep=sleep)
+    for (year, kind), n in sorted(counts.items()):
+        click.echo(f"{year} {kind}: {n}")
+
+
+@cli.command("validate-mlb")
+@click.option("--as-of", "as_of", default="2012,2016,2019,2022",
+              help="Comma list of as-of years.")
+@click.option("--output", type=click.Path(), default=None,
+              help="Report path (default data/validation/mlb_walk_forward.md).")
+def validate_mlb_cmd(as_of: str, output: str | None):
+    """Walk-forward validation of the MLB comp model vs a Marcel-WAR baseline."""
+    from pathlib import Path
+
+    from diamond_projections.validate_mlb import DEFAULT_REPORT, run_walk_forward
+    years = tuple(int(y) for y in as_of.split(","))
+    out = Path(output) if output else DEFAULT_REPORT
+    run_walk_forward(years, out_path=out)
+    click.echo(f"Wrote {out}")
+
+
 @cli.command("ingest-statcast")
 @click.option("--start", type=int, default=2016, help="First season.")
 @click.option("--end", type=int, default=None, help="Last season (inclusive).")
