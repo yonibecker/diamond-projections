@@ -177,7 +177,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
             {comps.data ? (
               <ul className="comps">
                 {comps.data.comps.map((c, i) => (
-                  <li key={c.comp_id} title={`Matched at age ${c.match_age} (${c.match_season}); weight ${(c.weight * 100).toFixed(1)}%`}>
+                  <li key={`${c.comp_id}-${c.match_season}`} title={`Matched at age ${c.match_age} (${c.match_season}); weight ${(c.weight * 100).toFixed(1)}%`}>
                     <span className="cr">{i + 1}</span>
                     <span className="cn">
                       {c.name}

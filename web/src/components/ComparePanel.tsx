@@ -121,7 +121,7 @@ export function ComparePanel({ ids, onRemove, onClose }: Props) {
                   </div>
                   <ul className="comps">
                     {c.comps.map((cp, j) => (
-                      <li key={cp.comp_id}>
+                      <li key={`${cp.comp_id}-${cp.match_season}`}>
                         <span className="cr">{j + 1}</span>
                         <span className="cn">
                           {cp.name}
