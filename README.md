@@ -73,6 +73,27 @@ scripts/refresh.sh --offseason  # also relabels outcomes, retrains, rebuilds
 After a refresh, `python scripts/snapshot_db.py` publishes the DB as a
 `db-YYYY-MM-DD` GitHub release, which `db_bootstrap` downloads.
 
+## Deploy (Vercel, internal use)
+
+| | URL |
+|---|---|
+| Site | <https://diamond-projections.vercel.app> |
+| API | <https://diamond-projections-api.vercel.app/v1> |
+
+```sh
+npx vercel@65.8.0 login              # once
+scripts/deploy_vercel.sh             # API with a fresh snapshot, then the site
+scripts/deploy_vercel.sh --api-only  # data only (what refresh.sh runs)
+```
+
+The API is a Vercel FastAPI function that ships its own read-only SQLite
+file holding only the current snapshot (`scripts/build_api_db.py`,
+~58 MB). Live data changes only when the script runs; `refresh.sh` runs
+it with `--api-only` after each `build-snapshot`. Redeploy the site only
+when `web/` changes. The URLs are public but unlisted. The MLB headshots
+and logos and the FanGraphs contract data are fine for internal use but
+are not licensed for a public or commercial site.
+
 ## Tests
 
 ```sh
