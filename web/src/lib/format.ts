@@ -1,0 +1,50 @@
+/** Case- and accent-insensitive fold for search ("Peña" -> "pena"). */
+export const fold = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+/** Fixed decimals, never "-0.0". */
+export const fmtWar = (n: number, d = 1) => (Number(n.toFixed(d)) || 0).toFixed(d);
+
+/** "+$12M", "−$4M". Uses a real minus sign so columns align in mono. */
+export function fmtMoney(n: number): string {
+  const r = Math.round(n);
+  if (r === 0) return "$0M";
+  return `${r > 0 ? "+" : "−"}$${Math.abs(r)}M`;
+}
+
+export function initials(name: string): string {
+  return name
+    .replace(/#\d+$/, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
+}
+
+/** "'14–'22" or "'14–" for active. */
+export function fmtEra(debut: number, final: number | null): string {
+  const yy = (y: number) => `'${String(y % 100).padStart(2, "0")}`;
+  return `${yy(debut)}–${final == null ? "" : yy(final)}`;
+}
+
+export function fmtRankDelta(d: number | null): { text: string; dir: "up" | "down" | "flat" | "new" } {
+  if (d == null) return { text: "new", dir: "new" };
+  if (d > 0) return { text: `▲${d}`, dir: "up" };
+  if (d < 0) return { text: `▼${Math.abs(d)}`, dir: "down" };
+  return { text: "·", dir: "flat" };
+}
+
+/** Nice tick step for an axis spanning `range` with roughly `target` ticks. */
+export function niceStep(range: number, target = 4): number {
+  if (range <= 0) return 1;
+  const raw = range / target;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const norm = raw / mag;
+  const step = norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10;
+  return step * mag;
+}

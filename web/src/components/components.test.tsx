@@ -1,0 +1,97 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { FilterBar } from "./FilterBar";
+import { BandBar } from "./bits";
+import { TrajectoryChart } from "./TrajectoryChart";
+import type { FiltersResponse, RankingsQuery, TrajectoryResponse } from "@/lib/types";
+
+const options: FiltersResponse = {
+  positions: [
+    { value: "SS", label: "SS", count: 3, player_type: "hitter" },
+    { value: "SP", label: "SP", count: 2, player_type: "pitcher" },
+  ],
+  orgs: [{ value: "PIT", label: "Pittsburgh Pirates", count: 4 }],
+  statuses: [{ value: "prospect", label: "Prospect", count: 5 }],
+  contract_statuses: [{ value: "arb", label: "Arbitration", count: 1 }],
+  age: { min: 17, max: 40 },
+  service: { min: 0, max: 12 },
+};
+
+function setup(query: RankingsQuery = {}, open: Parameters<typeof FilterBar>[0]["open"] = null) {
+  const onChange = vi.fn();
+  const onSort = vi.fn();
+  const setOpen = vi.fn();
+  render(
+    <FilterBar
+      query={query}
+      options={options}
+      onChange={onChange}
+      onClear={vi.fn()}
+      sort="roc_war"
+      order="desc"
+      onSort={onSort}
+      total={42}
+      open={open}
+      setOpen={setOpen}
+    />,
+  );
+  return { onChange, onSort, setOpen };
+}
+
+describe("FilterBar", () => {
+  it("summarises active filters on the chips", () => {
+    setup({ position: ["SS", "CF"], age_min: 22, age_max: 25.9, status: ["prospect"] });
+    expect(screen.getByRole("button", { name: /Pos: SS, CF/ })).toHaveClass("on");
+    expect(screen.getByRole("button", { name: /Age 22–25/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Status: Prospect/ })).toBeInTheDocument();
+    expect(screen.getByText("42 players")).toBeInTheDocument();
+  });
+
+  it("toggles a position from the popover", async () => {
+    const { onChange } = setup({ position: ["SS"] }, "position");
+    const dialog = screen.getByRole("dialog", { name: /position filter/ });
+    await userEvent.click(within(dialog).getByLabelText("SP"));
+    expect(onChange).toHaveBeenCalledWith({ position: ["SS", "SP"] });
+    await userEvent.click(within(dialog).getByLabelText("SS"));
+    expect(onChange).toHaveBeenLastCalledWith({ position: undefined });
+  });
+
+  it("sort buttons call onSort", async () => {
+    const { onSort } = setup();
+    await userEvent.click(screen.getByRole("button", { name: "Surplus $" }));
+    expect(onSort).toHaveBeenCalledWith("surplus");
+    expect(screen.getByRole("button", { name: "RoC fWAR" })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+describe("BandBar", () => {
+  it("places p10/p50/p90 on the shared axis", () => {
+    const { container } = render(<BandBar band={{ p10: 10, p50: 20, p90: 40 }} max={80} width={80} />);
+    const rects = container.querySelectorAll("rect");
+    expect(rects[1].getAttribute("x")).toBe("10");
+    expect(rects[1].getAttribute("width")).toBe("30");
+    expect(rects[2].getAttribute("x")).toBe("19");
+  });
+});
+
+describe("TrajectoryChart", () => {
+  it("draws past, projected and band paths", () => {
+    const t: TrajectoryResponse = {
+      player_id: "x",
+      past: [
+        { season: 2025, age: 24, war: 2.1, pa: 500, ip: null },
+        { season: 2026, age: 25, war: 3.4, pa: 600, ip: null },
+      ],
+      projected: [
+        { season: 2027, age: 26, p10: 1, p50: 3.5, p90: 5.5, p_active: 0.98 },
+        { season: 2028, age: 27, p10: 0.8, p50: 3.6, p90: 6, p_active: 0.97 },
+      ],
+    };
+    const { container } = render(<TrajectoryChart series={[{ trajectory: t, color: "red", label: "Test" }]} />);
+    expect(screen.getByRole("img", { name: /Test/ })).toBeInTheDocument();
+    // band + past line + p50 line
+    expect(container.querySelectorAll("path").length).toBe(3);
+    expect(container.querySelectorAll("circle").length).toBe(2);
+    expect(screen.getByText("today")).toBeInTheDocument();
+  });
+});
