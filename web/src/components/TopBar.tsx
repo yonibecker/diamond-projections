@@ -4,6 +4,24 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useMeta } from "@/lib/hooks";
 import { ThemeToggle } from "./ThemeToggle";
+import type { MetaResponse } from "@/lib/types";
+
+// Viewer's local day: the timestamps are UTC, so a US evening ingest would read as tomorrow in UTC.
+const fmtDay = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+/** "Data updated <day>", with each source's last ingest in the tooltip. */
+function DataUpdated({ meta }: { meta: MetaResponse }) {
+  if (!meta.data_updated_at) return null;
+  const title = meta.data_sources
+    .map((d) => `${d.source}: ${d.updated_at ? fmtDay(d.updated_at) : "no data"}`)
+    .join("\n");
+  return (
+    <span className="data-updated" title={`Last new data per source\n${title}`}>
+      Data updated <time dateTime={meta.data_updated_at}>{fmtDay(meta.data_updated_at)}</time>
+    </span>
+  );
+}
 
 export function TopBar({ children }: { children?: React.ReactNode }) {
   const path = usePathname();
@@ -31,6 +49,7 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         </Link>
       </nav>
       {children}
+      {meta && <DataUpdated meta={meta} />}
       <ThemeToggle />
     </header>
   );

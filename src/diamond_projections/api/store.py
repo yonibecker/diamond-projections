@@ -24,6 +24,8 @@ from diamond_projections.api.labels import (
     STATUS_LABEL,
     STATUSES,
     fold,
+    headshot_url,
+    org_logo_url,
 )
 from diamond_projections.models import (
     PlayerComp,
@@ -170,14 +172,22 @@ def rankings(
         detail = json.loads(detail_json)
         row = {k: detail[k] for k in ROW_KEYS}
         row["rank_delta"] = delta  # delta under the active sort
-        items.append(row)
+        items.append(_with_images(row))
     return items, total
 
 
-def player_detail_json(s: Session, snapshot_id: int, player_key: str) -> str | None:
-    return s.execute(
+def _with_images(d: dict) -> dict:
+    """Image URLs are derived from the id and org, not stored in the snapshot."""
+    d["headshot_url"] = headshot_url(d.get("id"))
+    d["org_logo_url"] = org_logo_url(d.get("org"))
+    return d
+
+
+def player_detail(s: Session, snapshot_id: int, player_key: str) -> dict | None:
+    raw = s.execute(
         select(PP.detail_json).where(PP.snapshot_id == snapshot_id, PP.player_key == player_key)
     ).scalar_one_or_none()
+    return None if raw is None else _with_images(json.loads(raw))
 
 
 def _projection(s: Session, snapshot_id: int, player_key: str):
@@ -311,6 +321,7 @@ def filters(s: Session, snapshot_id: int) -> dict:
 def meta(s: Session, snap: Snapshot) -> dict:
     status = _counts(s, snap.id, PP.status)
     m = snap.meta
+    sources = m.get("data_sources") or []  # snapshots before 2026-11-12 lack it
     return {
         "api_version": "v1",
         "model_version": snap.model_version,
@@ -326,4 +337,7 @@ def meta(s: Session, snap: Snapshot) -> dict:
         },
         "validation": m.get("validation", []),
         "is_fixture": bool(m.get("is_fixture", False)),
+        "data_updated_at": max((d["updated_at"] for d in sources if d.get("updated_at")),
+                               default=None),
+        "data_sources": sources,
     }

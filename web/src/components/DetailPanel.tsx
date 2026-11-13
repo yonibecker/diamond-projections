@@ -2,9 +2,9 @@
 
 import type { PlayerDetail } from "@/lib/types";
 import { useComps, usePlayer, useTrajectory } from "@/lib/hooks";
-import { fmtEra, fmtMoney, fmtWar, initials } from "@/lib/format";
+import { fmtEra, fmtMoney, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
-import { StatusChip } from "./bits";
+import { Avatar, OrgLabel, StatusChip } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
 
 interface Props {
@@ -89,15 +89,13 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
         {p && (
           <>
             <div className="d-head">
-              <div className="d-avatar" aria-hidden="true">
-                {initials(p.name)}
-              </div>
+              <Avatar src={p.headshot_url} name={p.name} className="d-avatar" />
               <div style={{ minWidth: 0 }}>
                 <h2>{p.name}</h2>
                 <div className="d-sub">
                   {p.position}
                   <span className="sep">·</span>
-                  {p.org ?? "FA"}
+                  <OrgLabel org={p.org} logo={p.org_logo_url} />
                   {p.level !== "MLB" && (
                     <>
                       <span className="sep">·</span>

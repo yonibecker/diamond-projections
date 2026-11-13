@@ -6,7 +6,7 @@ import { useResource } from "@/lib/hooks";
 import type { Band, PlayerDetail } from "@/lib/types";
 import { fmtEra, fmtMoney, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
-import { SERIES, StatusChip } from "./bits";
+import { OrgLabel, SERIES, StatusChip } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
 
 interface Props {
@@ -84,7 +84,7 @@ export function ComparePanel({ ids, onRemove, onClose }: Props) {
                   <div className="d-sub" style={{ marginBottom: 8 }}>
                     {p.position}
                     <span className="sep">·</span>
-                    {p.org ?? "FA"}
+                    <OrgLabel org={p.org} logo={p.org_logo_url} />
                     <span className="sep">·</span>
                     {fmtWar(p.age)}
                     <span className="sep">·</span>

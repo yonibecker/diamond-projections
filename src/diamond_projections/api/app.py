@@ -218,7 +218,7 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
     def player(request: Request, player_id: str):
         with Session(engine) as s:
             snap = store.current_snapshot(s)
-            detail = store.player_detail_json(s, snap.id, player_id)
+            detail = store.player_detail(s, snap.id, player_id)
         if detail is None:
             raise ApiError(404, "not_found", f"player {player_id} not found")
         return _cached(request, snap, detail)

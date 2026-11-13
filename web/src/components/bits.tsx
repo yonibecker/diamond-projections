@@ -1,6 +1,42 @@
+"use client";
+
+import { useState } from "react";
 import type { Band, Status } from "@/lib/types";
 import { STATUS_LABEL } from "@/lib/labels";
-import { fmtWar } from "@/lib/format";
+import { fmtWar, initials } from "@/lib/format";
+
+/* Headshots and logos load from MLB's image CDN (plain <img>: no Next image
+   proxy needed, and a failed load falls back to initials / text). */
+
+/** Player headshot, or initials when there is no photo or it fails to load. */
+export function Avatar({ src, name, className }: { src: string | null; name: string; className: string }) {
+  const [failed, setFailed] = useState<string | null>(null);
+  const show = src && failed !== src;
+  return (
+    <div className={`${className}${show ? " has-img" : ""}`} aria-hidden="true">
+      {show ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setFailed(src)} />
+      ) : (
+        initials(name)
+      )}
+    </div>
+  );
+}
+
+/** Org abbreviation with its team logo ("FA" for free agents). */
+export function OrgLabel({ org, logo }: { org: string | null; logo: string | null }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="org-label">
+      {logo && !failed && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logo} alt="" width={14} height={14} loading="lazy" onError={() => setFailed(true)} />
+      )}
+      {org ?? "FA"}
+    </span>
+  );
+}
 
 export function StatusChip({ status }: { status: Status }) {
   return <span className={`status ${status}`}>{STATUS_LABEL[status]}</span>;

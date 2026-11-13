@@ -838,6 +838,7 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
                        "mlb": int(status_counts.get("mlb", 0)), "vet": int(status_counts.get("vet", 0))},
         "validation": _validation_entries(corr_json),
         "is_fixture": False,
+        "data_sources": data_freshness(engine),
         # Extras for Phase 4 (/filters labels) and provenance. Not in /meta.
         "org_labels": {**ABBR_TO_NAME, "FA": "Free agent"},
         "population_exclusions": {**excl, "no_draws": n_dropped,
@@ -852,6 +853,42 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
     return {"snapshot_id": snap_id, "n": len(items), "meta": meta, "items": items,
             "timing_s": {"total": round(t_end - t0, 1), "projection": round(t_proj - t0, 1),
                          "assemble": round(t_asm - t_proj, 1), "write": round(t_end - t_asm, 1)}}
+
+
+# (label, SQL for the source's latest row timestamp). Row timestamps move only
+# when an ingest writes or changes a row, so this is "when each source last
+# brought new data", not when a refresh last ran.
+DATA_SOURCES = [
+    ("FanGraphs MLB seasons",
+     "select max(updated_at) from (select updated_at from fg_batting_seasons"
+     " union all select updated_at from fg_pitching_seasons)"),
+    ("Savant OAA", "select max(updated_at) from savant_oaa"),
+    ("Statcast",
+     "select max(updated_at) from (select updated_at from statcast_batting"
+     " union all select updated_at from statcast_pitching)"),
+    ("Minor-league stats",
+     "select max(coalesce(updated_at, created_at)) from (select updated_at, created_at"
+     " from batting_stats union all select updated_at, created_at from pitching_stats)"),
+    ("Injuries (IL)", "select max(created_at) from player_injuries"),
+    ("Contracts (RosterResource)", "select max(created_at) from contracts"),
+    ("Scouting grades", "select max(coalesce(updated_at, created_at)) from scouting_grades"),
+]
+
+
+def data_freshness(engine) -> list[dict]:
+    """Latest row timestamp per data source, as ISO UTC strings (null if empty)."""
+    out = []
+    with engine.connect() as con:
+        for label, sql in DATA_SOURCES:
+            try:
+                v = con.execute(text(sql)).scalar()
+            except Exception:  # noqa: BLE001 - a missing table just reads as no data
+                v = None
+            if v is not None and not isinstance(v, datetime):
+                v = datetime.fromisoformat(str(v))
+            out.append({"source": label,
+                        "updated_at": v.strftime("%Y-%m-%dT%H:%M:%SZ") if v else None})
+    return out
 
 
 def _pool_meta(recs, inp: Inputs, feats: dict) -> dict:
