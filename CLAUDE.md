@@ -435,6 +435,24 @@ at whichever offset hits 2020.
   is MiLB → `minor_league`; else `free_agent`.
 - Released minor leaguers can't be told apart from active ones (no
   transaction feed).
+- **Org of a minor leaguer** (`snapshot.latest_milb_org`, fixed
+  2026-11-13) comes from the latest affiliated stint:
+  - Same-season stints are ordered by `updated_at`, then row id.
+    `stint_order` is always 1, and a traded player's old-team row stops
+    updating at the trade.
+  - A missing `Season.org` falls back to the team → parent map. It is
+    NaN, which is truthy, and the old `org or map[...]` never reached
+    the map.
+  - Effect: 444 orgs changed (e.g. Zyhir Hope LAD → DET). On a 99-player
+    MLB Stats API check, 96 are right vs 40 before. Moves since the
+    season ended need a current-team feed, which isn't ingested.
+  - The team → parent map is the current snapshot, so a last stint
+    before an affiliation change can map to the new parent (Rancho
+    Cucamonga moved from the Dodgers to the Angels for 2026).
+- **`model_views`** (detail field, 2026-11-13): when both models
+  projected a player (a prospect with MLB time, 629 players), each
+  model's own RoC / next-3 bands. The detail panel shows them next to
+  the blend weight.
 - Service time:
   - Comes from RosterResource when present.
   - Otherwise it is *estimated* from MLB volume (per season,
@@ -669,6 +687,45 @@ NCAA D1 ≈ A-to-A+ (draft-year context only)
 
 **Outputs.** `league_season_factors` (per league/year/stat_type/version),
 `player_milbe_stats` (per-player translated wOBA/FIP/KBB).
+
+**Factor drift (measured 2026-11-13; correction tested and rejected).**
+A (league, year) factor keeps moving for about 4 seasons. Later seasons
+add transitions out of it: a 2026 AA hitter's 2027 AAA line doesn't
+exist yet. The drift always goes the same way, so recent seasons are
+translated more harshly than the settled factors behind the historical
+comps. That is why every 2026 level below AAA dropped about 10% at
+once (e.g. Texas League batting 0.779 → 0.706).
+- Measured with `scripts/measure_factor_drift.py`, which refits as of
+  2022-2025 and compares with all data. Ratio = settled / factor at age
+  k (k = 0 is the newest season):
+
+  | level | batting k=0 | k=1 | k=2 | k=3 | FIP k=0 | k=1 |
+  |---|---|---|---|---|---|---|
+  | A | 1.10 | 1.07 | 1.04 | 1.01 | 0.78 | 0.85 |
+  | A+ | 1.08 | 1.05 | 1.03 | 1.01 | 0.80 | 0.88 |
+  | AA | 1.05 | 1.04 | 1.02 | 1.01 | 0.85 | 0.92 |
+  | AAA | 1.02 | 1.01 | 1.01 | 1.00 | 0.95 | 0.96 |
+
+  The newest-season ratio is stable year to year (AA batting
+  1.018-1.022). A level-ratio correction cuts newest-season factor error
+  vs one season later from 3.6% to 1.6% for batting and from 9.5% to
+  5.8% for FIP (leave one year out).
+- **The correction was rejected.** Scaling cells with k ≤ 3 by that
+  table, on the honest full-pipeline walk-forward (as_of 2018), changed:
+
+  | | drift off | drift on |
+  |---|---|---|
+  | hitter MLBer AUC, headline | 0.9231 | 0.9282 |
+  | hitter MLBer AUC, per-stage pooled | 0.9273 | 0.9286 |
+  | hitter career WAR RMSE | 3.241 | 3.288 |
+  | pitcher MLBer AUC, headline | 0.9350 | 0.9319 |
+  | pitcher MLBer AUC, per-stage pooled | 0.9080 | 0.9041 |
+  | pitcher career WAR RMSE | 1.924 | 1.954 |
+
+  Pitchers lost at Draft+0-2 and WAR RMSE got worse for both types. The
+  frozen GBM and calibrator were fit on the drifted current-season
+  inputs, so the model has partly learned around the drift. Revisit
+  only together with a prospect-model refit.
 
 ---
 
