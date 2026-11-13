@@ -28,3 +28,6 @@ scikit-learn>=1.8,<1.9
 # resolver on the pickle-compatible major.
 numpy>=2.0
 streamlit>=1.32
+# Phase 4 API (diamond serve-api)
+fastapi>=0.115
+uvicorn>=0.30

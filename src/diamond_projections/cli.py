@@ -1765,5 +1765,58 @@ def validate_cmd(as_of_year: int, holdout_lookback: int,
     click.echo(f"\nReport: {path}")
 
 
+# ===========================================================================
+# API (Phase 4)
+# ===========================================================================
+def _default_api_db() -> str:
+    import os
+
+    from diamond_projections.config import DATA_DIR
+
+    return os.getenv("DIAMOND_API_DB") or str(DATA_DIR / "diamond.db")
+
+
+@cli.command("serve-api")
+@click.option("--db", "db_path", default=None,
+              help="SQLite file to serve (default: $DIAMOND_API_DB or data/diamond.db).")
+@click.option("--host", default="127.0.0.1", show_default=True)
+@click.option("--port", default=8000, show_default=True, type=int)
+@click.option("--reload", is_flag=True, help="Auto-reload on code changes (dev).")
+def serve_api(db_path: str | None, host: str, port: int, reload: bool):
+    """Serve the v1 API (web/API_CONTRACT.md) from the current projection snapshot."""
+    import os
+
+    import uvicorn
+
+    os.environ["DIAMOND_API_DB"] = db_path or _default_api_db()
+    click.echo(f"Serving {os.environ['DIAMOND_API_DB']} at http://{host}:{port}/v1")
+    uvicorn.run("diamond_projections.api.app:create_app", factory=True,
+                host=host, port=port, reload=reload)
+
+
+@cli.command("load-fixture-snapshot")
+@click.option("--db", "db_path", default=None,
+              help="SQLite file to write (default: $DIAMOND_API_DB or data/diamond.db).")
+@click.option("--fixtures-dir", default=None, help="Default: web/fixtures.")
+@click.option("--create-tables", is_flag=True,
+              help="Create the snapshot tables if missing (scratch DBs only).")
+@click.option("--force", is_flag=True, help="Replace a current snapshot that is real data.")
+def load_fixture_snapshot_cmd(db_path: str | None, fixtures_dir: str | None,
+                              create_tables: bool, force: bool):
+    """Write web/fixtures into the snapshot tables as a fixture snapshot (is_fixture=true)."""
+    from sqlalchemy import create_engine
+
+    from diamond_projections.api.fixture_loader import (
+        DEFAULT_FIXTURES_DIR,
+        load_fixture_snapshot,
+    )
+
+    path = db_path or _default_api_db()
+    engine = create_engine(f"sqlite:///{path}")
+    sid = load_fixture_snapshot(engine, fixtures_dir or DEFAULT_FIXTURES_DIR,
+                                create_tables=create_tables, force=force)
+    click.echo(f"Loaded fixture snapshot {sid} into {path} (now current)")
+
+
 if __name__ == "__main__":
     cli()

@@ -37,6 +37,10 @@ dev = [
 app = [
     "streamlit>=1.32",
 ]
+api = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+]
 
 [project.scripts]
 diamond = "diamond_projections.cli:cli"

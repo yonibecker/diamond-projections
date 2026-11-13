@@ -77,6 +77,34 @@ The API reads only these tables and serves `web/API_CONTRACT.md`.
 - **`player_key`** is the contract's stable opaque id:
   `m<mlbam_id>` when the player has an MLBAM id, else `p<players.id>`.
 
+### Phase 4: FastAPI backend (built 2026-11-12)
+
+`src/diamond_projections/api/` (`diamond serve-api`) serves
+`web/API_CONTRACT.md` under `/v1`. It reads only the four snapshot
+tables, through a SQLite `mode=ro` engine, for the `is_current`
+snapshot. Run instructions and env vars are in the README "API" section.
+- **What Phase 2 must write.** For the server to work unchanged:
+  - `name_search = api.labels.fold(name)`.
+  - `detail_json` is the full `PlayerDetail`; rankings rows are cut from it.
+  - `meta_json` holds `pool`, `validation`, `war_dollar_rate_m` and
+    optionally `is_fixture`. The server fills in `model_version`,
+    `as_of_date` and `generated_at` from the snapshot columns, and computes
+    `population` from the rows.
+  - A comp's `rank` is 1 for the most similar.
+- **Derived, not stored.** For `blend` players the comps `model_source`
+  is `mlb` if `mlb_model_weight >= 0.5`, else `prospect` (the contract's
+  tie rule).
+- **Fixture snapshot.** `diamond load-fixture-snapshot` writes
+  `web/fixtures` with `is_fixture: true`. It copies the single fixture
+  `rank_delta` into all three `rank_delta_*` columns.
+- **Tests.** `tests/test_api_contract.py` runs on a temp DB. Parity is
+  checked against golden output from the real `fixture-api.ts`
+  (`web/scripts/api-parity-golden.ts`, which writes
+  `tests/fixtures/api_parity_golden.json`); rerun it when the fixtures
+  change.
+- **Strictness.** `org` values are not validated (an unknown org matches
+  nothing). Every other enum returns 422.
+
 ### Phase 3: contracts + surplus value (built 2026-11-12)
 
 **Source: FanGraphs RosterResource payroll pages**
