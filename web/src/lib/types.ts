@@ -130,6 +130,10 @@ export interface RankingRow {
   /** $M. Can be negative. */
   surplus_m: Band;
   model_source: ModelSource;
+  /** MLB CDN headshot, or null when the player has no MLBAM id. */
+  headshot_url: string | null;
+  /** MLB CDN team logo (SVG) for `org`, or null for free agents. */
+  org_logo_url: string | null;
 }
 
 export interface RankingsResponse {
@@ -301,6 +305,15 @@ export interface MetaResponse {
   validation: ValidationMetric[];
   /** True only for the bundled fixture data. The real API always sends false. */
   is_fixture: boolean;
+  /** Newest of `data_sources[].updated_at`: when an ingest last brought new data. */
+  data_updated_at: string | null;
+  data_sources: DataSource[];
+}
+
+export interface DataSource {
+  source: string;
+  /** ISO datetime of the source's newest row, or null if empty. */
+  updated_at: string | null;
 }
 
 /* ------------------------------------------------------------------ */

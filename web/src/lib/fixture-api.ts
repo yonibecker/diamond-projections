@@ -17,7 +17,7 @@ import type {
   TrajectoryResponse,
 } from "./types";
 import { CONTRACTS, POSITIONS, STATUSES } from "./query";
-import { CONTRACT_LABEL, ORG_NAMES, STATUS_LABEL } from "./labels";
+import { CONTRACT_LABEL, ORG_NAMES, STATUS_LABEL, headshotUrl, orgLogoUrl } from "./labels";
 import { fold } from "./format";
 
 export interface FixtureData {
@@ -40,6 +40,12 @@ export class InvalidParamError extends Error {
 const metricOf = (row: RankingRow, key: SortKey) =>
   key === "surplus" ? row.surplus_m.p50 : key === "war_3yr" ? row.war_3yr.p50 : row.roc_war.p50;
 
+/** Image URLs are derived from id + org (the API does the same), not stored. */
+const images = (p: { id: string; org: string | null }) => ({
+  headshot_url: headshotUrl(p.id),
+  org_logo_url: orgLogoUrl(p.org),
+});
+
 function toRow(p: PlayerDetail): RankingRow {
   return {
     id: p.id,
@@ -58,6 +64,7 @@ function toRow(p: PlayerDetail): RankingRow {
     war_3yr: p.war_3yr,
     surplus_m: p.surplus_m,
     model_source: p.model_source,
+    ...images(p),
   };
 }
 
@@ -112,7 +119,7 @@ export function rankings(data: FixtureData, q: RankingsQuery): RankingsResponse 
 export function player(data: FixtureData, id: string): PlayerDetail {
   const p = data.players.find((x) => x.id === id);
   if (!p) throw new NotFoundError(`player ${id} not found`);
-  return p;
+  return { ...p, ...images(p) };
 }
 
 export function trajectory(data: FixtureData, id: string): TrajectoryResponse {
@@ -218,6 +225,8 @@ export function inflate(data: FixtureData, target: number): FixtureData {
     comps,
     meta: {
       ...data.meta,
+      data_updated_at: data.meta.data_updated_at ?? null,
+      data_sources: data.meta.data_sources ?? [],
       population: { total: players.length, prospect: st("prospect"), mlb: st("mlb"), vet: st("vet") },
     },
   };

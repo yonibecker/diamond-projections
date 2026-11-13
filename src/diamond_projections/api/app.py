@@ -36,7 +36,9 @@ from diamond_projections.config import DATA_DIR
 logger = logging.getLogger(__name__)
 
 DEFAULT_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
-CACHE_CONTROL = "public, max-age=300"
+# no-cache = store, but revalidate every time (a cheap 304 when the ETag
+# matches). max-age let browsers serve a superseded snapshot for 5 minutes.
+CACHE_CONTROL = "public, no-cache"
 
 
 class ApiError(Exception):
@@ -118,8 +120,15 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 # ---------------------------------------------------------------------------
 
 
+# Bump when a response's shape or derived fields change, so clients holding
+# an old body don't get a 304 for it (2: headshot/logo URLs, data dates).
+RESPONSE_REVISION = 2
+
+
 def _etag(snap: store.Snapshot) -> str:
-    key = f"{snap.model_version}|{snap.as_of_date}".encode()
+    # Snapshot id + build time: two snapshots built the same day (same model
+    # version and as-of date) must not share a tag, or browsers keep the old one.
+    key = f"{RESPONSE_REVISION}|{snap.id}|{snap.generated_at}|{snap.model_version}|{snap.as_of_date}".encode()
     return '"' + hashlib.sha256(key).hexdigest()[:20] + '"'
 
 
@@ -218,7 +227,7 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
     def player(request: Request, player_id: str):
         with Session(engine) as s:
             snap = store.current_snapshot(s)
-            detail = store.player_detail_json(s, snap.id, player_id)
+            detail = store.player_detail(s, snap.id, player_id)
         if detail is None:
             raise ApiError(404, "not_found", f"player {player_id} not found")
         return _cached(request, snap, detail)

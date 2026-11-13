@@ -104,6 +104,28 @@ snapshot. Run instructions and env vars are in the README "API" section.
   change.
 - **Strictness.** `org` values are not validated (an unknown org matches
   nothing). Every other enum returns 422.
+- **Images and data dates** (added 2026-11-12):
+  - `headshot_url` and `org_logo_url` are derived in the API, not stored.
+    Headshots are MLB "spots" (square and pre-circled; the 2:3 portrait
+    cropped badly). Logos come from `mlbstatic.com/team-logos/<team_id>.svg`.
+    MLB owns these images: fine for internal use, but license them before
+    a commercial public deploy.
+  - Org abbreviations: the snapshot emits MLB-style codes (KC, TB, SD, SF,
+    WSH, CWS). `labels.py` / `labels.ts` carry both these and the FG-style
+    codes.
+  - `/meta.data_updated_at` and `data_sources`: the newest row timestamp
+    per source, written into `meta_json` by `build-snapshot`
+    (`snapshot.data_freshness`). It moves only when an ingest changes
+    rows. The UI shows it as "Data updated <day>" in the top bar.
+- **Caching.** `Cache-Control: public, no-cache`, with an ETag over
+  `RESPONSE_REVISION` + snapshot id + `generated_at` + model version +
+  as-of date. The old `max-age=300` plus a model-version/date ETag let
+  browsers serve a superseded snapshot. Bump `RESPONSE_REVISION` whenever
+  a response's shape changes.
+- **Statcast refresh.** `ingest-statcast --refresh` re-downloads the
+  cached Savant CSVs. Without it, a season stays frozen at its first
+  fetch; until 2026-11-12, 2026 sat at May (batting) and Aug (pitching).
+  `refresh.sh` passes `--refresh` for the current season.
 
 ### Phase 3: contracts + surplus value (built 2026-11-12)
 
@@ -353,6 +375,28 @@ at whichever offset hits 2020.
   years.
 - Consequence: `blend` rows are rare. The prospect model effectively
   ranks only players with no MLB time.
+- **Re-checked on 7-yr outcomes for elite call-ups (2026-11-12): the fast
+  ramp stays.** This was prompted by Josue De Paula. He hit .303/.401/.547
+  in 588 AA PA at 21 and had a 42-PA call-up. The prospect model gives
+  him RoC 12.0; the MLB model, which sees only MLB lines, gives 1.7.
+  - Holdout prospects with P(MLBer) ≥ 0.5 and a short call-up (<150 PA
+    hitters, <40 IP pitchers), 7-yr fWAR, 2016 and 2019 pooled, with
+    corrections fit on the other cohort:
+    - The prospect model over-projects (bias +2.35 hitters / +2.26
+      pitchers) and ranks worse (ρ 0.21 / 0.20).
+    - The MLB model is close to unbiased (−0.66 / +0.09) and ranks
+      better (ρ 0.39 / 0.40).
+    - A 50/50 mix beats the prospect model but loses to MLB-only.
+  - Longer ramps (to 50-1000 PA) lose on 7-yr RMSE in every cohort.
+  - The elite subgroup (P(MLBer) ≥ 0.7, short call-up) is n=12 hitters,
+    too small to override.
+  - The real fix is giving the MLB model the same-season MiLB line. Its
+    features are MLB-only, so a 42-PA anchor ignores 588 AA PA. Not done
+    yet.
+  - **Shipped instead:** a hitter's position comes from his latest MLB
+    season only if that season had ≥100 PA
+    (`snapshot.latest_mlb_position`). Otherwise it falls back to the
+    MiLB/roster position, so De Paula shows as CF, not DH.
 
 **Surplus, contract and status fields.**
 - **Contract players:** `surplus_value()` runs on the joint draws.

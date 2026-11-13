@@ -3,9 +3,9 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import type { RankingRow, SortKey, SortOrder } from "@/lib/types";
-import { fmtMoney, fmtRankDelta, fmtWar, initials } from "@/lib/format";
+import { fmtMoney, fmtRankDelta, fmtWar } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/labels";
-import { BandBar, StatusChip } from "./bits";
+import { Avatar, BandBar, OrgLabel, StatusChip } from "./bits";
 
 export const ROW_HEIGHT = 53;
 
@@ -160,15 +160,17 @@ export function RankingsTable({
                 </td>
                 <td className="h-player">
                   <div className="player">
-                    <div className={`avatar${compareSet.has(r.id) ? " cmp" : ""}`} aria-hidden="true">
-                      {initials(r.name)}
-                    </div>
+                    <Avatar
+                      src={r.headshot_url}
+                      name={r.name}
+                      className={`avatar${compareSet.has(r.id) ? " cmp" : ""}`}
+                    />
                     <div>
                       <div className="name">{r.name}</div>
                       <div className="sub">
                         {r.position}
                         <span className="sep">·</span>
-                        {r.org ?? "FA"}
+                        <OrgLabel org={r.org} logo={r.org_logo_url} />
                         {r.level !== "MLB" && (
                           <>
                             <span className="sep">·</span>

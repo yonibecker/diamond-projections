@@ -27,8 +27,10 @@ changes.
   list, AND across parameters.
 - **CORS.** Allow `GET` from the deployed UI origin and `http://localhost:3000`.
 - **Caching.** Responses are immutable per snapshot. Send
-  `Cache-Control: public, max-age=300` and an `ETag` keyed on
-  `model_version + as_of_date`.
+  `Cache-Control: public, no-cache` (revalidate every request; an unchanged
+  response is a 304) and an `ETag` keyed on the snapshot (id, build time,
+  model version, as-of date) plus a server response revision. A `max-age`
+  let browsers keep serving a superseded snapshot after a rebuild.
 - **Errors.** Non-2xx responses carry
   `{"error": {"code": "...", "message": "...", "param": "..."}}`:
   - `404 not_found`: unknown player id.
@@ -106,6 +108,8 @@ Unknown parameters are ignored. Unknown enum values are `422`.
 | `war_3yr` | `Band` | |
 | `surplus_m` | `Band` | Can be negative. |
 | `model_source` | `ModelSource` | |
+| `headshot_url` | string \| null | MLB CDN headshot (falls back to MLB's generic silhouette). null when the player has no MLBAM id. |
+| `org_logo_url` | string \| null | MLB CDN team logo (SVG) for `org`. null for free agents. |
 
 ---
 
@@ -246,9 +250,17 @@ order in this document.
   "pool": { "first_debut_season": 1995, "last_debut_season": 2016, "n_mlb_rows": 41210, "n_prospect_rows": 18734 },
   "population": { "total": 9120, "prospect": 6402, "mlb": 1911, "vet": 807 },
   "validation": [ { "label": "RoC fWAR RMSE (MLB, walk-forward)", "value": null, "note": "Phase 1 pending" } ],
-  "is_fixture": false
+  "is_fixture": false,
+  "data_updated_at": "2026-11-12T23:15:59Z",
+  "data_sources": [ { "source": "FanGraphs MLB seasons", "updated_at": "2026-11-12T23:15:55Z" }, ... ]
 }
 ```
+
+`data_sources[].updated_at` is the newest row timestamp in that source at
+snapshot build time, i.e. when an ingest last brought new data, so a refresh
+that changes nothing leaves it unchanged. It is null for an empty source.
+`data_updated_at` is the newest of them. Both are null/empty for snapshots
+built before 2026-11-12.
 
 The `validation` entries render in the Methodology page's validation slots, in
 order. A `value: null` renders as "pending".

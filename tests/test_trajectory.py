@@ -396,3 +396,12 @@ def test_write_snapshot_flips_current_and_deltas():
     with eng.connect() as c:
         assert c.execute(text("select count(*) from projection_snapshots")).scalar() == 1
         assert c.execute(text("select count(distinct snapshot_id) from player_projections")).scalar() == 1
+
+
+def test_short_callup_position_falls_back():
+    b = pd.DataFrame({"year": [2026], "pa": [42], "position": ["DH"]})
+    assert SN.latest_mlb_position(b) is None
+    assert SN.hitter_position(SN.latest_mlb_position(b), "CF") == "CF"
+    b2 = pd.DataFrame({"year": [2025, 2026], "pa": [600, 550], "position": ["LF", "DH"]})
+    assert SN.latest_mlb_position(b2) == "DH"
+    assert SN.latest_mlb_position(b2.iloc[:0]) is None

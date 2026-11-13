@@ -22,6 +22,7 @@ from sqlalchemy.exc import OperationalError  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from diamond_projections.api import create_app  # noqa: E402
+from diamond_projections.api.labels import headshot_url, org_logo_url  # noqa: E402
 from diamond_projections.api.fixture_loader import (  # noqa: E402
     DEFAULT_FIXTURES_DIR,
     RealSnapshotError,
@@ -105,9 +106,9 @@ def test_rankings_rows_are_detail_subsets(client):
         assert list(row) == [
             "id", "name", "position", "player_type", "age", "org", "level", "status",
             "contract_status", "service_time", "ranks", "rank_delta", "roc_war", "war_3yr",
-            "surplus_m", "model_source",
+            "surplus_m", "model_source", "headshot_url", "org_logo_url",
         ]
-        assert row == {k: detail[k] for k in row}
+        assert row == {**{k: detail[k] for k in row if k in detail}, **_images(detail)}
 
 
 def test_ranks_are_over_full_population(client):
@@ -242,7 +243,7 @@ def test_rank_delta_follows_active_sort(fresh_db):
 
 def test_player_detail_matches_fixture(client):
     for p in FX["players"][:20]:
-        assert client.get(f"/v1/players/{p['id']}").json() == p
+        assert client.get(f"/v1/players/{p['id']}").json() == {**p, **_images(p)}
 
 
 def test_player_detail_matches_rankings_row(client):
@@ -312,7 +313,20 @@ def test_filters_shape(client):
 
 
 def test_meta_matches_fixture(client):
-    assert client.get("/v1/meta").json() == FX["meta"]
+    # Fixture snapshots carry no ingest timestamps.
+    assert client.get("/v1/meta").json() == {**FX["meta"], "data_updated_at": None,
+                                             "data_sources": []}
+
+
+def _images(p: dict) -> dict:
+    return {"headshot_url": headshot_url(p["id"]), "org_logo_url": org_logo_url(p["org"])}
+
+
+def test_image_urls():
+    assert headshot_url("m660271") == "https://midfield.mlbstatic.com/v1/people/660271/spots/120"
+    assert headshot_url("p123") is None and headshot_url("fx-0001") is None
+    assert org_logo_url("NYY") == "https://www.mlbstatic.com/team-logos/147.svg"
+    assert org_logo_url(None) is None and org_logo_url("XXX") is None
 
 
 # ---------------------------------------------------------------------------
@@ -327,7 +341,7 @@ ENDPOINTS = ["/v1/rankings", "/v1/players/fx-0001", "/v1/players/fx-0001/traject
 def test_cache_headers_and_304(client, path):
     r = client.get(path)
     assert r.status_code == 200
-    assert r.headers["cache-control"] == "public, max-age=300"
+    assert r.headers["cache-control"] == "public, no-cache"
     etag = r.headers["etag"]
     assert etag
     again = client.get(path, headers={"If-None-Match": etag})
@@ -347,6 +361,15 @@ def test_etag_keyed_on_model_version_and_date(fresh_db):
     with Session(create_engine(f"sqlite:///{fresh_db}")) as s, s.begin():
         s.execute(update(ProjectionSnapshot).values(as_of_date=date(2027, 1, 1)))
     assert c.get("/v1/meta").headers["etag"] != after
+
+
+def test_etag_changes_for_same_day_rebuild(fresh_db):
+    # A rebuild keeps model_version + as_of_date; the tag must still change.
+    c = TestClient(create_app(fresh_db))
+    before = c.get("/v1/meta").headers["etag"]
+    with Session(create_engine(f"sqlite:///{fresh_db}")) as s, s.begin():
+        s.execute(update(ProjectionSnapshot).values(generated_at=datetime(2026, 11, 13, 1, 0)))
+    assert c.get("/v1/meta").headers["etag"] != before
 
 
 def test_cors_localhost_allowed(client):
