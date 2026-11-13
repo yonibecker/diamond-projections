@@ -1301,6 +1301,49 @@ def validate_mlb_cmd(as_of: str, output: str | None):
     click.echo(f"Wrote {out}")
 
 
+@cli.command("validate-trajectory")
+@click.option("--cache-dir", type=click.Path(file_okay=False), default=None,
+              help="Reuse/persist per-cohort eval pickles here (re-runs skip the "
+                   "expensive frozen-feature builds).")
+def validate_trajectory_cmd(cache_dir: str | None):
+    """Walk-forward scale check + gray-zone ramp sweep for the trajectory layer.
+
+    Writes data/validation/trajectory_walk_forward.md, the correction
+    factors, ramp and Methodology validation entries
+    (trajectory_corrections.json) that build-snapshot loads.
+    """
+    from pathlib import Path
+
+    from diamond_projections.validate_trajectory import CORRECTIONS_PATH, REPORT_PATH, run
+    cd = Path(cache_dir) if cache_dir else None
+    if cd:
+        cd.mkdir(parents=True, exist_ok=True)
+    run(cache_dir=cd)
+    click.echo(f"Wrote {REPORT_PATH} and {CORRECTIONS_PATH}")
+
+
+@cli.command("build-snapshot")
+@click.option("--as-of", "as_of", default=None, help="as_of_date (YYYY-MM-DD; default today).")
+@click.option("--draws", type=int, default=1000, help="Joint trajectory draws per player.")
+@click.option("--limit", type=int, default=None,
+              help="Debug: project only a random N players per type.")
+@click.option("--keep", type=int, default=2,
+              help="Snapshots to retain (0 = all). Deltas need only the previous one; "
+                   "each snapshot is ~55 MB in the DB.")
+def build_snapshot_cmd(as_of: str | None, draws: int, limit: int | None, keep: int):
+    """Project every current player and write one current API snapshot."""
+    from datetime import date
+
+    from diamond_projections.snapshot import build_snapshot
+    d = date.fromisoformat(as_of) if as_of else None
+    res = build_snapshot(as_of=d, n_draws=draws, limit=limit, keep_snapshots=keep)
+    pop = res["meta"]["population"]
+    click.echo(f"Snapshot {res['snapshot_id']}: {res['n']} players "
+               f"(prospect {pop['prospect']}, mlb {pop['mlb']}, vet {pop['vet']}); "
+               f"timing {res['timing_s']}")
+    click.echo(f"Exclusions: {res['meta']['population_exclusions']}")
+
+
 @cli.command("ingest-statcast")
 @click.option("--start", type=int, default=2016, help="First season.")
 @click.option("--end", type=int, default=None, help="Last season (inclusive).")
