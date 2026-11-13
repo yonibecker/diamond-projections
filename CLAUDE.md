@@ -391,10 +391,15 @@ at whichever offset hits 2020.
   - Longer ramps (to 50-1000 PA) lose on 7-yr RMSE in every cohort.
   - The elite subgroup (P(MLBer) ≥ 0.7, short call-up) is n=12 hitters,
     too small to override.
-  - The real fix is giving the MLB model the same-season MiLB line. Its
-    features are MLB-only, so a 42-PA anchor ignores 588 AA PA. Not done
-    yet.
-  - **Shipped instead:** a hitter's position comes from his latest MLB
+  - The MLB model now sees the same-season MiLB line for hitters (the
+    MiLB level shift, see "MLB comp model" below). It is a modest gain,
+    not a ramp change: on this cohort it is neutral (ρ 0.39 → 0.38, RMSE
+    6.81 → 6.79), so the fast ramp stays. De Paula himself barely
+    moves (RoC p50 1.7 → 1.8): his 588 AA PA translate to MiLBe wOBA
+    0.286, exactly the pool mean for call-ups with MiLB time, because the
+    2026 Texas League factor is 0.706 (0.779 in 2025). Being 21 at AA is
+    what makes the line special, and an age interaction did not validate.
+  - **Also shipped:** a hitter's position comes from his latest MLB
     season only if that season had ≥100 PA
     (`snapshot.latest_mlb_position`). Otherwise it falls back to the
     MiLB/roster position, so De Paula shows as CF, not DH.
@@ -506,6 +511,37 @@ k=100 and a Gaussian kernel.
   hot-deck from other neighbours.
 - **Anchoring.** Played comp seasons shift by 0.8 × the Marcel-level gap
   between query and comp. Tuned on as-of 2012/2016 only.
+- **MiLB level shift (hitters, added 2026-11-13).** The comp features are
+  MLB-only, so a 42-PA call-up after 588 strong AA PA projected like any
+  42-PA call-up. `mlb_features.load_milb_batting` adds the anchor
+  season's MiLB PA and PA-weighted MiLBe wOBA (same translation as the
+  prospect features). Each played forward season is shifted by
+  `0.3 × milb_share_y0 × z(milbe_woba_y0)` WAR, with z over pool rows that
+  had MiLB time, clipped to ±3. Full-season MLBers (share 0) are
+  untouched. MiLB data starts in 2005, so earlier anchors get no shift.
+  - Why a shift and not comp features: as bilaterally-gated distance
+    features (share + MiLBe rate, weights 0.5-2) the MiLB line moved
+    nothing. On short call-ups (<150 PA with MiLB time) ρ dropped
+    slightly in the tuning years. Yet MiLBe wOBA correlates with the
+    model's residual in all three cohorts (ρ +0.09 to +0.13): the
+    projection was flat across MiLBe quintiles (1.7-2.3 7-yr WAR) while
+    realized rose 0.85 → 2.17.
+  - γ swept 0-0.6, tuned on as-of 2012+2016, 2019 held out. On short
+    call-ups with MiLB time, 7-yr ρ went 0.161 → 0.172 (tuning) and
+    0.249 → 0.285 (2019), with 2019 RMSE 3.42 → 3.37. Ranking keeps
+    improving past 0.3, but the 2019 RMSE bottoms out at 0.3-0.45, so
+    0.3 is the conservative pick. Full-season hitters move by ≤0.01.
+  - **Pitchers: tested and rejected.** MiLBe FIP and K/BB, as comp
+    features or as a linear residual adjustment, changed holdout ρ by
+    −0.002 to +0.028 with no consistent sign.
+  - Known leak: MiLBe factors are fit on transitions through 2026, not
+    frozen at the as-of year. They are league-scale multipliers, not
+    outcomes, so the leak is small.
+  - Trajectory corrections were refit with the shift on (ramp unchanged
+    at 0→25 PA; blend next-3 RMSE for early-career hitters 3.12 → 3.11).
+    Snapshot impact: 280 of 13,124 players move by more than 0.05 RoC
+    WAR, all MLB- or blend-routed hitters, within −0.8 to +1.2.
+    Prospect-routed players and full-season MLBers do not change.
 
 **Validation** (`validate_mlb.py`, `diamond validate-mlb`,
 `data/validation/mlb_walk_forward.md`): as-of 2012/2016/2019/2022,

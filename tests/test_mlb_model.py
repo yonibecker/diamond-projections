@@ -318,3 +318,62 @@ class TestMarcel:
         assert m["marcel_next3_rmse"] == pytest.approx(1.0)
         assert m["comp_next3_cov80"] == 1.0
         assert m["comp_next3_rho"] == pytest.approx(1.0)
+
+
+# ---------------------------------------------------------------------------
+# Same-season MiLB line (hitter MiLB level shift)
+# ---------------------------------------------------------------------------
+
+class TestMilbLine:
+    def _side(self):
+        side = _empty_side()
+        # P1 (mlbam 1001) spent most of 2010 in the minors; nobody else did.
+        side["milb_bat"] = pd.DataFrame([dict(mlbam_id=1001, year=2010,
+                                              milb_pa=450, milbe_woba=0.25)])
+        return side
+
+    def _bat(self, synth):
+        bat, pit = synth
+        bat = pd.concat([bat, pd.DataFrame([_bat_row(1, 2010, 30, pa=50)])])
+        return bat.drop_duplicates(["fg_id", "year"], keep="last"), pit
+
+    def test_share_and_rate(self, synth):
+        bat, pit = self._bat(synth)
+        pool = mf.build_mlb_pool("hitter", 2020, bat=bat, pit=pit,
+                                 side=self._side(), min_anchor_vol=1)
+        r = pool[(pool.fg_id == 1) & (pool.anchor_year == 2010)].iloc[0]
+        assert r["milb_share_y0"] == pytest.approx(450 / 500)
+        assert r["milbe_woba_y0"] == pytest.approx(0.25)
+        other = pool[(pool.fg_id != 1) & (pool.anchor_year >= 2005)]
+        assert (other["milb_share_y0"] == 0).all()       # real 0, not missing
+        assert other["milbe_woba_y0"].isna().all()
+        assert pool[pool.anchor_year < 2005]["milb_share_y0"].isna().all()
+
+    def test_no_milb_table_leaves_columns_missing(self, synth):
+        bat, pit = synth
+        pool = mf.build_mlb_pool("hitter", 2020, bat=bat, pit=pit, side=_empty_side())
+        assert pool["milb_share_y0"].isna().all()
+
+    def test_shift_scales_with_share_and_quality(self):
+        m = MLBCompModel("hitter", milb_shift=0.3)
+        m.milb_stats = (0.25, 0.05)
+        def row(share, woba):
+            return pd.Series({"milb_share_y0": share, "milbe_woba_y0": woba})
+        assert m.milb_level_shift(row(0.0, 0.40)) == 0.0          # full MLB season
+        assert m.milb_level_shift(row(np.nan, 0.40)) == 0.0       # pre-2005
+        assert m.milb_level_shift(row(0.5, 0.30)) == pytest.approx(0.3 * 0.5 * 1.0)
+        assert m.milb_level_shift(row(1.0, 0.10)) == pytest.approx(0.3 * -3.0)  # clipped
+        assert MLBCompModel("pitcher").milb_shift == 0.0
+
+    def test_project_applies_shift_to_played_seasons(self, synth):
+        bat, pit = self._bat(synth)
+        pool = mf.build_mlb_pool("hitter", 2020, bat=bat, pit=pit, side=self._side())
+        q = pool[pool.anchor_year == 2012].iloc[0].copy()
+        q["milb_share_y0"], q["milbe_woba_y0"] = 0.9, 0.40
+        off = MLBCompModel("hitter", milb_shift=0.0).fit(pool)
+        on = MLBCompModel("hitter", milb_shift=0.3).fit(pool)
+        on.milb_stats = (0.25, 0.05)
+        a = off.project(q, n_samples=200, seed=1, return_samples=True)
+        b = on.project(q, n_samples=200, seed=1, return_samples=True)
+        shift = on.milb_level_shift(q)
+        np.testing.assert_allclose(b["samples"], a["samples"] + shift * a["played_samples"])
