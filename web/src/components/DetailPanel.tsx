@@ -24,6 +24,31 @@ function contractLine(p: PlayerDetail): string {
   return `${CONTRACT_LABEL[c.status]}${c.fa_eligible_season ? ` · FA ${c.fa_eligible_season}` : ""}`;
 }
 
+/** Both models' own projections, for prospects with MLB time. */
+export function ModelViews({ p }: { p: PlayerDetail }) {
+  const v = p.model_views!;
+  const rows = [
+    { label: "Prospect model", view: v.prospect, weight: 1 - p.mlb_model_weight },
+    { label: "MLB model", view: v.mlb, weight: p.mlb_model_weight },
+  ];
+  return (
+    <>
+      {rows.map(({ label, view, weight }) => (
+        <div key={label} style={{ display: "contents" }}>
+          <dt>{label}</dt>
+          <dd
+            title="This model's own projection before weighting. The blend moves fully to the MLB model after a short call-up; on past call-ups that tracked realized WAR better."
+          >
+            RoC {fmtWar(view.roc_war.p50)} ({fmtWar(view.roc_war.p10, 0)}–{fmtWar(view.roc_war.p90, 0)})
+            {" · "}3-yr {fmtWar(view.war_3yr.p50)}
+            {" · "}weight {Math.round(weight * 100)}%
+          </dd>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function MetricTiles({ p }: { p: PlayerDetail }) {
   return (
     <div className="d-metrics">
@@ -136,6 +161,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
                     ? "MLB comp model"
                     : "prospect comp model"}
               </dd>
+              {p.model_views && <ModelViews p={p} />}
             </dl>
 
             <MetricTiles p={p} />

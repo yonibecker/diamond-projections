@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { FilterBar } from "./FilterBar";
 import { BandBar } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
-import type { FiltersResponse, RankingsQuery, TrajectoryResponse } from "@/lib/types";
+import { ModelViews } from "./DetailPanel";
+import type { FiltersResponse, PlayerDetail, RankingsQuery, TrajectoryResponse } from "@/lib/types";
 
 const options: FiltersResponse = {
   positions: [
@@ -93,5 +94,21 @@ describe("TrajectoryChart", () => {
     expect(container.querySelectorAll("path").length).toBe(3);
     expect(container.querySelectorAll("circle").length).toBe(2);
     expect(screen.getByText("today")).toBeInTheDocument();
+  });
+});
+
+describe("ModelViews", () => {
+  it("shows each model's own projection and weight", () => {
+    const band = (p50: number) => ({ p10: p50 - 2, p50, p90: p50 + 10 });
+    const p = {
+      mlb_model_weight: 1,
+      model_views: {
+        prospect: { roc_war: band(12), war_3yr: band(3.1) },
+        mlb: { roc_war: band(1.8), war_3yr: band(0.9) },
+      },
+    } as unknown as PlayerDetail;
+    render(<dl><ModelViews p={p} /></dl>);
+    expect(screen.getByText("Prospect model").nextSibling?.textContent).toMatch(/RoC 12\.0 .*weight 0%/);
+    expect(screen.getByText("MLB model").nextSibling?.textContent).toMatch(/RoC 1\.8 .*weight 100%/);
   });
 });
