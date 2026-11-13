@@ -1349,7 +1349,9 @@ def build_snapshot_cmd(as_of: str | None, draws: int, limit: int | None, keep: i
 @click.option("--end", type=int, default=None, help="Last season (inclusive).")
 @click.option("--kind", type=click.Choice(["batting", "pitching", "both"]),
               default="both")
-def ingest_statcast(start: int, end: int | None, kind: str):
+@click.option("--refresh", is_flag=True,
+              help="Re-download cached Savant CSVs (use for an in-progress or just-finished season).")
+def ingest_statcast(start: int, end: int | None, kind: str, refresh: bool):
     """Pull Statcast leaderboards (batting and/or pitching) from Savant."""
     from datetime import date
     from diamond_projections.db import engine
@@ -1368,12 +1370,12 @@ def ingest_statcast(start: int, end: int | None, kind: str):
     for yr in range(start, end + 1):
         if kind in ("batting", "both"):
             click.echo(f"Savant batting {yr}...")
-            n = fetch_savant_batting_leaderboard(yr)
+            n = fetch_savant_batting_leaderboard(yr, refresh=refresh)
             click.echo(f"  Ingested {n} batter rows.")
             total += n
         if kind in ("pitching", "both"):
             click.echo(f"Savant pitching {yr}...")
-            n = fetch_savant_pitching_leaderboard(yr)
+            n = fetch_savant_pitching_leaderboard(yr, refresh=refresh)
             click.echo(f"  Ingested {n} pitcher rows.")
             total += n
     click.echo(f"Total ingested: {total}")

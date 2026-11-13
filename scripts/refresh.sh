@@ -77,8 +77,10 @@ fi
   #     instead of capping at 2025. Non-fatal: refresh keeps going if
   #     Savant is unreachable.
   echo "--- ingest-statcast $CURRENT_YEAR"
+  #     --refresh: re-download the current season's CSVs; without it the
+  #     season stayed frozen at its first daily fetch (2026: May / Aug).
   $PY -m diamond_projections.cli ingest-statcast \
-      --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" --kind both \
+      --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" --kind both --refresh \
       || echo "ingest-statcast failed (non-fatal); cards will use prior Statcast"
 
   # 1c. Refresh amateur draft boards (FG + MLB Pipeline). The cloud's

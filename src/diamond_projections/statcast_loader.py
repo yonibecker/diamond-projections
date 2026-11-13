@@ -122,28 +122,29 @@ def load_batting_csv(path: Path | str, source: str = "baseball_savant") -> int:
     return n
 
 
-def _fetch_url_to_cache(url: str, cache_path: Path) -> bool:
-    """Fetch a URL into cache_path if not already cached. Returns True
-    on success (cache file usable), False on failure. Small files (<500B)
-    are treated as failure even at HTTP 200 — Savant returns short error
-    bodies under that threshold."""
-    if cache_path.exists():
+def _fetch_url_to_cache(url: str, cache_path: Path, refresh: bool = False) -> bool:
+    """Fetch a URL into cache_path if not already cached (or always, with
+    ``refresh``). Returns True on success (cache file usable), False on
+    failure. Small files (<500B) are treated as failure even at HTTP 200 —
+    Savant returns short error bodies under that threshold. A failed
+    refresh keeps the existing cache file."""
+    if cache_path.exists() and not refresh:
         return True
     try:
         with httpx.Client(timeout=30.0, follow_redirects=True) as client:
             resp = client.get(url)
     except Exception as e:
         logger.warning("Savant fetch failed (%s): %s", cache_path.name, e)
-        return False
+        return cache_path.exists()
     if resp.status_code != 200 or len(resp.content) < 500:
         logger.warning("Savant %s returned %d / %d bytes",
                        cache_path.name, resp.status_code, len(resp.content))
-        return False
+        return cache_path.exists()
     cache_path.write_bytes(resp.content)
     return True
 
 
-def fetch_savant_batting_leaderboard(year: int) -> int:
+def fetch_savant_batting_leaderboard(year: int, refresh: bool = False) -> int:
     """Fetch a full season of batting Statcast from Savant and persist
     into the DB.
 
@@ -152,7 +153,8 @@ def fetch_savant_batting_leaderboard(year: int) -> int:
       * ``/leaderboard/statcast`` — exit velo / barrel / hard-hit / LA
 
     Merged on player_id. Raw CSVs are cached under data/statcast/raw/
-    for auditability.
+    for auditability. ``refresh`` re-downloads them; without it an
+    in-progress season stays frozen at its first fetch.
     """
     raw_dir = DATA_DIR / "statcast" / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -161,10 +163,10 @@ def fetch_savant_batting_leaderboard(year: int) -> int:
     ev_path = raw_dir / f"savant_batting_ev_{year}.csv"
 
     ok_custom = _fetch_url_to_cache(
-        SAVANT_BAT_URL.format(year=year), custom_path,
+        SAVANT_BAT_URL.format(year=year), custom_path, refresh,
     )
     ok_ev = _fetch_url_to_cache(
-        SAVANT_BAT_EV_URL.format(year=year), ev_path,
+        SAVANT_BAT_EV_URL.format(year=year), ev_path, refresh,
     )
     if not ok_custom and not ok_ev:
         return 0
@@ -245,7 +247,8 @@ def fetch_savant_batting_leaderboard(year: int) -> int:
     return load_batting_csv(tmp_path, source=f"baseball_savant_{year}")
 
 
-def fetch_savant_pitching_leaderboard(year: int, min_threshold: int = 100) -> int:
+def fetch_savant_pitching_leaderboard(year: int, min_threshold: int = 100,
+                                      refresh: bool = False) -> int:
     """Fetch one season of pitching Statcast (fastball velo / spin, xERA,
     xwOBA allowed) from Savant's custom leaderboard.
 
@@ -258,18 +261,9 @@ def fetch_savant_pitching_leaderboard(year: int, min_threshold: int = 100) -> in
     raw_dir.mkdir(parents=True, exist_ok=True)
     raw_path = raw_dir / f"savant_pitching_{year}.csv"
 
-    if not raw_path.exists():
-        try:
-            with httpx.Client(timeout=30.0, follow_redirects=True) as client:
-                resp = client.get(SAVANT_PIT_URL.format(
-                    year=year, min_threshold=min_threshold,
-                ))
-        except Exception as e:
-            logger.warning("Savant pitcher fetch failed (%s): %s", year, e)
-            return 0
-        if resp.status_code != 200 or len(resp.content) < 500:
-            return 0
-        raw_path.write_bytes(resp.content)
+    url = SAVANT_PIT_URL.format(year=year, min_threshold=min_threshold)
+    if not _fetch_url_to_cache(url, raw_path, refresh):
+        return 0
 
     df = pd.read_csv(raw_path)
     if df.empty:
