@@ -78,12 +78,13 @@ def _career_vol(df: pd.DataFrame, vol: str, through: int) -> dict:
 
 
 def mlb_query_rows(player_type: str, data_through: int, bat, pit, side,
-                   lookback: int = 3) -> pd.DataFrame:
+                   lookback: int = 3, extra_mlbam_ids: set | None = None) -> pd.DataFrame:
     """Latest MLB anchor row per player within ``lookback`` seasons of
-    ``data_through``, with the anchor-volume floor relaxed."""
+    ``data_through``, with the anchor-volume floor relaxed.
+    ``extra_mlbam_ids``: off-side rows for two-way players."""
     q = build_mlb_pool(player_type, data_through, bat=bat, pit=pit, side=side,
                        min_debut=1985, anchor_years=(data_through - lookback, data_through),
-                       min_anchor_vol=1e-6)
+                       min_anchor_vol=1e-6, extra_mlbam_ids=extra_mlbam_ids)
     if q.empty:
         return q
     return q.sort_values("anchor_year").drop_duplicates("fg_id", keep="last")

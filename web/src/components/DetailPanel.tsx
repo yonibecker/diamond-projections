@@ -49,6 +49,28 @@ export function ModelViews({ p }: { p: PlayerDetail }) {
   );
 }
 
+/** Hitting and pitching projections for two-way players. */
+export function SideViews({ p }: { p: PlayerDetail }) {
+  const v = p.two_way_sides!;
+  const rows = [
+    { label: "Hitting", view: v.hitting },
+    { label: "Pitching", view: v.pitching },
+  ];
+  return (
+    <>
+      {rows.map(({ label, view }) => (
+        <div key={label} style={{ display: "contents" }}>
+          <dt>{label}</dt>
+          <dd title="Each side projected by its own MLB comp model. The headline numbers add the two sides season by season.">
+            RoC {fmtWar(view.roc_war.p50)} ({fmtWar(view.roc_war.p10, 0)}–{fmtWar(view.roc_war.p90, 0)})
+            {" · "}3-yr {fmtWar(view.war_3yr.p50)}
+          </dd>
+        </div>
+      ))}
+    </>
+  );
+}
+
 export function MetricTiles({ p }: { p: PlayerDetail }) {
   return (
     <div className="d-metrics">
@@ -162,6 +184,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
                     : "prospect comp model"}
               </dd>
               {p.model_views && <ModelViews p={p} />}
+              {p.two_way_sides && <SideViews p={p} />}
             </dl>
 
             <MetricTiles p={p} />

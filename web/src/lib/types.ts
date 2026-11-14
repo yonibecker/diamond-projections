@@ -200,6 +200,11 @@ export interface PlayerDetail extends RankingRow {
    * projected the player (a prospect with MLB time); absent in older snapshots.
    */
   model_views?: { prospect: ModelView; mlb: ModelView } | null;
+  /**
+   * Two-way players only: each side's projection. The headline RoC, 3-yr
+   * and surplus are their sum. Absent in older snapshots.
+   */
+  two_way_sides?: { hitting: ModelView; pitching: ModelView } | null;
 }
 
 export interface ModelView {

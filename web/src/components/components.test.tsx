@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { FilterBar } from "./FilterBar";
 import { BandBar } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
-import { ModelViews } from "./DetailPanel";
+import { ModelViews, SideViews } from "./DetailPanel";
 import type { FiltersResponse, PlayerDetail, RankingsQuery, TrajectoryResponse } from "@/lib/types";
 
 const options: FiltersResponse = {
@@ -110,5 +110,20 @@ describe("ModelViews", () => {
     render(<dl><ModelViews p={p} /></dl>);
     expect(screen.getByText("Prospect model").nextSibling?.textContent).toMatch(/RoC 12\.0 .*weight 0%/);
     expect(screen.getByText("MLB model").nextSibling?.textContent).toMatch(/RoC 1\.8 .*weight 100%/);
+  });
+});
+
+describe("SideViews", () => {
+  it("shows hitting and pitching projections for two-way players", () => {
+    const band = (p50: number) => ({ p10: p50 - 2, p50, p90: p50 + 10 });
+    const p = {
+      two_way_sides: {
+        hitting: { roc_war: band(12.1), war_3yr: band(7.5) },
+        pitching: { roc_war: band(6.3), war_3yr: band(4.2) },
+      },
+    } as unknown as PlayerDetail;
+    render(<dl><SideViews p={p} /></dl>);
+    expect(screen.getByText("Hitting").nextSibling?.textContent).toMatch(/RoC 12\.1 .*3-yr 7\.5/);
+    expect(screen.getByText("Pitching").nextSibling?.textContent).toMatch(/RoC 6\.3 .*3-yr 4\.2/);
   });
 });

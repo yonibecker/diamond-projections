@@ -464,3 +464,24 @@ def test_latest_milb_org_takes_the_last_stint():
     assert SN.latest_milb_org(ss, pm) == "DET"
     assert SN.latest_milb_org(ss[ss.id != 285081], pm) == "LAD"
     assert SN.latest_milb_org(ss.iloc[:0], pm) is None
+
+
+def test_two_way_needs_both_sides_in_one_recent_season():
+    bat = pd.DataFrame({"mlbam_id": [1, 2, 3, 4], "year": [2026, 2026, 2022, 2025],
+                        "pa": [600, 500, 600, 150]})
+    pit = pd.DataFrame({"mlbam_id": [1, 2, 3, 4], "year": [2026, 2026, 2022, 2025],
+                        "ip": [85.0, 3.0, 130.0, 25.0]})
+    # 2: mop-up innings; 3: two-way, but not recently; 4: both, at the floors
+    assert SN.two_way_players(bat, pit, 2026) == {1, 4}
+
+
+def test_combine_sides_adds_war_and_either_side_played():
+    S_h, PL_h = np.full((4, HORIZON), 2.0), np.ones((4, HORIZON))
+    S_p, PL_p = np.zeros((4, HORIZON)), np.zeros((4, HORIZON))
+    S_p[:, :2], PL_p[:, :2] = 1.5, 1.0
+    S, PL = SN.combine_sides((S_h, PL_h), (S_p, PL_p))
+    assert S[0, 0] == pytest.approx(3.5) and S[0, 5] == pytest.approx(2.0)
+    assert (PL == 1).all()
+    v = SN.side_views({"hitting": (S_h, PL_h), "pitching": (S_p, PL_p)})
+    assert v["pitching"]["war_3yr"]["p50"] == pytest.approx(3.0)
+    assert v["hitting"]["roc_war"]["p50"] == pytest.approx(2.0 * HORIZON)

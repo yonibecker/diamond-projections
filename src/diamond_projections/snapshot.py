@@ -24,7 +24,9 @@ Excluded (counted in ``meta_json.population_exclusions``):
 * ``no_draws``: neither source produced a trajectory.
 ``type_mismatch_kept_prospect`` is informational: the player is kept,
 prospect-routed, because his prospect-table side differs from his
-dominant MLB side.
+dominant MLB side. ``two_way`` is informational too: MLB-routed players
+with a recent ≥100 PA / ≥20 IP season, projected on both sides with the
+draws added (``combine_sides``); RoC, next-3 and surplus include both.
 """
 
 from __future__ import annotations
@@ -51,6 +53,40 @@ API_VERSION = "v1"
 WAR_RATE_M = V.DOLLARS_PER_WAR / 1e6
 COMPS_STORED = 30
 MAX_AGE = 42
+# Two-way: a season in the last TWO_WAY_LOOKBACK + 1 with both of these.
+# The IP floor keeps out position players who throw mop-up innings.
+TWO_WAY_MIN_PA = 100
+TWO_WAY_MIN_IP = 20.0
+TWO_WAY_LOOKBACK = 2
+
+
+def two_way_players(bat: pd.DataFrame, pit: pd.DataFrame, data_through: int) -> set[int]:
+    """MLBAM ids with a recent season of real MLB time on both sides."""
+    lo = data_through - TWO_WAY_LOOKBACK
+    b = bat[(bat["year"] >= lo) & (bat["year"] <= data_through)].dropna(subset=["mlbam_id"])
+    p = pit[(pit["year"] >= lo) & (pit["year"] <= data_through)].dropna(subset=["mlbam_id"])
+    b = b.groupby(["mlbam_id", "year"])["pa"].sum().reset_index()
+    p = p.groupby(["mlbam_id", "year"])["ip"].sum().reset_index()
+    m = b.merge(p, on=["mlbam_id", "year"])
+    m = m[(m["pa"] >= TWO_WAY_MIN_PA) & (m["ip"] >= TWO_WAY_MIN_IP)]
+    return {int(x) for x in m["mlbam_id"]}
+
+
+def combine_sides(main: tuple, off: tuple) -> tuple:
+    """Add a two-way player's other side, season by season.
+
+    The two sides' draws are independent samples, so adding them row by row
+    pairs them at random (no assumed correlation between hitting and
+    pitching). ``played`` is either side playing.
+    """
+    (S, PL), (So, PLo) = main, off
+    return S + So, np.maximum(PL, PLo)
+
+
+def side_views(sides: dict) -> dict:
+    """Per-side RoC / next-3 bands for the detail panel."""
+    return {name: {"roc_war": T.band(S.sum(axis=1)), "war_3yr": T.band(S[:, :3].sum(axis=1))}
+            for name, (S, _) in sides.items()}
 REAL_MLBAM_MAX = 5_000_000      # synthetic amateur ids start at 9.5M
 ROOKIE_AB, ROOKIE_IP = 130, 50.0
 
@@ -360,6 +396,7 @@ def build_population(inp: Inputs, prospects: pd.DataFrame, feats: dict) -> tuple
 
     rows: dict[str, dict] = {}
     excl = {"presumed_retired": 0, "no_projection_inputs": 0, "type_mismatch_kept_prospect": 0}
+    two_way = two_way_players(inp.bat, inp.pit, dt)
     for _, r in prospects.iterrows():
         pid = int(r["player_id"])
         mlbam = inp.pid_to_mlbam.get(pid)
@@ -387,7 +424,8 @@ def build_population(inp: Inputs, prospects: pd.DataFrame, feats: dict) -> tuple
         t = fg_type.get(mlbam)
         if t is not None and lm is not None and lm >= dt - 6:
             rows[key] = {"key": key, "player_id": pid, "mlbam": mlbam, "player_type": t,
-                         "in_prospect_table": False, "routing": "mlb", "mlb_type": t}
+                         "in_prospect_table": False, "routing": "mlb", "mlb_type": t,
+                         "two_way": mlbam in two_way}
             continue
         # Contract row, no recent MLB line: try the prospect features.
         hit = None
@@ -402,7 +440,12 @@ def build_population(inp: Inputs, prospects: pd.DataFrame, feats: dict) -> tuple
             continue
         rows[key] = {"key": key, "player_id": pid, "mlbam": mlbam, "player_type": hit,
                      "in_prospect_table": False, "routing": "prospect_outside_table"}
-    return pd.DataFrame(rows.values()), excl
+    df = pd.DataFrame(rows.values())
+    if "two_way" not in df:
+        df["two_way"] = False
+    df["two_way"] = df["two_way"].fillna(False).astype(bool)
+    excl["two_way"] = int(df["two_way"].sum())
+    return df, excl
 
 
 # ---------------------------------------------------------------------------
@@ -566,6 +609,11 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
     dt = inp.data_through
     first = dt + 1
     recs = []
+    # Two-way players: MLB-routed under their dominant side; the other
+    # side's draws are added after both loops (``combine_sides``).
+    tw = pop[pop.get("two_way", pd.Series(False, index=pop.index)).astype(bool)]
+    tw_main = dict(zip(tw["mlbam"].astype(int), tw["player_type"]))
+    off_draws: dict[int, tuple] = {}
     for pt in ("hitter", "pitcher"):
         t0 = time.time()
         sub = pop[pop["player_type"] == pt]
@@ -577,12 +625,21 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             "player_id")["effective_draft_year"].to_dict()
         ctx = T.ProspectContext(pt, inp.hist, inp.pid_to_mlbam, pid_draft, first, comp_model=cm)
         model = fit_mlb_model(pt, dt, inp.bat, inp.pit, inp.side)
-        q = mlb_query_rows(pt, dt, inp.bat, inp.pit, inp.side, lookback=6)
+        off_side = {m for m, t in tw_main.items() if t != pt}
+        q = mlb_query_rows(pt, dt, inp.bat, inp.pit, inp.side, lookback=6,
+                           extra_mlbam_ids=off_side)
         q = q.dropna(subset=["mlbam_id"]).assign(mlbam_id=lambda d: d["mlbam_id"].astype(int))
         q = q.set_index("mlbam_id")
         vol = (inp.bat if pt == "hitter" else inp.pit).dropna(subset=["mlbam_id"]) \
             .groupby("mlbam_id")["pa" if pt == "hitter" else "ip"].sum().to_dict()
         cor = corrections.for_type(pt)
+        for mlbam in off_side & set(q.index):
+            qr = q.loc[mlbam]
+            qr = qr.iloc[0] if isinstance(qr, pd.DataFrame) else qr
+            m = T.mlb_draws(model, qr, first, rng_seed=int(zlib.crc32(f"{mlbam}:{pt}".encode())),
+                            n_draws=n_draws, corrections=cor)
+            if m is not None:
+                off_draws[mlbam] = (pt, m[0], m[1])
         logger.info("%s: %d players; MLB model fit + query rows in %.0fs", pt, len(sub),
                     time.time() - t0)
         for i, (_, p) in enumerate(sub.iterrows()):
@@ -627,6 +684,15 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             if (i + 1) % 1000 == 0:
                 logger.info("  %s %d/%d (%.0fs)", pt, i + 1, len(sub), time.time() - t0)
         logger.info("%s done in %.0fs", pt, time.time() - t0)
+    for rec in recs:
+        off = off_draws.get(rec["mlbam"]) if rec["mlbam"] is not None else None
+        if off is None or tw_main.get(rec["mlbam"]) != rec["player_type"]:
+            continue
+        off_pt, So, PLo = off
+        sides = {rec["player_type"]: (rec["S"], rec["PL"]), off_pt: (So, PLo)}
+        rec["sides"] = side_views({"hitting": sides["hitter"], "pitching": sides["pitcher"]})
+        rec["S"], rec["PL"] = combine_sides((rec["S"], rec["PL"]), (So, PLo))
+        logger.info("two-way %s: added %s side", rec["key"], off_pt)
     return recs
 
 
@@ -641,8 +707,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
     brows = inp.bat_by.get(mlbam, inp.bat.iloc[:0]) if mlbam is not None else inp.bat.iloc[:0]
     prows = inp.pit_by.get(mlbam, inp.pit.iloc[:0]) if mlbam is not None else inp.pit.iloc[:0]
     pros_row = prospects_by_pid.loc[pid] if pid is not None and pid in prospects_by_pid.index else None
-    two_way = (prow is not None and str(prow["primary_position"] or "").upper() == "TWP"
-               and float(brows["pa"].sum()) >= 100 and float(prows["ip"].sum()) >= 20)
+    two_way = rec.get("sides") is not None
 
     # --- name / age ---
     fg_any = brows if pt == "hitter" and len(brows) else (prows if len(prows) else brows)
@@ -813,6 +878,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         "career_war": round(career_war, 1), "contract": cf, "surplus": surplus,
         "mlb_model_weight": round(float(w), 3),
         "model_views": rec.get("views"),
+        "two_way_sides": rec.get("sides"),
     }
     return {"row": row, "detail_extra": detail_extra, "past": past, "projected": projected,
             "comps": comps, "comps_k": comps_k, "player_id": pid, "mlbam": mlbam,
