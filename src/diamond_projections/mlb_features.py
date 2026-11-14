@@ -231,6 +231,7 @@ def build_mlb_pool(
     min_debut: int = POOL_MIN_DEBUT,
     anchor_years: tuple[int, int] | None = None,
     min_anchor_vol: float | None = None,
+    extra_mlbam_ids: set | None = None,
 ) -> pd.DataFrame:
     """Build one row per (player, anchor_year) with features and targets.
 
@@ -238,7 +239,9 @@ def build_mlb_pool(
     restricts which anchors are emitted (inclusive range).
     ``min_anchor_vol`` overrides the anchor-season PA/IP floor (used to
     build *query* rows for current low-volume players; the fit pool keeps
-    the default floor).
+    the default floor). ``extra_mlbam_ids`` adds those players even when
+    their dominant side is the other one (two-way query rows; the fit pool
+    never passes it).
     """
     if bat is None or pit is None:
         bat, pit = load_fg_tables()
@@ -248,8 +251,10 @@ def build_mlb_pool(
     pit = pit[pit["year"] <= data_through]
 
     players = classify_players(bat, pit)
-    players = players[(players["player_type"] == player_type)
-                      & (players["debut_year"] >= min_debut)]
+    same_side = players["player_type"] == player_type
+    if extra_mlbam_ids:
+        same_side |= players["mlbam_id"].isin(extra_mlbam_ids)
+    players = players[same_side & (players["debut_year"] >= min_debut)]
     src = bat if player_type == "hitter" else pit
     src = src[src["fg_id"].isin(players["fg_id"])]
     by_player = _player_seasons(src, "pa" if player_type == "hitter" else "ip")

@@ -537,6 +537,40 @@ at whichever offset hits 2020.
 - Generic `OF` maps to LF; `College` level maps to CPX (the level enum
   has no amateur value).
 
+**Two-way players (2026-11-13).** Before this, Ohtani was projected as
+a hitter only (2027 p50 4.3 after a 3.7 hitting + 2.9 pitching 2026), which
+also put his surplus at −$365M.
+- **Detection** (`snapshot.two_way_players`): an MLB-routed player with a
+  season in the last three with ≥100 PA *and* ≥20 IP. The IP floor keeps
+  out position players who throw mop-up innings. Today that is Ohtani only.
+- **Projection.** He stays routed under his dominant side. The other
+  side's query row comes from `build_mlb_pool(extra_mlbam_ids=)`; the fit
+  pools are unchanged.
+  - Each side runs through its own MLB model and per-season corrections.
+  - The draws are added season by season (`combine_sides`: random
+    pairing, with no correlation assumed between the sides).
+  - `played` = either side played. RoC, next-3, surplus and the trajectory
+    all use the sum.
+- **Display.** Position is `TWP`. `detail_json.two_way_sides` holds each
+  side's RoC / next-3 bands, and the detail panel shows them as Hitting /
+  Pitching rows. Comps come from the dominant side only.
+- **Sanity check (n=1, not a validation).** Ohtani's next-3, both sides
+  vs hitting only, against realized hitting + pitching:
+
+  | as-of | both sides | hitting only | realized |
+  |---|---|---|---|
+  | 2018 | 11.0 | 5.9 | 9.1 |
+  | 2021 | 12.2 | 6.1 | 27.0 |
+  | 2022 | 16.8 | 8.4 | 27.2 |
+  | 2023 | 17.7 | 11.2 | 24.9 |
+
+  The model still under-projects him: no comp is like him, and the per-season
+  curves shrink the top.
+- **Not handled: two-way prospects.** The prospect model is single-side.
+  Only Josh Owens (168 PA + 20 IP at Rookie ball, 2026) is a real case,
+  so he is projected as a hitter. Sean Barnett is a hitter-to-pitcher
+  conversion (2026 innings only), not two-way.
+
 **Snapshot.** Comps are top-30 by similarity, from the model with the
 larger weight.
 - MLB-model similarity = the unnormalized kernel `exp(-½(d/h)²)`.
@@ -607,8 +641,9 @@ anchor season. That gives about 13.5K hitter rows and 13.4K pitcher rows.
 - **Censoring.** A year is observed only if it is ≤ `data_through`. A
   player is retired once he has been out of MLB ≥3 seasons, and a retired
   player's whole tail is a known 0.
-- **Player type.** Set by dominant volume, so Ohtani loses his pitching
-  WAR.
+- **Player type.** Set by dominant volume, so Ohtani's pitching rows are
+  not in the pitcher fit pool. Since 2026-11-13 the snapshot projects him
+  on both sides anyway (see "Two-way players" under Phase 2).
 
 **Model** (`mlb_model.MLBCompModel`): standardized, weighted L2 kNN with
 k=100 and a Gaussian kernel.
