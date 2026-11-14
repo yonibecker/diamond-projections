@@ -31,8 +31,9 @@ Sources
   joint structure; averaging paths would shrink the spread.
 
 Corrections (``Corrections``) put both sources on the realized-fWAR scale
-before the blend: a calibration tilt of each player's own draws, per age
-bucket for MLB draws and one curve for prospect draws. They come from the walk-forward scale
+before the blend. Prospect draws get a calibration tilt on their 7-yr sum;
+MLB draws are rescaled season by season, with one curve per age bucket and
+forward-season group. They come from the walk-forward scale
 check in ``validate_trajectory`` and are documented in CLAUDE.md.
 """
 
@@ -341,7 +342,37 @@ def model_source(w: float) -> str:
 # The 30+ buckets cut over-projection in both directions and stay.
 MLB_AGE_BUCKETS = ((0, 29), (30, 33), (34, 99))
 PROSPECT_TILT_WINDOW = 7
-MLB_TILT_WINDOW = 10
+MLB_TILT_WINDOW = 10   # validation's long-horizon summary window (draw-sum column 1)
+# MLB corrections are per forward season (1 = anchor + 1), one curve per
+# group. A single tilt on the 10-yr sum (the 2026-11-12 design) also cut
+# the first seasons, which were already unbiased: next-3 bias −0.29 hitters.
+MLB_OFFSET_GROUPS = ((1, 1), (2, 2), (3, 3), (4, 5), (6, 7), (8, 10), (11, 20))
+MLB_CORRECTION_METHOD = "per_season"
+
+
+def offset_group_index(k: int) -> int:
+    """Group of forward season ``k`` (1-based); past the last group -> last."""
+    for i, (lo, hi) in enumerate(MLB_OFFSET_GROUPS):
+        if lo <= k <= hi:
+            return i
+    return len(MLB_OFFSET_GROUPS) - 1
+
+
+def rescale_season(s: np.ndarray, played: np.ndarray, target: float) -> np.ndarray:
+    """Move one season's draws so their mean is ``target``.
+
+    Multiplicative when the mean and target are both clearly positive (it
+    keeps the band's shape and every zero a zero); otherwise an additive
+    shift on the draws where the player played.
+    """
+    s = np.asarray(s, float).copy()
+    m = float(s.mean())
+    if m > 0.05 and target >= 0:
+        return s * (target / m)
+    pm = np.asarray(played) > 0
+    if pm.any():
+        s[pm] += (target - m) * len(s) / pm.sum()
+    return s
 
 
 def age_bucket_index(age) -> int:
@@ -386,37 +417,45 @@ def tilt_weights(v: np.ndarray, target: float) -> np.ndarray:
 class Corrections:
     """Walk-forward scale corrections (fit by ``validate_trajectory``).
 
-    Both sources use the same mechanism: a monotone calibration curve
-    ``g`` from a player's projected mean fWAR over the first W seasons to
-    the realized mean of players projected like him, and an exponential
-    tilt of his own draws so their W-season mean hits ``g(projected)``
-    (then resampled). The correction therefore depends on the projection
-    level, not just a global factor, and every draw stays a real path.
+    Each is a monotone calibration curve ``g`` from a projected mean fWAR
+    to the realized mean of players projected like him, so the correction
+    depends on the projection level, not just a global factor.
 
-    * ``mlb[pt]``: one curve per age bucket (age at the anchor season),
-      W = ``MLB_TILT_WINDOW`` seasons after the anchor.
-    * ``prospect[pt]``: one curve, W = ``PROSPECT_TILT_WINDOW``.
+    * ``prospect[pt]``: one curve on the first ``PROSPECT_TILT_WINDOW``
+      seasons; the player's draws are exponentially tilted so their
+      W-season mean hits ``g(projected)``, then resampled (every draw stays
+      a real comp path; this keeps the top of the prospect board right).
+    * ``mlb[pt][age bucket][offset group]``: one curve per forward season
+      group (age at the anchor season). Each season's draws are rescaled
+      (``rescale_season``) so its mean hits ``g(projected mean that
+      season)``. This keeps the near term unbiased while still pulling down
+      the over-projected long tail.
     """
     prospect: dict = field(default_factory=dict)
     mlb: dict = field(default_factory=dict)
     player_type: str = "hitter"
 
-    def mlb_target(self, p: float, age, player_type: str | None = None) -> float | None:
+    def mlb_season_targets(self, means: np.ndarray, age,
+                           player_type: str | None = None) -> np.ndarray | None:
+        """Corrected mean per forward season (``means[0]`` = anchor + 1)."""
         c = self.mlb.get(player_type or self.player_type)
         if not c:
             return None
         cb = c[age_bucket_index(age)]
-        return calibration_curve(cb["x"], cb["y"], p)
+        return np.array([calibration_curve(cb[offset_group_index(k + 1)]["x"],
+                                           cb[offset_group_index(k + 1)]["y"], float(m))
+                         for k, m in enumerate(means)])
 
-    def apply_mlb(self, S: np.ndarray, PL: np.ndarray, age, rng: np.random.Generator,
+    def apply_mlb(self, S: np.ndarray, PL: np.ndarray, age, rng: np.random.Generator | None = None,
                   player_type: str | None = None):
-        """Tilt anchor-aligned MLB draws (column 0 = anchor + 1)."""
-        v = S[:, :MLB_TILT_WINDOW].sum(axis=1)
-        target = self.mlb_target(float(v.mean()), age, player_type)
-        if target is None:
+        """Rescale anchor-aligned MLB draws (column 0 = anchor + 1) season
+        by season. ``rng`` is unused (kept for the call signature)."""
+        targets = self.mlb_season_targets(S.mean(axis=0), age, player_type)
+        if targets is None:
             return S, PL
-        idx = rng.choice(len(S), size=len(S), p=tilt_weights(v, target))
-        return S[idx], PL[idx]
+        out = np.column_stack([rescale_season(S[:, k], PL[:, k], targets[k])
+                               for k in range(S.shape[1])])
+        return out, PL
 
     def prospect_target(self, p: float, player_type: str | None = None) -> float | None:
         c = self.prospect.get(player_type or self.player_type)
@@ -443,9 +482,11 @@ class Corrections:
 
         return {"prospect": {k: {"x": r(v["x"]), "y": r(v["y"]),
                                  "window": PROSPECT_TILT_WINDOW} for k, v in self.prospect.items()},
-                "mlb": {k: {"age_buckets": [list(b) for b in MLB_AGE_BUCKETS],
-                            "window": MLB_TILT_WINDOW,
-                            "curves": [{"x": r(c["x"]), "y": r(c["y"])} for c in v]}
+                "mlb": {k: {"method": MLB_CORRECTION_METHOD,
+                            "age_buckets": [list(b) for b in MLB_AGE_BUCKETS],
+                            "offset_groups": [list(g) for g in MLB_OFFSET_GROUPS],
+                            "curves": [[{"x": r(c["x"]), "y": r(c["y"])} for c in bucket]
+                                       for bucket in v]}
                         for k, v in self.mlb.items()}}
 
     @classmethod
@@ -460,7 +501,14 @@ class Corrections:
             if [tuple(b) for b in v["age_buckets"]] != list(MLB_AGE_BUCKETS):
                 raise ValueError(f"corrections fit for age buckets {v['age_buckets']}, "
                                  f"code expects {MLB_AGE_BUCKETS}; rerun validate-trajectory")
-            mlb[k] = [{"x": np.asarray(c["x"]), "y": np.asarray(c["y"])} for c in v["curves"]]
+            if (v.get("method") != MLB_CORRECTION_METHOD
+                    or [tuple(g) for g in v.get("offset_groups", [])] != list(MLB_OFFSET_GROUPS)):
+                raise ValueError(f"corrections fit with MLB method {v.get('method', 'tilt')!r} "
+                                 f"and offset groups {v.get('offset_groups')}, code expects "
+                                 f"{MLB_CORRECTION_METHOD!r} / {MLB_OFFSET_GROUPS}; "
+                                 "rerun validate-trajectory")
+            mlb[k] = [[{"x": np.asarray(c["x"]), "y": np.asarray(c["y"])} for c in bucket]
+                      for bucket in v["curves"]]
         return cls(pros, mlb)
 
 

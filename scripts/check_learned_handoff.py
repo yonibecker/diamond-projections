@@ -24,7 +24,7 @@ from diamond_projections.mlb_features import load_fg_tables, load_side_tables
 from diamond_projections.validate import _build_frozen_features
 from diamond_projections.validate_trajectory import (
     LAST_YEAR, _metrics, _pid_to_mlbam, fit_mlb_curves, fit_prospect_curve,
-    mlb_offset_eval, prorate_short_seasons, prospect_corrected, prospect_holdout_eval)
+    mlb_offset_eval, prorate_short_seasons, prospect_corrected, prospect_holdout_eval, season_corrected)
 
 D = sys.argv[1]
 YEARS = (2012, 2014, 2016, 2019)
@@ -72,10 +72,9 @@ def load(k, pt, a):
 
 
 def tilt(S, age, mf):
-    v = S[:, :T.MLB_TILT_WINDOW].sum(1)
-    c = mf[T.age_bucket_index(age)]
-    w = T.tilt_weights(v, T.calibration_curve(c["x"], c["y"], float(v.mean())))
-    return (w * S[:, :3].sum(1)).sum(), (w * S[:, :7].sum(1)).sum()
+    """Corrected next-3 and 7-yr means of the MLB draws (per-season curves)."""
+    m = season_corrected(mf, S[:, :7].mean(axis=0), age)
+    return m[:3].sum(), m.sum()
 
 
 def gray(pt):

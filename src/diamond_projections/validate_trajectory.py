@@ -9,10 +9,11 @@ A+1 … 2026):
    cohort is the frozen honest-e2e holdout (``validate._prepare_e2e_
    artifacts``: drafts A-7 … A, production stage picker, comp + GBM +
    Platt + FV prior fit inside the temporal pool).
-2. **MLB long-horizon bias.** Per forward offset k, the ratio of realized
-   to projected mean fWAR for the Phase 1 eval cohort (every player with a
-   qualifying MLB season in A). Fit at A=2012 (14 observed offsets),
-   checked at A=2016 (10 offsets).
+2. **MLB bias by forward season.** For the Phase 1 eval cohort (every
+   player with a qualifying MLB season in A), per-season calibration curves
+   by age bucket and forward-offset group (``T.MLB_OFFSET_GROUPS``). Each
+   as-of year in ``MLB_AS_OF`` is scored with curves fit on the as-of years
+   at least 3 seasons away; production curves pool every year.
 3. **Gray-zone ramp.** For holdout prospects who already have MLB time at
    A, both models project next-3 fWAR; we sweep ``(lo, hi)`` ramps for the
    MLB share and score blended next-3 RMSE against either model alone.
@@ -47,7 +48,9 @@ CORRECTIONS_PATH = VALIDATION_DIR / "trajectory_corrections.json"
 REPORT_PATH = VALIDATION_DIR / "trajectory_walk_forward.md"
 LAST_YEAR = 2026
 PROSPECT_AS_OF = (2016, 2019)      # fit on 2016, check on 2019
-MLB_AS_OF = (2012, 2016)           # fit on 2012, check on 2016
+MLB_AS_OF = (2010, 2012, 2014, 2016, 2018, 2019, 2021, 2022, 2023, 2024)
+MLB_HOLDOUT_GAP = 3                # score year A with curves fit on |B - A| >= 3
+MLB_CHECK_YEAR = 2016              # Methodology entry (10 observed seasons)
 HOLDOUT_LOOKBACK = 8
 RAMP_GRID = {
     "hitter": [(lo, hi) for lo in (0, 50, 130)
@@ -246,38 +249,54 @@ def _fit_curve(proj: np.ndarray, real: np.ndarray, quantiles) -> dict:
     return {"x": np.asarray(xs), "y": np.asarray(y), "n": ns, "raw_y": np.asarray(ys)}
 
 
-MLB_CAL_QUANTILES = [0, .25, .5, .7, .85, .95, 1.0]
+MLB_CAL_QUANTILES = [0, .25, .5, .7, .85, .95, .98, 1.0]
 
 
-def fit_mlb_curves(evals: list[dict]) -> list[dict]:
-    """One projected→realized curve per age bucket on the first
-    ``MLB_TILT_WINDOW`` seasons (2020 prorated), pooled over ``evals``."""
-    W = T.MLB_TILT_WINDOW
+def _n_observed(r: dict) -> int:
+    """Forward seasons with a realized outcome (first season .. LAST_YEAR)."""
+    return LAST_YEAR - r["first"] + 1
+
+
+def fit_mlb_curves(evals: list[dict]) -> list[list[dict]]:
+    """Per-season curves ``[age bucket][offset group]``: projected mean fWAR
+    in a forward season -> realized mean that season (2020 prorated),
+    pooled over ``evals`` and every observed season in the group. A group no
+    cohort observes reuses the previous group's curve."""
     out = []
     for lo, hi in T.MLB_AGE_BUCKETS:
-        proj, real = [], []
-        for r in evals:
-            age = r["frame"]["age"].round().to_numpy()
-            m = (age >= lo) & (age <= hi)
-            proj.append(r["draws"][m, 1, :].mean(axis=1))
-            real.append(prorate_short_seasons(r["real_paths"][m], r["first"])[:, :W].sum(1))
-        out.append(_fit_curve(np.concatenate(proj), np.concatenate(real), MLB_CAL_QUANTILES))
+        bucket = []
+        for k0, k1 in T.MLB_OFFSET_GROUPS:
+            proj, real = [], []
+            for r in evals:
+                age = r["frame"]["age"].round().to_numpy()
+                m = (age >= lo) & (age <= hi)
+                rp = prorate_short_seasons(r["real_paths"][m], r["first"])
+                for k in range(k0, min(k1, _n_observed(r)) + 1):
+                    proj.append(r["mean_paths"][m, k - 1])
+                    real.append(rp[:, k - 1])
+            if proj or not bucket:
+                bucket.append(_fit_curve(np.concatenate(proj) if proj else np.array([]),
+                                         np.concatenate(real) if real else np.array([]),
+                                         MLB_CAL_QUANTILES))
+            else:
+                bucket.append(bucket[-1])
+        out.append(bucket)
     return out
 
 
-def mlb_corrected(r: dict, curves: list[dict] | None, col: int) -> np.ndarray:
-    """Per-row tilted mean of draw-sum column ``col`` (0 next-3, 1 W-yr,
-    2 full window); the tilt targets the W-yr mean via the age curve."""
-    D = r["draws"]
+def season_corrected(curves: list | None, means: np.ndarray, age) -> np.ndarray:
+    """Corrected per-season means for one player (exact: ``apply_mlb``
+    moves each season's draw mean to its target)."""
     if curves is None:
-        return D[:, col, :].mean(axis=1)
-    out = np.empty(len(D))
-    for i, age in enumerate(r["frame"]["age"]):
-        v = D[i, 1].astype(float)
-        c = curves[T.age_bucket_index(age)]
-        w = T.tilt_weights(v, T.calibration_curve(c["x"], c["y"], float(v.mean())))
-        out[i] = float((w * D[i, col]).sum())
-    return out
+        return np.asarray(means, float)
+    return T.Corrections(mlb={"_": curves}).mlb_season_targets(means, age, "_")
+
+
+def mlb_corrected(r: dict, curves: list | None, n: int) -> np.ndarray:
+    """Per-row corrected projected fWAR summed over the first ``n`` seasons."""
+    M = r["mean_paths"]
+    ages = r["frame"]["age"].to_numpy()
+    return np.array([season_corrected(curves, M[i, :n], ages[i]).sum() for i in range(len(M))])
 
 
 def fit_prospect_curve(evals: list[dict]) -> dict:
@@ -333,16 +352,8 @@ def _gray_frame(r: dict, curve: dict | None, mlb_f: list | None) -> pd.DataFrame
     g = fr[fr["m_next3"].notna()].copy()
     idx = g["_i"].to_numpy()
     p3 = prospect_corrected({"draws": r["draws"][idx]}, curve, 0)
-    m3 = []
-    for pid, age in zip(g["player_id"], g["m_age"]):
-        S = r["gray"][pid].astype(float)
-        if mlb_f is None:
-            m3.append(float(S[:, :3].sum(1).mean()))
-            continue
-        v = S[:, :T.MLB_TILT_WINDOW].sum(1)
-        c = mlb_f[T.age_bucket_index(age)]
-        w = T.tilt_weights(v, T.calibration_curve(c["x"], c["y"], float(v.mean())))
-        m3.append(float((w * S[:, :3].sum(1)).sum()))
+    m3 = [float(season_corrected(mlb_f, r["gray"][pid][:, :3].astype(float).mean(axis=0), age).sum())
+          for pid, age in zip(g["player_id"], g["m_age"])]
     real = prorate_short_seasons(r["real_paths"][idx], r["first"])[:, :3].sum(1)
     return g.assign(p3=p3, m3=np.array(m3), real3=real)
 
@@ -410,30 +421,36 @@ def analyze(res: dict) -> dict:
     prod = T.Corrections()
     W = T.PROSPECT_TILT_WINDOW
     for pt in ("hitter", "pitcher"):
-        # ---- MLB: fit on MLB_AS_OF[0], check on MLB_AS_OF[1] ----
-        m_fit, m_chk = res["mlb"][(pt, MLB_AS_OF[0])], res["mlb"][(pt, MLB_AS_OF[1])]
-        f_fit = fit_mlb_curves([m_fit])
-        for a, r in ((MLB_AS_OF[0], m_fit), (MLB_AS_OF[1], m_chk)):
+        # ---- MLB: score each as-of year with curves fit >= GAP years away ----
+        for a in MLB_AS_OF:
+            r = res["mlb"][(pt, a)]
+            fit = fit_mlb_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF
+                                  if abs(b - a) >= MLB_HOLDOUT_GAP])
+            n_obs = _n_observed(r)
             real_all = prorate_short_seasons(r["real_paths"], r["first"])
-            for horizon, n, col in (("next-3", 3, 0), (f"{r['n_win']}-yr", r["n_win"], 2)):
+            ages = r["frame"]["age"].round().to_numpy()
+            hz = [("y1", 1), ("next-3", 3)] if n_obs >= 3 else [("y1", 1)]
+            if n_obs > 3:
+                hz.append((f"{min(n_obs, T.MLB_TILT_WINDOW)}-yr", min(n_obs, T.MLB_TILT_WINDOW)))
+            for horizon, n in hz:
                 real = real_all[:, :n].sum(1)
-                ages = r["frame"]["age"].round().to_numpy()
-                for label, f in (("raw", None), (f"tilted (fit {MLB_AS_OF[0]})", f_fit)):
-                    pred = mlb_corrected(r, f, col)
-                    out["mlb"].append({"type": pt, "as_of": a, "horizon": horizon,
-                                       "version": label, "cohort": "all", **_metrics(pred, real)})
-                    top = pred >= np.quantile(pred, 0.75)
-                    for lo, hi in T.MLB_AGE_BUCKETS:
-                        m = (ages >= lo) & (ages <= hi)
-                        if m.sum() >= 10:
+                raw = mlb_corrected(r, None, n)
+                top = raw >= np.quantile(raw, 0.9)
+                for label, f in (("raw", None), ("per-season corrected", fit)):
+                    pred = raw if f is None else mlb_corrected(r, f, n)
+                    cohorts = [("all", slice(None)), ("top 10% projected (raw)", top)]
+                    cohorts += [(f"age {lo}-{hi}", (ages >= lo) & (ages <= hi))
+                                for lo, hi in T.MLB_AGE_BUCKETS]
+                    for cohort, m in cohorts:
+                        if isinstance(m, slice) or m.sum() >= 10:
                             out["mlb"].append({"type": pt, "as_of": a, "horizon": horizon,
-                                               "version": label, "cohort": f"age {lo}-{hi}",
+                                               "version": label, "cohort": cohort,
                                                **_metrics(pred[m], real[m])})
-                    out["mlb"].append({"type": pt, "as_of": a, "horizon": horizon,
-                                       "version": label, "cohort": "top 25% projected",
-                                       **_metrics(pred[top], real[top])})
-        prod.mlb[pt] = fit_mlb_curves([m_fit, m_chk])
-        out["factors"][pt] = {"fit": f_fit, "production": prod.mlb[pt]}
+        prod.mlb[pt] = fit_mlb_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF])
+        out["factors"][pt] = {"production": prod.mlb[pt]}
+        gray_curves = {a: fit_mlb_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF
+                                          if abs(b - a) >= MLB_HOLDOUT_GAP])
+                       for a in PROSPECT_AS_OF}
 
         # ---- Prospect: fit curve on PROSPECT_AS_OF[0], check on [1] ----
         p_fit, p_chk = res["prospect"][(pt, PROSPECT_AS_OF[0])], res["prospect"][(pt, PROSPECT_AS_OF[1])]
@@ -464,8 +481,8 @@ def analyze(res: dict) -> dict:
         # both years pooled (in-sample: differences between nearby ramps
         # are a few hundredths of RMSE on ~350-500 rows and flip between
         # years), and each year is reported against both endpoints.
-        g_fit = _gray_frame(p_fit, curve, f_fit)
-        g_chk = _gray_frame(p_chk, curve, f_fit)
+        g_fit = _gray_frame(p_fit, curve, gray_curves[PROSPECT_AS_OF[0]])
+        g_chk = _gray_frame(p_chk, curve, gray_curves[PROSPECT_AS_OF[1]])
         if len(g_fit) and len(g_chk):
             sw_fit, sw_chk = ramp_sweep(g_fit, pt), ramp_sweep(g_chk, pt)
             sw_all = ramp_sweep(pd.concat([g_fit, g_chk], ignore_index=True), pt)
@@ -519,16 +536,21 @@ def methodology_entries(out: dict) -> list[dict]:
                 "note": (f"realized {top['mean_real']:.2f} (n={top['n']}); before calibration "
                          f"{top_raw['mean_pred']:.2f}. All prospects: bias {cor['bias']:+.3f} "
                          f"(raw {raw['bias']:+.3f}), Spearman {cor['rho']:.3f}")})
-        m = mo[(mo["type"] == pt) & (mo["as_of"] == MLB_AS_OF[1]) & (mo["cohort"] == "all")
-               & (mo["horizon"] != "next-3")]
+        m = mo[(mo["type"] == pt) & (mo["as_of"] == MLB_CHECK_YEAR) & (mo["cohort"] == "all")]
         if len(m):
-            raw = m[m["version"] == "raw"].iloc[0]
-            cor = m[m["version"] != "raw"].iloc[0]
+            win = m[m["horizon"].str.endswith("-yr") & (m["horizon"] != "next-3")]
+            n3 = m[m["horizon"] == "next-3"]
+            raw, cor = (win[win["version"] == "raw"].iloc[0],
+                        win[win["version"] != "raw"].iloc[0])
+            r3, c3 = n3[n3["version"] == "raw"].iloc[0], n3[n3["version"] != "raw"].iloc[0]
             ent.append({
-                "label": f"MLB {pt} {raw['horizon']} fWAR bias, age-corrected (as-of {MLB_AS_OF[1]})",
+                "label": f"MLB {pt} {raw['horizon']} fWAR bias, per-season corrected "
+                         f"(as-of {MLB_CHECK_YEAR})",
                 "value": round(float(cor["bias"]), 2),
                 "note": (f"n={cor['n']}; uncorrected {raw['bias']:+.2f}; RMSE {cor['rmse']:.2f} "
-                         f"(raw {raw['rmse']:.2f}); 2020 prorated to 162 games")})
+                         f"(raw {raw['rmse']:.2f}). Next-3 bias {c3['bias']:+.2f} (raw "
+                         f"{r3['bias']:+.2f}). Curves fit on as-of years ≥{MLB_HOLDOUT_GAP} "
+                         "seasons away; 2020 prorated to 162 games")})
     return ent
 
 
@@ -556,18 +578,21 @@ def write_report(summary: dict, out_path: Path) -> None:
         f"seasons). Prospect cohorts: honest-e2e holdout (drafts A-{HOLDOUT_LOOKBACK - 1}…A, "
         f"production stage picker; comp + GBM + Platt + FV prior fit inside the temporal "
         f"pool), as-of {PROSPECT_AS_OF[0]} (fit) / {PROSPECT_AS_OF[1]} (check). MLB cohorts: "
-        f"the Phase 1 eval cohort (≥50 PA / ≥20 IP in A), as-of {MLB_AS_OF[0]} (fit) / "
-        f"{MLB_AS_OF[1]} (check). Production corrections are refit on both years pooled.", "",
-        f"## MLB model: {T.MLB_TILT_WINDOW}-yr calibration curves by age at anchor "
+        f"the Phase 1 eval cohort (≥50 PA / ≥20 IP in A), as-of {', '.join(map(str, MLB_AS_OF))}; "
+        f"each year is scored with curves fit on the years ≥{MLB_HOLDOUT_GAP} seasons away. "
+        "Production corrections are refit on all cohorts pooled.", "",
+        "## MLB model: per-season calibration curves by age at anchor and forward season "
         "(production, pooled)", ""]
     rows = []
     for pt, f in summary["factors"].items():
-        for (lo, hi), c in zip(T.MLB_AGE_BUCKETS, f["production"]):
-            for x, ry, y, n in zip(c["x"], c["raw_y"], c["y"], c["n"]):
-                rows.append({"type": pt, "age": f"{lo}-{hi}", "projected": x,
-                             "realized (bin)": ry, "isotonic": y, "n": n})
+        for (lo, hi), bucket in zip(T.MLB_AGE_BUCKETS, f["production"]):
+            for (k0, k1), c in zip(T.MLB_OFFSET_GROUPS, bucket):
+                for x, ry, y, n in zip(c["x"], c["raw_y"], c["y"], c["n"]):
+                    rows.append({"type": pt, "age": f"{lo}-{hi}", "season": f"+{k0}-{k1}",
+                                 "projected": x, "realized (bin)": ry, "isotonic": y, "n": n})
     parts += [_md(pd.DataFrame(rows), "{:.2f}"), "",
-              "## MLB model: bias before/after (fit year → check year)", "",
+              "## MLB model: bias before/after (each as-of year, curves fit ≥"
+              f"{MLB_HOLDOUT_GAP} seasons away)", "",
               _md(pd.DataFrame(summary["mlb"])), "",
               f"## Prospect paths: scale vs realized (tilt targets the {W}-yr mean)", "",
               _md(pd.DataFrame(summary["scale"])), "",
