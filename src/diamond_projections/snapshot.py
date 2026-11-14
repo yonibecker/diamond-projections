@@ -467,8 +467,7 @@ def _fg_span(inp: Inputs, mlbam) -> tuple[int | None, int | None]:
 def prospect_comps(proj: dict, row: pd.Series, inp: Inputs, pid_to_draft: dict,
                    player_type: str, first_season: int) -> list[dict]:
     comps = proj["comps"]
-    w, _ = T.tier_reweight(comps, proj["tier_probs"])
-    w = w / w.sum() if w.sum() > 0 else w
+    w = T.comp_weights(comps)
     p_draft = row.get("effective_draft_year")
     if p_draft is None or pd.isna(p_draft):
         p_draft = int(row["year"]) - int(row.get("years_since_draft") or 0)
@@ -554,8 +553,6 @@ def _validation_entries(corr_json: dict) -> list[dict]:
          "note": "Marcel 3.17; data/validation/mlb_walk_forward.md"},
         {"label": "MLB comp next-3 fWAR RMSE, pitchers (walk-forward 2012-2022)", "value": 2.31,
          "note": "Marcel 2.49; data/validation/mlb_walk_forward.md"},
-        {"label": "Prospect P(MLBer) AUC, hitters (honest e2e, as-of 2018)", "value": 0.923,
-         "note": "pitchers 0.935; data/validation/walk_forward.md"},
     ]
     return ent
 
@@ -600,10 +597,8 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                        feats: dict, corrections: T.Corrections, ramp: dict,
                        n_draws: int = T.N_DRAWS, limit: int | None = None) -> list[dict]:
     """Run every player through the trajectory layer → per-player records."""
-    from diamond_projections.app_data import _calibrated_project, _latest_per_player
-    from diamond_projections.calibrate import load_calibrator
-    from diamond_projections.ensemble import load_gbm
-    from diamond_projections.model import load_comp_model
+    from diamond_projections.app_data import _latest_per_player
+    from diamond_projections.prospect_war import ProspectWARModel, production_pool
     from diamond_projections.validate_trajectory import fit_mlb_model, mlb_query_rows
 
     dt = inp.data_through
@@ -619,11 +614,12 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
         sub = pop[pop["player_type"] == pt]
         if limit:
             sub = sub.sample(min(limit, len(sub)), random_state=0)
-        cm, gbm, cal = load_comp_model(pt), load_gbm(pt), load_calibrator(pt)
+        pool = production_pool(feats[pt], pt)
+        pmodel = ProspectWARModel(pt).fit(pool)
         latest = _latest_per_player(feats[pt]).set_index("player_id")
         pid_draft = feats[pt].drop_duplicates("player_id").set_index(
             "player_id")["effective_draft_year"].to_dict()
-        ctx = T.ProspectContext(pt, inp.hist, inp.pid_to_mlbam, pid_draft, first, comp_model=cm)
+        ctx = T.ProspectContext(pt, inp.hist, inp.pid_to_mlbam, pid_draft, first)
         model = fit_mlb_model(pt, dt, inp.bat, inp.pit, inp.side)
         off_side = {m for m, t in tw_main.items() if t != pt}
         q = mlb_query_rows(pt, dt, inp.bat, inp.pit, inp.side, lookback=6,
@@ -640,8 +636,8 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                             n_draws=n_draws, corrections=cor)
             if m is not None:
                 off_draws[mlbam] = (pt, m[0], m[1])
-        logger.info("%s: %d players; MLB model fit + query rows in %.0fs", pt, len(sub),
-                    time.time() - t0)
+        logger.info("%s: %d players; prospect WAR model (pool %d) + MLB model + query rows "
+                    "in %.0fs", pt, len(sub), len(pool), time.time() - t0)
         for i, (_, p) in enumerate(sub.iterrows()):
             rng = np.random.default_rng(zlib.crc32(p["key"].encode()))
             mlbam = p["mlbam"]
@@ -652,10 +648,13 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             if p["routing"] in ("prospect", "prospect_outside_table") and p["player_id"] in latest.index:
                 row = latest.loc[p["player_id"]].copy()
                 row["player_id"] = p["player_id"]
-                proj_p = _calibrated_project(cm, gbm, cal, row, n_comps=30, player_type=pt)
-                d = T.prospect_draws(proj_p, row, ctx, rng, n_draws=n_draws)
+                proj_p = pmodel.project(row)
+                d = T.comp_draws(proj_p["comps"], row, ctx, rng, n_draws=n_draws) \
+                    if proj_p is not None else None
                 if d is not None:
-                    pros = cor.apply_prospect(d[0], d[1], rng)
+                    pros = cor.apply_prospect(d[0], d[1], rng, gbm_career=proj_p["gbm_career"])
+                else:
+                    proj_p = None
             if has_q and (p["routing"] == "mlb" or mv > 0):
                 qr = q.loc[mlbam]
                 if isinstance(qr, pd.DataFrame):
