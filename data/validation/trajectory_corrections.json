@@ -914,7 +914,7 @@
   "ramp": {
     "hitter": [
       0.0,
-      50.0
+      150.0
     ],
     "pitcher": [
       0.0,
@@ -925,7 +925,7 @@
     {
       "label": "Next-3 fWAR RMSE, early-career hitters, blend (as-of 2012/2014/2016/2019)",
       "value": 3.0,
-      "note": "n=1552; prospect-only 3.49, MLB-only 3.01; MLB weight ramps 0-50 career PA"
+      "note": "n=1552; prospect-only 3.49, MLB-only 3.01; MLB weight ramps 0-150 career PA (set by judgment: ramps ending 50-300 PA tie within noise)"
     },
     {
       "label": "Prospect hitter 7-yr fWAR RMSE, stats-only comps + WAR model (as-of 2012/2014/2016/2019, each year held out)",

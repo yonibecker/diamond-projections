@@ -61,6 +61,12 @@ RAMP_GRID = {
     "pitcher": [(lo, hi) for lo in (0, 20, 50)
                 for hi in (1, 10, 20, 50, 100, 150, 250, 400, 600) if hi > lo],
 }
+# Ramps set by judgment instead of the sweep's minimum. Hitters: the sweep's
+# best (0-50 PA, pooled next-3 RMSE 2.999) ties 0-100 / 0-150 / 0-300 (3.000)
+# within noise. The per-year winner moves between 25 and 300 PA, and a
+# bootstrap picks 0-50 only 34% of the time. 0-150 trusts the minor-league
+# record longer for short call-ups at no measurable cost (2026-11-13).
+RAMP_OVERRIDE = {"hitter": (0.0, 150.0)}
 
 
 def _pid_to_mlbam(con=None) -> dict:
@@ -428,7 +434,8 @@ def analyze(res: dict) -> dict:
     for d in (res["mlb"], res["prospect"]):
         for (pt, a), r in d.items():
             r["first"] = a + 1
-    out: dict = {"scale": [], "mlb": [], "ramps": {}, "chosen_ramp": {}, "calib": {},
+    out: dict = {"scale": [], "mlb": [], "ramps": {}, "chosen_ramp": {}, "sweep_best_ramp": {},
+                 "calib": {},
                  "curves": {}, "factors": {}}
     prod = T.Corrections()
     W = T.PROSPECT_TILT_WINDOW
@@ -495,7 +502,8 @@ def analyze(res: dict) -> dict:
             sw_all = ramp_sweep(pd.concat(grays.values(), ignore_index=True), pt)
             grid = sw_all[sw_all["lo"].notna()]
             best = grid.loc[grid["rmse"].idxmin()]
-            out["chosen_ramp"][pt] = (float(best["lo"]), float(best["hi"]))
+            out["sweep_best_ramp"][pt] = (float(best["lo"]), float(best["hi"]))
+            out["chosen_ramp"][pt] = RAMP_OVERRIDE.get(pt, out["sweep_best_ramp"][pt])
             out["ramps"][pt] = {"pooled": sw_all, "by_year": sw,
                                 "n": {a: len(g) for a, g in grays.items()}}
     out["corrections"] = prod
@@ -525,7 +533,9 @@ def methodology_entries(out: dict) -> list[dict]:
                 "value": round(float(pool.loc[lab, "rmse"]), 2),
                 "note": (f"n={sum(r['n'].values())}; prospect-only "
                          f"{pool.loc['prospect only', 'rmse']:.2f}, MLB-only "
-                         f"{pool.loc['MLB only', 'rmse']:.2f}; MLB weight ramps {lab} career {unit}")})
+                         f"{pool.loc['MLB only', 'rmse']:.2f}; MLB weight ramps {lab} career {unit}"
+                         + (" (set by judgment: ramps ending 50-300 PA tie within noise)"
+                            if pt in RAMP_OVERRIDE else ""))})
         s = sc[(sc["type"] == pt) & (sc["horizon"] == f"{W}-yr")]
         if len(s):
             def pooled(version, cohort):
@@ -614,7 +624,9 @@ def write_report(summary: dict, out_path: Path) -> None:
         parts += [f"**{pt} / as-of {a} / {label}**", "", _md(df), ""]
     parts += ["## Gray-zone ramp (next-3 fWAR, corrected sources)", ""]
     for pt, r in summary["ramps"].items():
-        parts += [f"### {pt}: chosen ramp {summary['chosen_ramp'][pt]} "
+        override = (f"; set by RAMP_OVERRIDE, sweep best {summary['sweep_best_ramp'][pt]}"
+                    if pt in RAMP_OVERRIDE else "")
+        parts += [f"### {pt}: chosen ramp {summary['chosen_ramp'][pt]}{override} "
                   f"(selected on all years pooled; n by as-of {r['n']})", ""]
         for k, df in [("pooled", r["pooled"])] + [(f"as-of {a}", d) for a, d in r["by_year"].items()]:
             df = df.drop(columns=["lo", "hi"])

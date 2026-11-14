@@ -511,6 +511,19 @@ at whichever offset hits 2020.
   prospect has *any* MLB line, the MLB model wins. (Since the 2026-11-13
   prospect rebuild, the four-cohort re-sweep picks hitters **0 → 50 PA**:
   blend 3.00 vs MLB-only 3.01 vs prospect-only 3.49.)
+- **Production hitter ramp: 0 → 150 PA, set by judgment (2026-11-13).**
+  Set in `validate_trajectory.RAMP_OVERRIDE`.
+  - Ramps ending anywhere from 50 to 300 PA tie within noise. Pooled
+    next-3 RMSE: 50 PA 2.999; 100, 150 and 300 PA each 3.000.
+  - The per-year winner moves around: 100 PA (2012), 100 (2014), about
+    300 (2016), 25 (2019).
+  - A 300× bootstrap picks 50 PA 34% of the time, 300 PA 31% and 150 PA
+    13%.
+  - On short call-ups (<150 PA, n=560), 50, 100 and 150 PA tie (2.072,
+    2.074, 2.074).
+  - 150 PA trusts the minor-league record longer at no measurable cost.
+    De Paula (42 PA) goes from 84% MLB to 28% MLB.
+  - Pitchers keep the sweep's choice, 0 → 20 IP.
 - Next-3 RMSE, blend vs prospect-only vs MLB-only:
 
   | | blend | prospect-only | MLB-only |
