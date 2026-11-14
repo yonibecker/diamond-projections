@@ -592,6 +592,7 @@ class PlayerProjection(Base):
     __table_args__ = (
         UniqueConstraint("snapshot_id", "player_key", name="uq_projection_snapshot_player"),
         Index("ix_projection_snapshot_roc", "snapshot_id", "roc_p50"),
+        Index("ix_projection_snapshot_roc_mean", "snapshot_id", "roc_mean"),
     )
 
     id = Column(Integer, primary_key=True, autoincrement=True)
@@ -618,6 +619,11 @@ class PlayerProjection(Base):
     surplus_p10 = Column(Float, nullable=False)
     surplus_p50 = Column(Float, nullable=False)
     surplus_p90 = Column(Float, nullable=False)
+    # Means (expected value): the ranking and sort metric since 2026-11-13.
+    # Null only in snapshots written before then.
+    roc_mean = Column(Float)
+    war3_mean = Column(Float)
+    surplus_mean = Column(Float)
     rank_roc = Column(Integer, nullable=False)
     rank_war3 = Column(Integer, nullable=False)
     rank_surplus = Column(Integer, nullable=False)
@@ -649,6 +655,7 @@ class PlayerTrajectoryPoint(Base):
     p10 = Column(Float)  # projected only
     p50 = Column(Float)
     p90 = Column(Float)
+    mean = Column(Float)  # projected only; null in snapshots before 2026-11-13
     p_active = Column(Float)
 
 

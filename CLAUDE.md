@@ -38,6 +38,19 @@ forward WAR trajectory distribution:
 3. Surplus value ($M) = Σ projected WAR × flat **$8M/WAR**, minus
    remaining guaranteed salary. This needs a new contract ingest.
 
+**Ranked by the mean (since 2026-11-13).** Every `Band` carries `mean`
+(the expected value of the draws) next to p10/p50/p90, and the mean is
+the headline number, the rank and the API sort key.
+- **Why.** For a bust-or-star prospect the median sits near the bust
+  outcome. Under the stats-only prospect model, Arias's RoC p50 is 9.6
+  while his comps average 16.5 career WAR. The walk-forward checks
+  calibrate means, not medians.
+- **Storage.** `roc_mean`, `war3_mean` and `surplus_mean` columns, plus
+  `player_trajectory_points.mean`, added by Alembic `c5d8e2a4f6b1`. They
+  are null in older snapshots.
+- **API.** `RESPONSE_REVISION` is 3, and the chart line is the per-season
+  mean.
+
 **Model: unified comp paradigm, split feature pipelines.**
 - The prospect model was **rebuilt 2026-11-13** as a stats-only WAR model:
   similarity-weighted comps plus a WAR regressor, with no tiers and no

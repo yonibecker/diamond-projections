@@ -45,7 +45,7 @@ export function ComparePanel({ ids, onRemove, onClose }: Props) {
   }, [onClose]);
 
   const data = res.data;
-  const best = (m: Metric) => (data ? Math.max(...data.map(([p]) => m.get(p).p50)) : null);
+  const best = (m: Metric) => (data ? Math.max(...data.map(([p]) => m.get(p).mean)) : null);
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -72,7 +72,7 @@ export function ComparePanel({ ids, onRemove, onClose }: Props) {
                   {p.name}
                 </span>
               ))}
-              <span className="mute">dots = actual · line = projected p50</span>
+              <span className="mute">dots = actual · line = projected mean</span>
             </div>
             <div className="cmp-grid" style={{ gridTemplateColumns: `repeat(auto-fit, minmax(220px, 1fr))` }}>
               {data.map(([p, , c], i) => (
@@ -92,12 +92,12 @@ export function ComparePanel({ ids, onRemove, onClose }: Props) {
                   </div>
                   {METRICS.map((m) => {
                     const b = m.get(p);
-                    const isBest = data.length > 1 && b.p50 === best(m);
+                    const isBest = data.length > 1 && b.mean === best(m);
                     return (
                       <div className="cmp-row" key={m.label}>
                         <span className="k">{m.label}</span>
                         <span className={`v${isBest ? " best" : ""}`}>
-                          {m.money ? fmtMoney(b.p50) : fmtWar(b.p50)}
+                          {m.money ? fmtMoney(b.mean) : fmtWar(b.mean)}
                           <small>
                             {m.money ? `${fmtMoney(b.p10)} – ${fmtMoney(b.p90)}` : `${fmtWar(b.p10)} – ${fmtWar(b.p90)}`}
                           </small>

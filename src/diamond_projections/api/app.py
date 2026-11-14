@@ -121,8 +121,9 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 
 
 # Bump when a response's shape or derived fields change, so clients holding
-# an old body don't get a 304 for it (2: headshot/logo URLs, data dates).
-RESPONSE_REVISION = 2
+# an old body don't get a 304 for it (2: headshot/logo URLs, data dates;
+# 3: Band.mean, rankings sorted by mean).
+RESPONSE_REVISION = 3
 
 
 def _etag(snap: store.Snapshot) -> str:

@@ -75,7 +75,9 @@ export default function MethodologyPage() {
               <td>
                 <strong>RoC fWAR</strong>
               </td>
-              <td>Rest-of-career fWAR from next season until retirement. Shown as p50, with p10–p90.</td>
+              <td>Rest-of-career fWAR from next season until retirement. Shown as the expected value (mean of the simulated
+                careers), with the p10–p90 range. Rankings use the mean: for a prospect who is either a bust or a star,
+                the median sits near the bust outcome and hides the upside.</td>
             </tr>
             <tr>
               <td>

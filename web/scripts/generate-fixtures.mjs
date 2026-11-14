@@ -50,7 +50,8 @@ const quantile = (sorted, q) => {
 };
 const band = (values) => {
   const s = [...values].sort((a, b) => a - b);
-  return { p10: r1(quantile(s, 0.1)), p50: r1(quantile(s, 0.5)), p90: r1(quantile(s, 0.9)) };
+  const mean = s.reduce((t, v) => t + v, 0) / s.length;
+  return { p10: r1(quantile(s, 0.1)), p50: r1(quantile(s, 0.5)), p90: r1(quantile(s, 0.9)), mean: r1(mean) };
 };
 
 /* ---------------- reference lists ---------------- */
@@ -396,10 +397,10 @@ for (let i = kinds.length - 1; i > 0; i--) {
 const built = kinds.map((k, i) => makePlayer(i, k));
 const players = built.map((b) => b.detail);
 
-// Ranks over the full population, desc by p50, ties by roc_war p50 then id.
+// Ranks over the full population, desc by mean, ties by roc_war mean then id.
 const rankBy = (key) => {
   const sorted = [...players].sort(
-    (a, b) => b[key].p50 - a[key].p50 || b.roc_war.p50 - a.roc_war.p50 || a.id.localeCompare(b.id),
+    (a, b) => b[key].mean - a[key].mean || b.roc_war.mean - a.roc_war.mean || a.id.localeCompare(b.id),
   );
   sorted.forEach((p, i) => {
     const rk = key === "surplus_m" ? "surplus" : key;

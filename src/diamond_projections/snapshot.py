@@ -251,7 +251,7 @@ def contract_fields(rows: list[V.ContractYear], first_season: int) -> dict:
 
 
 def _empty_surplus(first_season: int) -> dict:
-    z = {"p10": 0.0, "p50": 0.0, "p90": 0.0}
+    z = {"p10": 0.0, "p50": 0.0, "p90": 0.0, "mean": 0.0}
     return {"horizon_war": dict(z), "value_m": dict(z), "cost_m": 0.0, "surplus_m": dict(z),
             "horizon_through": first_season - 1, "war_dollar_rate_m": WAR_RATE_M}
 
@@ -847,6 +847,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         p50, p90 = round(float(summ["season_p50"][k]), 1), round(float(summ["season_p90"][k]), 1)
         projected.append({"season": season, "age": a,
                           "p10": round(float(summ["season_p10"][k]), 1), "p50": p50, "p90": p90,
+                          "mean": round(float(summ["season_mean"][k]), 1),
                           "p_active": round(float(summ["p_active"][k]), 3)})
         if p50 != 0.0 or p90 != 0.0:
             keep = k + 1
@@ -885,12 +886,13 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
 
 
 def rank_population(items: list[dict]) -> None:
-    """1-based ranks over the full population, per contract tie-breaks."""
+    """1-based ranks over the full population by the mean (expected
+    value), per contract tie-breaks."""
     df = pd.DataFrame({"i": range(len(items)),
                        "id": [it["row"]["id"] for it in items],
-                       "roc": [it["row"]["roc_war"]["p50"] for it in items],
-                       "war3": [it["row"]["war_3yr"]["p50"] for it in items],
-                       "surplus": [it["row"]["surplus_m"]["p50"] for it in items]})
+                       "roc": [it["row"]["roc_war"]["mean"] for it in items],
+                       "war3": [it["row"]["war_3yr"]["mean"] for it in items],
+                       "surplus": [it["row"]["surplus_m"]["mean"] for it in items]})
     for metric, col in (("roc_war", "roc"), ("war_3yr", "war3"), ("surplus", "surplus")):
         order = df.sort_values([col, "roc", "id"], ascending=[False, False, True])
         for r, i in enumerate(order["i"], start=1):
@@ -1063,6 +1065,8 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
                 "war3_p90": r["war_3yr"]["p90"],
                 "surplus_p10": r["surplus_m"]["p10"], "surplus_p50": r["surplus_m"]["p50"],
                 "surplus_p90": r["surplus_m"]["p90"],
+                "roc_mean": r["roc_war"]["mean"], "war3_mean": r["war_3yr"]["mean"],
+                "surplus_mean": r["surplus_m"]["mean"],
                 "rank_roc": r["ranks"]["roc_war"], "rank_war3": r["ranks"]["war_3yr"],
                 "rank_surplus": r["ranks"]["surplus"],
                 "rank_delta_roc": deltas[0], "rank_delta_war3": deltas[1],
@@ -1076,12 +1080,14 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
                 pt_rows.append({"snapshot_id": snap_id, "player_key": r["id"], "kind": "past",
                                 "season": p["season"], "age": p["age"] if p["age"] is not None else 0,
                                 "war": p["war"], "pa": p["pa"], "ip": p["ip"],
-                                "p10": None, "p50": None, "p90": None, "p_active": None})
+                                "p10": None, "p50": None, "p90": None, "mean": None,
+                                "p_active": None})
             for p in it["projected"]:
                 pt_rows.append({"snapshot_id": snap_id, "player_key": r["id"], "kind": "projected",
                                 "season": p["season"], "age": p["age"] if p["age"] is not None else 0,
                                 "war": None, "pa": None, "ip": None, "p10": p["p10"],
-                                "p50": p["p50"], "p90": p["p90"], "p_active": p["p_active"]})
+                                "p50": p["p50"], "p90": p["p90"], "mean": p["mean"],
+                                "p_active": p["p_active"]})
             for rank, c in enumerate(it["comps"], start=1):
                 comp_rows.append({"snapshot_id": snap_id, "player_key": r["id"], "rank": rank, **c})
         conn.execute(PlayerProjection.__table__.insert(), proj_rows)

@@ -348,7 +348,7 @@ def test_helpers():
 
 def _item(key, roc, war3, surplus):
     def b(v):
-        return {"p10": v - 1, "p50": v, "p90": v + 1}
+        return {"p10": v - 1, "p50": v, "p90": v + 1, "mean": v}
 
     row = {"id": key, "name": key, "position": "SS", "player_type": "hitter", "age": 25.0,
            "org": "PIT", "level": "MLB", "status": "mlb", "contract_status": "arb",
@@ -357,7 +357,7 @@ def _item(key, roc, war3, surplus):
     extra = {"mlb_model_weight": 1.0, "contract": {}, "surplus": {}}
     return {"row": row, "detail_extra": extra, "past": [], "comps": [], "comps_k": 100,
             "projected": [{"season": 2027, "age": 26, "p10": 0.0, "p50": 1.0, "p90": 2.0,
-                           "p_active": 0.9}], "player_id": None, "mlbam": None}
+                           "mean": 1.1, "p_active": 0.9}], "player_id": None, "mlbam": None}
 
 
 def test_rank_ties_break_on_roc_then_id():
@@ -366,6 +366,21 @@ def test_rank_ties_break_on_roc_then_id():
     r = {it["row"]["id"]: it["row"]["ranks"] for it in items}
     assert r["c"]["roc_war"] == 1 and r["a"]["roc_war"] == 2 and r["b"]["roc_war"] == 3
     assert r["c"]["war_3yr"] == 1 and r["a"]["war_3yr"] == 2
+
+
+def test_ranks_use_the_mean_not_the_median():
+    # a bust-or-star prospect: median 0, mean 6 -> ranks above a steady 4
+    star = _item("star", 0, 0, 0)
+    star["row"]["roc_war"] = {"p10": 0.0, "p50": 0.0, "p90": 25.0, "mean": 6.0}
+    steady = _item("steady", 4, 0, 0)
+    items = [steady, star]
+    SN.rank_population(items)
+    assert star["row"]["ranks"]["roc_war"] == 1 and steady["row"]["ranks"]["roc_war"] == 2
+
+
+def test_band_has_mean():
+    b = T.band(np.r_[np.zeros(80), np.full(20, 30.0)])
+    assert b["p50"] == 0.0 and b["mean"] == pytest.approx(6.0)
 
 
 def test_write_snapshot_flips_current_and_deltas():

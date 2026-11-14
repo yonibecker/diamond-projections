@@ -509,9 +509,12 @@ def calibration_curve(x, y, p: float) -> float:
 # ---------------------------------------------------------------------------
 
 def band(x: np.ndarray, nd: int = 1) -> dict:
-    p10, p50, p90 = np.quantile(np.asarray(x, float), [0.1, 0.5, 0.9])
+    """p10/p50/p90 plus the mean. Rankings use the mean (expected value):
+    for a bust-or-star prospect the median sits near the bust outcome."""
+    x = np.asarray(x, float)
+    p10, p50, p90 = np.quantile(x, [0.1, 0.5, 0.9])
     return {"p10": round(float(p10), nd), "p50": round(float(p50), nd),
-            "p90": round(float(p90), nd)}
+            "p90": round(float(p90), nd), "mean": round(float(x.mean()), nd)}
 
 
 def summarize(S: np.ndarray, PL: np.ndarray) -> dict:
@@ -524,5 +527,6 @@ def summarize(S: np.ndarray, PL: np.ndarray) -> dict:
         "season_p10": np.quantile(S, 0.1, axis=0),
         "season_p50": np.quantile(S, 0.5, axis=0),
         "season_p90": np.quantile(S, 0.9, axis=0),
+        "season_mean": S.mean(axis=0),
         "p_active": PL.mean(axis=0),
     }
