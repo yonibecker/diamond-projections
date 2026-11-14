@@ -334,7 +334,61 @@ at whichever offset hits 2020.
   - A first version used flat per-(age × offset) factors. It crushed
     stars' tails (Soto RoC p50 14.8 at 28, Judge 5.8), so it was
     replaced.
-- **Fix: the same tilt as prospects.** One isotonic 10-yr curve per age
+- **Superseded 2026-11-13: per-season MLB correction** (see the next
+  item for the original tilt it replaced).
+  - **Why.** The 10-yr tilt reweights whole draws by their 10-yr sum. A
+    draw with a big tail usually has a big next season too, so cutting
+    the tail also cut the near term, where the raw model was already
+    unbiased. On regulars at as-of 2014/17/21/23/24, raw y1 is unbiased
+    at every age bucket except 34+ hitters. The tilt made it −0.18
+    (hitters 30-33, y1) and −0.47 (hitters 30-33, next-3).
+  - **Symptom.** Only 14% of 2026 regulars were projected to beat their
+    2026 WAR in 2027. History says 38% beat it, which a median projection
+    should undershoot, but not by that much.
+  - **Fix.** One isotonic curve per (age bucket × forward-season group:
+    +1, +2, +3, +4-5, +6-7, +8-10, +11-20), from projected mean WAR that
+    season to realized (`T.MLB_OFFSET_GROUPS`, `T.rescale_season`):
+    - Each season's draws are scaled so their mean hits the curve:
+      multiplicatively, or as an additive shift on played draws when the
+      mean is ≤0.05 or the target is negative.
+    - `p_active` is unchanged.
+    - The curves are fit on 10 MLB cohorts (as-of 2010-2024), each using
+      every season it observes, so near-term curves have about 10× the
+      data.
+  - **Scoring.** Each as-of year is scored with curves fit on years ≥3
+    seasons away (`MLB_HOLDOUT_GAP`). Mean over 2010-2023, current
+    tilt → per-season (raw in brackets):
+    - Hitters next-3: RMSE 3.119 → 3.099 [3.104], bias −0.29 → −0.00
+      [+0.16].
+    - Hitters 10-yr window: RMSE 6.100 → 6.076 [6.132], bias −0.21 →
+      +0.01 [+0.75], ρ 0.597 → 0.603.
+    - Hitters top 10% by projection, 10-yr bias: −1.15 → −0.92.
+    - Pitchers next-3: RMSE 2.367 → 2.365 [2.350], bias −0.05 → −0.01
+      [+0.09]. All three versions are within noise for pitchers; raw
+      ranks marginally best.
+    - Top 2% young hitters, next-3: per-season 13.40 vs 13.43 realized
+      (raw 14.03), so the small cut to elite young stars is calibration.
+      Unlike the rejected flat factors, the curves are level-dependent.
+    - Next-3 p10/p90 coverage (as-of 2016/19/21): 11.0% / 11.7% below /
+      above for hitters (tilt: 7.9% / 12.7%).
+  - **Snapshot effect** (snapshot 10 vs 9):
+    - Regulars projected to beat their 2026 WAR: 14% → 18%.
+    - Hitters 30-33, next-3: 1.66 → 2.37 (Arozarena 3.1 → 4.8, Bregman
+      4.7 → 6.6).
+    - Young stars dip slightly (Witt 15.7 → 14.4, Crow-Armstrong
+      16.1 → 14.6).
+    - Prospect-routed players are unchanged.
+  - **Ramp.** Unchanged (0→25 PA, 0→20 IP). Early-career MLB-only next-3
+    goes from 2.42 to 2.70 vs 2.52 realized for hitters (RMSE 3.12 →
+    3.11), and from 1.42 to 1.38 vs 1.31 for pitchers.
+  - **Prospects keep the 7-yr tilt.** Per-season curves tied on RMSE
+    but under-projected the top 1% (hitters 7-yr −2.4 vs −0.9), and
+    prospects' near term wasn't biased.
+  - **Known: `p_active` runs high.** Season-3 MLB `p_active` is 0.68
+    projected vs 0.63 realized (hitters), and the correction doesn't
+    touch it.
+  - `Corrections.from_json` refuses tilt-format MLB curves.
+- **Fix (2026-11-12, superseded above): the same tilt as prospects.** One isotonic 10-yr curve per age
   bucket (originally ≤26 / 27-29 / 30-33 / 34+; now ≤29 / 30-33 / 34+,
   see below) is applied to each player's MLB
   draws. Fit on as-of 2012, checked on 2016:

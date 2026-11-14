@@ -20,6 +20,8 @@ from diamond_projections import value as V
 from diamond_projections.mlb_features import HORIZON
 from diamond_projections.validate_trajectory import fit_mlb_curves, prorate_short_seasons
 
+G = len(T.MLB_OFFSET_GROUPS)
+
 
 def _fg(rows, vol):
     cols = ["fg_id", "mlbam_id", "year", "war", vol]
@@ -203,24 +205,41 @@ class TestBlend:
         half = {"x": np.array([1.0, 10.0]), "y": np.array([0.5, 5.0])}
         c = T.Corrections(prospect={"hitter": {"x": np.array([0.1, 1.0]),
                                                "y": np.array([0.05, 2.0])}},
-                          mlb={"hitter": [ident, ident, half]})
+                          mlb={"hitter": [[ident] * G, [ident] * G, [half] * G]})
         c2 = T.Corrections.from_json(json.loads(json.dumps(c.to_json())))
-        assert c2.mlb_target(2.0, 24, "hitter") == pytest.approx(2.0)
-        assert c2.mlb_target(4.0, 36, "hitter") == pytest.approx(2.0)
-        assert c2.mlb_target(4.0, 30, "pitcher") is None
+        assert c2.mlb_season_targets(np.array([2.0]), 24, "hitter")[0] == pytest.approx(2.0)
+        assert c2.mlb_season_targets(np.array([4.0, 4.0]), 36, "hitter") == pytest.approx([2.0, 2.0])
+        assert c2.mlb_season_targets(np.array([4.0]), 30, "pitcher") is None
         assert c2.prospect_target(1.0, "hitter") == pytest.approx(2.0)
         assert c2.prospect_target(2.0, "hitter") == pytest.approx(3.0)  # additive tail
 
-    def test_apply_mlb_tilts_old_players_down(self):
-        half = {"x": np.array([1.0, 10.0]), "y": np.array([0.5, 5.0])}
-        c = T.Corrections(mlb={"hitter": [half] * 4}, player_type="hitter")
-        rng = np.random.default_rng(0)
+    def test_apply_mlb_rescales_each_season(self):
+        half = {"x": np.array([0.1, 10.0]), "y": np.array([0.05, 5.0])}
+        c = T.Corrections(mlb={"hitter": [[half] * G] * 3}, player_type="hitter")
         S = np.vstack([np.zeros((500, HORIZON)), np.full((500, HORIZON), 0.8)])
         PL = (S != 0).astype(float)
-        S2, PL2 = c.apply_mlb(S, PL, 35, rng)
-        v0 = S[:, :T.MLB_TILT_WINDOW].sum(1).mean()
-        assert S2[:, :T.MLB_TILT_WINDOW].sum(1).mean() == pytest.approx(v0 / 2, rel=0.15)
-        assert ((S2 != 0) == (PL2 != 0)).all()
+        S2, PL2 = c.apply_mlb(S, PL, 35)
+        assert S2.mean(axis=0) == pytest.approx(S.mean(axis=0) / 2)
+        assert ((S2 != 0) == (PL2 != 0)).all()        # zeros stay zeros
+
+    def test_long_tail_correction_leaves_near_term(self):
+        # the old 10-yr tilt also cut season 1; per-season curves must not
+        ident = {"x": np.array([0.1, 10.0]), "y": np.array([0.1, 10.0])}
+        half = {"x": np.array([0.1, 10.0]), "y": np.array([0.05, 5.0])}
+        groups = [ident] * 3 + [half] * (G - 3)
+        c = T.Corrections(mlb={"hitter": [groups] * 3}, player_type="hitter")
+        rng = np.random.default_rng(0)
+        S = rng.gamma(2.0, 1.0, (1000, HORIZON))
+        S2, _ = c.apply_mlb(S, np.ones_like(S), 31)
+        assert S2[:, :3].mean(axis=0) == pytest.approx(S[:, :3].mean(axis=0))
+        assert S2[:, 3:].mean(axis=0) == pytest.approx(S[:, 3:].mean(axis=0) / 2)
+
+    def test_rescale_small_or_negative_mean_shifts_played_draws(self):
+        s = np.array([0.0, 0.0, -0.2, 0.2])
+        played = np.array([0, 0, 1, 1])
+        out = T.rescale_season(s, played, -0.5)
+        assert out.mean() == pytest.approx(-0.5)
+        assert (out[:2] == 0).all()
 
 
 class TestTilt:
@@ -254,21 +273,22 @@ def test_prorate_2020():
     assert out[0, 3] == pytest.approx(2.7) and out[0, 2] == 1.0
 
 
-def test_mlb_curves_by_age_bucket():
+def test_mlb_curves_by_age_bucket_and_season():
     rng = np.random.default_rng(0)
     n = 200
     ages = np.r_[np.full(n, 24), np.full(n, 36)]
-    proj_level = rng.uniform(0, 10, 2 * n)
-    draws = np.repeat(proj_level[:, None, None], 3, axis=1) * np.ones((1, 1, 50))
-    real = np.zeros((2 * n, HORIZON))
-    real[:, :10] = (proj_level / 10)[:, None] * np.where(ages >= 34, 0.5, 1.0)[:, None]
-    ev = {"frame": pd.DataFrame({"age": ages}), "draws": draws, "real_paths": real,
-          "mean_paths": np.zeros((2 * n, HORIZON)), "n_win": 10, "first": 2010}
+    proj = rng.uniform(0, 5, (2 * n, HORIZON))
+    real = proj.copy()
+    real[ages >= 34, 3:] *= 0.5            # old players: only seasons 4+ over-projected
+    ev = {"frame": pd.DataFrame({"age": ages}), "mean_paths": proj,
+          "real_paths": real, "first": 2021}  # 6 observed seasons, none in 2020
     c = fit_mlb_curves([ev])
     young, old = c[0], c[-1]
-    assert np.allclose(young["y"], young["x"], rtol=0.05)
-    assert np.allclose(old["y"], 0.5 * old["x"], rtol=0.05)
-    assert c[1]["n"] == [0]                 # empty bucket -> identity-ish stub
+    for g in young:
+        assert np.allclose(g["y"], g["x"], rtol=0.05)
+    assert np.allclose(old[0]["y"], old[0]["x"], rtol=0.05)          # season 1 untouched
+    assert np.allclose(old[3]["y"], 0.5 * old[3]["x"], rtol=0.05)    # seasons 4-5 halved
+    assert c[1][0]["n"] == [0]              # empty bucket -> identity stub
 
 
 def test_no_age_bucket_cliff_before_30():
@@ -280,6 +300,14 @@ def test_corrections_reject_stale_bucket_layout():
     d = {"mlb": {"hitter": {"age_buckets": [[0, 26], [27, 29], [30, 33], [34, 99]],
                             "curves": [{"x": [1.0], "y": [1.0]}] * 4}}}
     with pytest.raises(ValueError, match="age buckets"):
+        T.Corrections.from_json(d)
+
+
+def test_corrections_reject_old_tilt_layout():
+    # the 2026-11-12 single 10-yr tilt: one curve per age bucket, no method
+    d = {"mlb": {"hitter": {"age_buckets": [list(b) for b in T.MLB_AGE_BUCKETS], "window": 10,
+                            "curves": [{"x": [1.0], "y": [1.0]}] * 3}}}
+    with pytest.raises(ValueError, match="method"):
         T.Corrections.from_json(d)
 
 
