@@ -18,7 +18,7 @@ from diamond_projections import snapshot as SN
 from diamond_projections import trajectory as T
 from diamond_projections import value as V
 from diamond_projections.mlb_features import HORIZON
-from diamond_projections.validate_trajectory import fit_mlb_curves, prorate_short_seasons
+from diamond_projections.validate_trajectory import fit_mlb_curves, fit_prospect_stack, prorate_short_seasons
 
 G = len(T.MLB_OFFSET_GROUPS)
 
@@ -106,60 +106,34 @@ class TestSamplePaths:
         assert abs((S[:, 0] == 3.0).mean() - 0.1) < 0.02
 
 
-class TestTierReweight:
-    def test_matches_calibrated_tiers(self):
-        comps = pd.DataFrame({"similarity": [0.9, 0.8, 0.7, 0.6],
-                              "tier": ["Elite", "Bust", "Bust", "Starter"]})
-        cal = {"Elite": 0.05, "All-Star": 0.0, "Starter": 0.15, "Platoon-Bench": 0.0,
-               "Bust": 0.80}
-        w, missing = T.tier_reweight(comps, cal)
-        assert w.sum() == pytest.approx(1.0)
-        assert w[0] == pytest.approx(0.05)
-        assert w[1] + w[2] == pytest.approx(0.80)
-        assert missing == {}
-
-    def test_missing_tier_reported(self):
-        comps = pd.DataFrame({"similarity": [0.9, 0.8], "tier": ["Bust", "Bust"]})
-        cal = {"Elite": 0.1, "Bust": 0.9}
-        w, missing = T.tier_reweight(comps, cal)
-        assert missing == {"Elite": 0.1}
-        assert w.sum() == pytest.approx(0.9)
-
-
-class _StubCM:
-    pool_meta = {"Draft+2": pd.DataFrame({"player_id": [99], "year": [2010],
-                                          "tier": ["Elite"]})}
-
-
-class TestProspectDraws:
+class TestCompDraws:
     def _ctx(self):
-        # comp 1 (pid 1 -> mlbam 11) drafted 2010, 4 WAR/yr 2013-2016
+        # comp 1 (pid 1 -> mlbam 11) drafted 2010, 4 WAR/yr 2013-2016;
+        # comp 2 (pid 2 -> mlbam 22) drafted 2010, 8 WAR/yr 2013-2019
         bat = [(1, 11, y, 4.0, 600) for y in range(2013, 2017)]
         bat += [(2, 22, y, 8.0, 600) for y in range(2013, 2020)]
         h = _hist(bat)
-        return T.ProspectContext("hitter", h, {1: 11, 2: 22, 99: 22}, {1: 2010, 2: 2010, 99: 2010},
-                                 2027, comp_model=_StubCM())
+        return T.ProspectContext("hitter", h, {1: 11, 2: 22}, {1: 2010, 2: 2010}, 2027)
 
     def test_draft_aligned_paths(self):
         ctx = self._ctx()
-        comps = pd.DataFrame({"player_id": [1], "year": [2012], "tier": ["Starter"],
-                              "similarity": [1.0]})
-        proj = {"comps": comps, "tier_probs": {"Starter": 1.0}}
+        comps = pd.DataFrame({"player_id": [1], "year": [2012], "similarity": [1.0]})
         # prospect drafted 2024 -> first projected season 2027 is draft+3,
         # i.e. comp season 2013 (draft 2010 + 3).
         row = pd.Series({"dev_stage": "Draft+2", "year": 2026, "effective_draft_year": 2024})
-        S, PL = T.prospect_draws(proj, row, ctx, np.random.default_rng(0), n_draws=50)
+        S, PL = T.comp_draws(comps, row, ctx, np.random.default_rng(0), n_draws=50)
         assert (S[:, :4] == 4.0).all() and (S[:, 4:] == 0).all()
         assert (PL[:, :4] == 1).all()
 
-    def test_missing_tier_uses_library(self):
+    def test_similarity_weights_only(self):
+        # no tiers: the draw mix follows similarity^2 (0.9^2 : 0.3^2 = 9 : 1)
         ctx = self._ctx()
-        comps = pd.DataFrame({"player_id": [1], "year": [2012], "tier": ["Starter"],
-                              "similarity": [1.0]})
-        proj = {"comps": comps, "tier_probs": {"Starter": 0.5, "Elite": 0.5}}
+        comps = pd.DataFrame({"player_id": [1, 2], "year": [2012, 2012],
+                              "similarity": [0.9, 0.3]})
         row = pd.Series({"dev_stage": "Draft+2", "year": 2026, "effective_draft_year": 2024})
-        S, _ = T.prospect_draws(proj, row, ctx, np.random.default_rng(0), n_draws=2000)
-        assert abs((S[:, 0] == 8.0).mean() - 0.5) < 0.05
+        S, _ = T.comp_draws(comps, row, ctx, np.random.default_rng(0), n_draws=4000)
+        assert abs((S[:, 0] == 8.0).mean() - 0.1) < 0.02
+        assert T.comp_weights(comps) == pytest.approx([0.9, 0.1])
 
 
 # ---------------------------------------------------------------------------
@@ -203,15 +177,14 @@ class TestBlend:
     def test_corrections_roundtrip(self):
         ident = {"x": np.array([1.0, 2.0]), "y": np.array([1.0, 2.0])}
         half = {"x": np.array([1.0, 10.0]), "y": np.array([0.5, 5.0])}
-        c = T.Corrections(prospect={"hitter": {"x": np.array([0.1, 1.0]),
-                                               "y": np.array([0.05, 2.0])}},
+        c = T.Corrections(prospect={"hitter": {"intercept": 0.1, "comp": 0.9, "gbm": 0.2}},
                           mlb={"hitter": [[ident] * G, [ident] * G, [half] * G]})
         c2 = T.Corrections.from_json(json.loads(json.dumps(c.to_json())))
         assert c2.mlb_season_targets(np.array([2.0]), 24, "hitter")[0] == pytest.approx(2.0)
         assert c2.mlb_season_targets(np.array([4.0, 4.0]), 36, "hitter") == pytest.approx([2.0, 2.0])
         assert c2.mlb_season_targets(np.array([4.0]), 30, "pitcher") is None
-        assert c2.prospect_target(1.0, "hitter") == pytest.approx(2.0)
-        assert c2.prospect_target(2.0, "hitter") == pytest.approx(3.0)  # additive tail
+        assert c2.prospect_target(2.0, 5.0, "hitter") == pytest.approx(0.1 + 1.8 + 1.0)
+        assert c2.prospect_target(2.0, 5.0, "pitcher") is None
 
     def test_apply_mlb_rescales_each_season(self):
         half = {"x": np.array([0.1, 10.0]), "y": np.array([0.05, 5.0])}
@@ -255,13 +228,13 @@ class TestTilt:
         assert (w * v).sum() <= 2.0
 
     def test_apply_prospect_resamples_own_draws(self):
-        c = T.Corrections(prospect={"hitter": {"x": np.array([0.5, 1.0]),
-                                               "y": np.array([1.0, 2.0])}}, player_type="hitter")
+        c = T.Corrections(prospect={"hitter": {"intercept": 0.0, "comp": 1.0, "gbm": 0.1}},
+                          player_type="hitter")
         S = np.zeros((1000, HORIZON))
         S[:100, :7] = 1.0     # 7-yr sum 7 on 10% of draws -> mean 0.7
         PL = (S != 0).astype(float)
-        S2, PL2 = c.apply_prospect(S, PL, np.random.default_rng(0))
-        target = T.calibration_curve([0.5, 1.0], [1.0, 2.0], 0.7)
+        S2, PL2 = c.apply_prospect(S, PL, np.random.default_rng(0), gbm_career=8.0)
+        target = 0.7 + 0.1 * 8.0
         assert S2[:, :7].sum(1).mean() == pytest.approx(target, rel=0.15)
         assert set(np.unique(S2)) <= {0.0, 1.0}
         assert ((S2 != 0) == (PL2 != 0)).all()
@@ -375,7 +348,7 @@ def test_helpers():
 
 def _item(key, roc, war3, surplus):
     def b(v):
-        return {"p10": v - 1, "p50": v, "p90": v + 1}
+        return {"p10": v - 1, "p50": v, "p90": v + 1, "mean": v}
 
     row = {"id": key, "name": key, "position": "SS", "player_type": "hitter", "age": 25.0,
            "org": "PIT", "level": "MLB", "status": "mlb", "contract_status": "arb",
@@ -384,7 +357,7 @@ def _item(key, roc, war3, surplus):
     extra = {"mlb_model_weight": 1.0, "contract": {}, "surplus": {}}
     return {"row": row, "detail_extra": extra, "past": [], "comps": [], "comps_k": 100,
             "projected": [{"season": 2027, "age": 26, "p10": 0.0, "p50": 1.0, "p90": 2.0,
-                           "p_active": 0.9}], "player_id": None, "mlbam": None}
+                           "mean": 1.1, "p_active": 0.9}], "player_id": None, "mlbam": None}
 
 
 def test_rank_ties_break_on_roc_then_id():
@@ -393,6 +366,21 @@ def test_rank_ties_break_on_roc_then_id():
     r = {it["row"]["id"]: it["row"]["ranks"] for it in items}
     assert r["c"]["roc_war"] == 1 and r["a"]["roc_war"] == 2 and r["b"]["roc_war"] == 3
     assert r["c"]["war_3yr"] == 1 and r["a"]["war_3yr"] == 2
+
+
+def test_ranks_use_the_mean_not_the_median():
+    # a bust-or-star prospect: median 0, mean 6 -> ranks above a steady 4
+    star = _item("star", 0, 0, 0)
+    star["row"]["roc_war"] = {"p10": 0.0, "p50": 0.0, "p90": 25.0, "mean": 6.0}
+    steady = _item("steady", 4, 0, 0)
+    items = [steady, star]
+    SN.rank_population(items)
+    assert star["row"]["ranks"]["roc_war"] == 1 and steady["row"]["ranks"]["roc_war"] == 2
+
+
+def test_band_has_mean():
+    b = T.band(np.r_[np.zeros(80), np.full(20, 30.0)])
+    assert b["p50"] == 0.0 and b["mean"] == pytest.approx(6.0)
 
 
 def test_write_snapshot_flips_current_and_deltas():
@@ -485,3 +473,45 @@ def test_combine_sides_adds_war_and_either_side_played():
     v = SN.side_views({"hitting": (S_h, PL_h), "pitching": (S_p, PL_p)})
     assert v["pitching"]["war_3yr"]["p50"] == pytest.approx(3.0)
     assert v["hitting"]["roc_war"]["p50"] == pytest.approx(2.0 * HORIZON)
+
+
+def test_corrections_reject_tier_curve_prospect_layout():
+    d = {"prospect": {"hitter": {"x": [0.1, 1.0], "y": [0.05, 2.0], "window": 7}}}
+    with pytest.raises(ValueError, match="war_stack"):
+        T.Corrections.from_json(d)
+
+
+def test_prospect_stack_fits_comp_and_gbm():
+    rng = np.random.default_rng(0)
+    n = 400
+    comp = rng.uniform(0, 5, n)
+    gbm = rng.uniform(0, 20, n)
+    real = 0.5 + 0.8 * comp + 0.1 * gbm
+    draws = np.repeat(comp[:, None, None], 3, axis=1) * np.ones((1, 1, 20))
+    paths = np.zeros((n, HORIZON))
+    paths[:, :7] = (real / 7)[:, None]
+    ev = {"frame": pd.DataFrame({"gbm_career": gbm}), "draws": draws, "real_paths": paths,
+          "first": 2021}
+    st = fit_prospect_stack([ev])
+    assert st["intercept"] == pytest.approx(0.5, abs=1e-6)
+    assert st["comp"] == pytest.approx(0.8, abs=1e-6) and st["gbm"] == pytest.approx(0.1, abs=1e-6)
+
+
+def test_comp_model_zero_weight_features():
+    from diamond_projections.model import CompModel
+    from diamond_projections.prospect_war import SCOUTING_FEATURES
+    m = CompModel("hitter", zero_weight_features=SCOUTING_FEATURES)
+    zeroed = {c for c, w in zip(m.feature_cols, m._weight_vec) if w == 0}
+    assert {"fv_blend", "hit_future"} <= zeroed
+    assert "age_vs_level" not in zeroed
+
+
+def test_tilt_ess_floor_prevents_collapse():
+    # 998 zeros and two outliers: a target above the support used to put
+    # every weight on one draw; with the floor the mean only moves partway
+    v = np.r_[np.zeros(998), [19.0, 5.0]]
+    w_free = T.tilt_weights(v, 25.0)
+    assert 1 / (w_free ** 2).sum() < 2
+    w = T.tilt_weights(v, 25.0, min_ess=50)
+    assert 1 / (w ** 2).sum() == pytest.approx(50, rel=0.02)
+    assert (w * v).sum() < 19.0

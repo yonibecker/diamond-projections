@@ -67,6 +67,11 @@ export interface Band {
   p10: number;
   p50: number;
   p90: number;
+  /**
+   * Expected value (mean of the draws). The headline number and the ranking
+   * metric: for a bust-or-star prospect the median sits near the bust outcome.
+   */
+  mean: number;
 }
 
 /** Ranks are 1-based over the full, unfiltered population at `as_of_date`. */

@@ -56,11 +56,11 @@ ROW_KEYS = [
     "model_source",
 ]
 
-# sort key -> (p50 column, rank_delta column)
+# sort key -> (mean column, rank_delta column)
 SORT_COLUMNS = {
-    "roc_war": (PP.roc_p50, PP.rank_delta_roc),
-    "war_3yr": (PP.war3_p50, PP.rank_delta_war3),
-    "surplus": (PP.surplus_p50, PP.rank_delta_surplus),
+    "roc_war": (PP.roc_mean, PP.rank_delta_roc),
+    "war_3yr": (PP.war3_mean, PP.rank_delta_war3),
+    "surplus": (PP.surplus_mean, PP.rank_delta_surplus),
 }
 
 
@@ -163,7 +163,7 @@ def rankings(
     rows = s.execute(
         select(PP.detail_json, delta_col)
         .where(conds)
-        .order_by(direction(metric), direction(PP.roc_p50), asc(PP.player_key))
+        .order_by(direction(metric), direction(PP.roc_mean), asc(PP.player_key))
         .limit(limit)
         .offset(offset)
     ).all()
@@ -221,6 +221,7 @@ def trajectory(s: Session, snapshot_id: int, player_key: str) -> dict:
             "p10": p.p10,
             "p50": p.p50,
             "p90": p.p90,
+            "mean": p.mean,
             "p_active": p.p_active,
         }
         for p in points

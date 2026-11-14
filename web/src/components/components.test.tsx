@@ -66,8 +66,8 @@ describe("FilterBar", () => {
 });
 
 describe("BandBar", () => {
-  it("places p10/p50/p90 on the shared axis", () => {
-    const { container } = render(<BandBar band={{ p10: 10, p50: 20, p90: 40 }} max={80} width={80} />);
+  it("places p10/p90 and the mean tick on the shared axis", () => {
+    const { container } = render(<BandBar band={{ p10: 10, p50: 15, p90: 40, mean: 20 }} max={80} width={80} />);
     const rects = container.querySelectorAll("rect");
     expect(rects[1].getAttribute("x")).toBe("10");
     expect(rects[1].getAttribute("width")).toBe("30");
@@ -84,13 +84,13 @@ describe("TrajectoryChart", () => {
         { season: 2026, age: 25, war: 3.4, pa: 600, ip: null },
       ],
       projected: [
-        { season: 2027, age: 26, p10: 1, p50: 3.5, p90: 5.5, p_active: 0.98 },
-        { season: 2028, age: 27, p10: 0.8, p50: 3.6, p90: 6, p_active: 0.97 },
+        { season: 2027, age: 26, p10: 1, p50: 3.5, p90: 5.5, mean: 3.4, p_active: 0.98 },
+        { season: 2028, age: 27, p10: 0.8, p50: 3.6, p90: 6, mean: 3.5, p_active: 0.97 },
       ],
     };
     const { container } = render(<TrajectoryChart series={[{ trajectory: t, color: "red", label: "Test" }]} />);
     expect(screen.getByRole("img", { name: /Test/ })).toBeInTheDocument();
-    // band + past line + p50 line
+    // band + past line + mean line
     expect(container.querySelectorAll("path").length).toBe(3);
     expect(container.querySelectorAll("circle").length).toBe(2);
     expect(screen.getByText("today")).toBeInTheDocument();
@@ -99,7 +99,7 @@ describe("TrajectoryChart", () => {
 
 describe("ModelViews", () => {
   it("shows each model's own projection and weight", () => {
-    const band = (p50: number) => ({ p10: p50 - 2, p50, p90: p50 + 10 });
+    const band = (mean: number) => ({ p10: mean - 2, p50: mean - 1, p90: mean + 10, mean });
     const p = {
       mlb_model_weight: 1,
       model_views: {
@@ -115,7 +115,7 @@ describe("ModelViews", () => {
 
 describe("SideViews", () => {
   it("shows hitting and pitching projections for two-way players", () => {
-    const band = (p50: number) => ({ p10: p50 - 2, p50, p90: p50 + 10 });
+    const band = (mean: number) => ({ p10: mean - 2, p50: mean - 1, p90: mean + 10, mean });
     const p = {
       two_way_sides: {
         hitting: { roc_war: band(12.1), war_3yr: band(7.5) },

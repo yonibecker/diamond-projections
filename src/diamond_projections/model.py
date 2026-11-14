@@ -767,10 +767,13 @@ class CompModel:
     def statcast_bonus_weight(self) -> float:
         return self._STATCAST_BONUS_WEIGHTS.get(self.player_type, 0.0)
 
-    def __init__(self, player_type: str):
+    def __init__(self, player_type: str, zero_weight_features: frozenset = frozenset()):
         self.player_type = player_type
         self.feature_cols = _feature_cols(player_type)
         self.feature_weights = _feature_weights(player_type)
+        # Features kept out of the distance entirely (weight 0 at every
+        # stage), e.g. scouting grades for the stats-only prospect model.
+        self.zero_weight_features = frozenset(zero_weight_features)
         self.imputer: dict[str, SimpleImputer] = {}
         self.scaler: dict[str, StandardScaler] = {}
         self.pool_scaled: dict[str, np.ndarray] = {}
@@ -789,7 +792,8 @@ class CompModel:
         self.statcast_stats: dict[str, dict[str, tuple[float, float]]] = {}
         # Kept for back-compat / unit tests; live code uses per-stage vec.
         self._weight_vec: np.ndarray = np.array(
-            [self.feature_weights.get(c, 1.0) for c in self.feature_cols]
+            [0.0 if c in self.zero_weight_features else self.feature_weights.get(c, 1.0)
+             for c in self.feature_cols]
         )
 
     @property
@@ -848,6 +852,9 @@ class CompModel:
             X_scaled = np.nan_to_num(X_scaled, nan=0.0)
             # Per-stage adaptive weight vector
             stage_weights = _stage_weight_vector(self.player_type, stage)
+            zero = getattr(self, "zero_weight_features", frozenset())
+            if zero:
+                stage_weights = np.where([c in zero for c in self.feature_cols], 0.0, stage_weights)
             self.weight_vec_by_stage[stage] = stage_weights
             X_weighted = X_scaled * stage_weights
             self.imputer[stage] = imputer

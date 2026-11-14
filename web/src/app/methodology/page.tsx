@@ -27,8 +27,10 @@ export default function MethodologyPage() {
         <div className="pipeline">
           <div>
             <b>Prospect comp model</b>
-            MiLB production translated to an MLB-equivalent scale (MiLBe), age vs level, plate discipline, scouting
-            grades, injury history. Frozen and validated walk-forward.
+            MiLB production translated to an MLB-equivalent scale (MiLBe), age vs level, plate discipline, injury
+            history. Stats only: no scouting grades and no outcome tiers. The 100 nearest comps&apos; actual careers
+            are the projection, and a WAR regression model sets their overall level. Validated walk-forward on four
+            draft cohorts.
           </div>
           <div>
             <b>MLB comp model</b>
@@ -73,7 +75,9 @@ export default function MethodologyPage() {
               <td>
                 <strong>RoC fWAR</strong>
               </td>
-              <td>Rest-of-career fWAR from next season until retirement. Shown as p50, with p10–p90.</td>
+              <td>Rest-of-career fWAR from next season until retirement. Shown as the expected value (mean of the simulated
+                careers), with the p10–p90 range. Rankings use the mean: for a prospect who is either a bust or a star,
+                the median sits near the bust outcome and hides the upside.</td>
             </tr>
             <tr>
               <td>

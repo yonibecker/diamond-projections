@@ -17,10 +17,15 @@ changes.
 - **Units.** WAR is FanGraphs WAR (fWAR). Money is millions of USD, with an
   `_m` suffix (`surplus_m: 12.5` means $12.5M). Ages are decimal years at
   `as_of_date`, with 1 decimal place.
-- **Bands.** Every projected quantity is a `Band` `{p10, p50, p90}` with
-  `p10 <= p50 <= p90`. They are quantiles of the player's simulated forward
-  trajectory distribution. Quantiles of a sum are **not** the sum of the
-  per-year quantiles, so the backend computes the bands on the summed draws.
+- **Bands.** Every projected quantity is a `Band` `{p10, p50, p90, mean}`
+  with `p10 <= p50 <= p90`. The quantiles and the mean are taken over the
+  player's simulated forward trajectory distribution. Quantiles of a sum are
+  **not** the sum of the per-year quantiles, so the backend computes the bands
+  on the summed draws. **`mean` is the headline number and the ranking
+  metric** (since 2026-11-13). For a bust-or-star prospect the median sits
+  near the bust outcome, so ranking by `p50` buried high-upside players. The
+  means are what the walk-forward checks calibrate. `mean` is absent in older
+  snapshots.
 - **Ids.** Opaque strings. They are stable across snapshots for the same
   player. The front end puts them in URLs.
 - **Lists in query strings.** Comma-separated (`position=SS,CF`). OR within a
@@ -48,7 +53,7 @@ changes.
 | **Contract status** | `minor_league`: not on a 40-man roster. `pre_arb`: 40-man, < 3.000 service, not Super Two. `arb`: arbitration-eligible, not on a multi-year deal. `guaranteed`: on a multi-year guaranteed MLB deal. `free_agent`: unsigned. |
 | **Service time** | `{years, days, decimal, display}`. `display` is `"Y.DDD"` (172 days per year), and `decimal = years + days/172`. Service filters compare against `decimal`. |
 | **Model source** | `prospect`: frozen prospect comp model. `mlb`: MLB comp model. `blend`: both, weighted by `mlb_model_weight` (0–1), which grows with MLB PA/IP. |
-| **Ranks** | 1-based ranks over the **full, unfiltered** population under each sort key (descending). Filtering does not renumber them, so "#14 by surplus" means the same thing in every view. Ties are broken by `roc_war.p50`, then by `id`. |
+| **Ranks** | 1-based ranks over the **full, unfiltered** population under each sort key (descending). Filtering does not renumber them, so "#14 by surplus" means the same thing in every view. Ranks use each metric's `mean`. Ties are broken by `roc_war.mean`, then by `id`. |
 
 ---
 
@@ -68,7 +73,7 @@ Returns a filtered, sorted page of the ranked population.
 | `service_min`, `service_max` | number | none | Inclusive bounds on `service_time.decimal`. |
 | `contract` | list of `ContractStatus` | all | |
 | `q` | string | none | Case- and accent-insensitive substring match on `name` (`"pena"` matches `"Peña"`). Trimmed. Empty means no filter. |
-| `sort` | `roc_war` \| `war_3yr` \| `surplus` | `roc_war` | Sorts by that metric's `p50`. |
+| `sort` | `roc_war` \| `war_3yr` \| `surplus` | `roc_war` | Sorts by that metric's `mean`. |
 | `order` | `desc` \| `asc` | `desc` | |
 | `limit` | int, 1–1000 | `200` | |
 | `offset` | int, ≥ 0 | `0` | An offset past `total` returns `items: []`, not an error. |
@@ -170,12 +175,12 @@ Returns `404` for an unknown id.
 {
   "player_id": "dp-0001",
   "past": [ { "season": 2024, "age": 22, "war": 3.1, "pa": 602, "ip": null }, ... ],
-  "projected": [ { "season": 2027, "age": 25, "p10": 1.8, "p50": 4.2, "p90": 6.5, "p_active": 0.97 }, ... ]
+  "projected": [ { "season": 2027, "age": 25, "p10": 1.8, "p50": 4.2, "p90": 6.5, "mean": 4.1, "p_active": 0.97 }, ... ]
 }
 ```
 
 - `past` lists MLB seasons only, in ascending order. It is empty for prospects without MLB time. `war` is summed across teams. `pa` is null for pitchers, and `ip` is null for hitters (two-way players get both).
-- `projected` starts at the season after `as_of_date` and is ascending. It ends at age 42, or earlier once p50 and p90 both round to 0.0. Per-season bands are marginal quantiles. They include zero-WAR (inactive) draws, which is why `p10` is often 0 late in a career. `p_active` is the share of draws with any MLB playing time.
+- `projected` starts at the season after `as_of_date` and is ascending. It ends at age 42, or earlier once p50 and p90 both round to 0.0. Per-season bands are marginal quantiles plus the marginal mean (the chart's line). They include zero-WAR (inactive) draws, which is why `p10` is often 0 late in a career. `p_active` is the share of draws with any MLB playing time.
 - Season `age` is the baseball season age (age on June 30), as an int.
 
 ---

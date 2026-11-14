@@ -39,8 +39,8 @@ export function ModelViews({ p }: { p: PlayerDetail }) {
           <dd
             title="This model's own projection before weighting. The blend moves fully to the MLB model after a short call-up; on past call-ups that tracked realized WAR better."
           >
-            RoC {fmtWar(view.roc_war.p50)} ({fmtWar(view.roc_war.p10, 0)}–{fmtWar(view.roc_war.p90, 0)})
-            {" · "}3-yr {fmtWar(view.war_3yr.p50)}
+            RoC {fmtWar(view.roc_war.mean)} ({fmtWar(view.roc_war.p10, 0)}–{fmtWar(view.roc_war.p90, 0)})
+            {" · "}3-yr {fmtWar(view.war_3yr.mean)}
             {" · "}weight {Math.round(weight * 100)}%
           </dd>
         </div>
@@ -62,8 +62,8 @@ export function SideViews({ p }: { p: PlayerDetail }) {
         <div key={label} style={{ display: "contents" }}>
           <dt>{label}</dt>
           <dd title="Each side projected by its own MLB comp model. The headline numbers add the two sides season by season.">
-            RoC {fmtWar(view.roc_war.p50)} ({fmtWar(view.roc_war.p10, 0)}–{fmtWar(view.roc_war.p90, 0)})
-            {" · "}3-yr {fmtWar(view.war_3yr.p50)}
+            RoC {fmtWar(view.roc_war.mean)} ({fmtWar(view.roc_war.p10, 0)}–{fmtWar(view.roc_war.p90, 0)})
+            {" · "}3-yr {fmtWar(view.war_3yr.mean)}
           </dd>
         </div>
       ))}
@@ -76,21 +76,21 @@ export function MetricTiles({ p }: { p: PlayerDetail }) {
     <div className="d-metrics">
       <div className="d-metric">
         <div className="k">RoC fWAR</div>
-        <div className="v">{fmtWar(p.roc_war.p50)}</div>
+        <div className="v">{fmtWar(p.roc_war.mean)}</div>
         <div className="b">
           {fmtWar(p.roc_war.p10, 0)}–{fmtWar(p.roc_war.p90, 0)} p10/90
         </div>
       </div>
       <div className="d-metric">
         <div className="k">Next 3 yr</div>
-        <div className="v">{fmtWar(p.war_3yr.p50)}</div>
+        <div className="v">{fmtWar(p.war_3yr.mean)}</div>
         <div className="b">
           {fmtWar(p.war_3yr.p10)}–{fmtWar(p.war_3yr.p90)}
         </div>
       </div>
       <div className="d-metric">
         <div className="k">Surplus</div>
-        <div className={`v ${p.surplus_m.p50 >= 0 ? "surplus-pos" : "surplus-neg"}`}>{fmtMoney(p.surplus_m.p50)}</div>
+        <div className={`v ${p.surplus_m.mean >= 0 ? "surplus-pos" : "surplus-neg"}`}>{fmtMoney(p.surplus_m.mean)}</div>
         <div className="b" title={`${fmtMoney(p.surplus_m.p10)} to ${fmtMoney(p.surplus_m.p90)}, p10/p90`}>
           @ ${p.surplus.war_dollar_rate_m}M/WAR
         </div>
@@ -189,7 +189,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
 
             <MetricTiles p={p} />
             <div className="foot-note" style={{ marginTop: -8 }}>
-              Surplus thru {p.surplus.horizon_through}: {fmtWar(p.surplus.horizon_war.p50)} WAR × $
+              Surplus thru {p.surplus.horizon_through}: {fmtWar(p.surplus.horizon_war.mean)} WAR × $
               {p.surplus.war_dollar_rate_m}M − ${fmtWar(p.surplus.cost_m, 0)}M cost. Range {fmtMoney(p.surplus_m.p10)} to{" "}
               {fmtMoney(p.surplus_m.p90)}.
             </div>
@@ -209,7 +209,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
               </span>
               <span>
                 <i style={{ background: "var(--accent)" }} />
-                p50
+                mean
               </span>
               <span>
                 <i className="band-sw" style={{ background: "var(--accent)" }} />

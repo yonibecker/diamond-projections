@@ -38,9 +38,26 @@ forward WAR trajectory distribution:
 3. Surplus value ($M) = Σ projected WAR × flat **$8M/WAR**, minus
    remaining guaranteed salary. This needs a new contract ingest.
 
+**Ranked by the mean (since 2026-11-13).** Every `Band` carries `mean`
+(the expected value of the draws) next to p10/p50/p90, and the mean is
+the headline number, the rank and the API sort key.
+- **Why.** For a bust-or-star prospect the median sits near the bust
+  outcome. Under the stats-only prospect model, Arias's RoC p50 is 9.6
+  while his comps average 16.5 career WAR. The walk-forward checks
+  calibrate means, not medians.
+- **Storage.** `roc_mean`, `war3_mean` and `surplus_mean` columns, plus
+  `player_trajectory_points.mean`, added by Alembic `c5d8e2a4f6b1`. They
+  are null in older snapshots.
+- **API.** `RESPONSE_REVISION` is 3, and the chart line is the per-season
+  mean.
+
 **Model: unified comp paradigm, split feature pipelines.**
-- The prospect comp model (everything below) stays **frozen** and is
-  wrapped, not replaced.
+- The prospect model was **rebuilt 2026-11-13** as a stats-only WAR model:
+  similarity-weighted comps plus a WAR regressor, with no tiers and no
+  scouting grades (see "Stats-only prospect WAR model" under Phase 2). The
+  tier pipeline described under Phase 3 below (comp → GBM → Platt → FV
+  prior) no longer drives any number on the site. It still exists for
+  `prebuild-prospects` and its validation history.
 - A new **MLB comp model** uses kNN over historical `(player, age,
   season)` rows with known rest-of-career outcomes. Features: wRC+,
   FIP-, Statcast, defense, injury, position, age. Pool: **1995+**
@@ -284,11 +301,69 @@ extract, or a FanGraphs data agreement.
 - Players whose prospect-table side differs from their dominant MLB side
   stay prospect-routed. They are counted in `meta_json`.
 
-**Prospect per-season paths** (`trajectory.prospect_draws`).
-- Comp weights = similarity² rescaled per tier, so the weighted tier mix
-  equals the *calibrated* tier probabilities.
-- A calibrated tier with no comp borrows 40 pool rows of that tier at
-  the same dev stage.
+**Stats-only prospect WAR model (2026-11-13; replaced the tier pipeline).**
+- **Why.** The tier pipeline predicted tier probabilities (comp → GBM →
+  Platt → FV prior), then reweighted ~30 comps so their tier mix matched.
+  No step was tuned for WAR, and forcing the tier mix squashed the top
+  of the board (the top 5% under-projected about 2× before correction).
+- **Model** (`prospect_war.ProspectWARModel`, `trajectory.comp_draws`):
+  - **Comps.** `CompModel` with every scouting grade
+    (`SCOUTING_FEATURES`: FV, Pipeline FV, tool grades) at zero distance
+    weight. Draft round/pick and signing bonus stay. The 100 nearest
+    comps' paths are weighted by similarity² only.
+  - **WAR regressor.** A `HistGradientBoostingRegressor` of career fWAR
+    (floored at −5) on the same stats features (no grades) plus
+    `dev_stage_rank`.
+  - **Level.** The draws are tilted (`Corrections.apply_prospect`) so
+    their 7-yr mean hits a linear stack: intercept + comp × the comps'
+    7-yr mean + gbm × the regressor's prediction. The stack is fit in
+    `validate_trajectory`; production pools all four cohorts.
+    - Hitters: −0.14 + 0.91·comp + 0.19·gbm.
+    - Pitchers: −0.07 + 0.44·comp + 0.31·gbm.
+  - **Production pool.** Drafts 1995 … newest − 10, fit at snapshot time
+    in seconds. The pickled comp model (drafts 2005-2016) is not used.
+  - **Tilt floor** (`PROSPECT_MIN_ESS_SHARE` = 5%). The tilt keeps an
+    effective sample of at least 50 of 1,000 draws. Without it, a
+    prospect whose comps almost never reached MLB (1-3% with any WAR) had
+    a level target above every draw's 7-yr sum, and all draws collapsed
+    onto one outlier comp: Anderson Rivera (DSL) showed p10 = p50 = p90 =
+    19.3 RoC. With the floor, hitter 7-yr RMSE went 2.23 → 2.22.
+  - **Medians drop for top prospects.** Each draw is a real comp career,
+    and for most prospects more than half of those are near-zero, so the
+    RoC p50 the site ranks by sits low even when the mean is high.
+    Example: Arias's comps average 16.5 career WAR, but his RoC p50 is
+    9.6. That is the median-vs-mean issue, not a level bias: the 7-yr
+    means are calibrated (top 5% projected 6.90 vs 6.63 realized).
+- **Walk-forward.** As-of 2012/2014/2016/2019, each year scored with the
+  stack fit on the other three, on the same holdout rows as the tier
+  pipeline. Tier pipeline → stats-only:
+  - Hitters 7-yr RMSE: 2.43 → 2.24.
+  - Pitchers 7-yr RMSE: 1.73 → 1.58.
+  - Hitters next-3 RMSE: 1.11 → 1.02.
+  - Pitchers next-3 RMSE: 0.82 → 0.75.
+  - Top 1% by projection, realized 7-yr: hitters 12.0 → 14.9, pitchers
+    8.1 → 10.4.
+  - Top 5% by projection, realized 7-yr: hitters 6.29 → 6.65, pitchers
+    4.04 → 4.29.
+  - 7-yr RMSE is lower in all four years for both types. Exception:
+    2019 hitters, where FV helped slightly (2.27 vs 2.23 with grades).
+  - Dropping the grades cost nothing overall: with FV the RMSE was
+    2.23 / 1.58.
+  - Comps-only (no regressor) gets most of the gain: 2.27 / 1.67.
+  - Spearman ρ looks low (about 0.12-0.15) because most prospects end
+    at 0 WAR.
+- **Gray zone.** Prospect-only next-3 RMSE on call-ups went from 3.83 to
+  3.49 (hitters). The ramp re-swept to hitters 0 → 50 PA (was 25);
+  pitchers stay 0 → 20 IP.
+- **What's gone from the site.** Tier probabilities, P(MLBer)/P(Star) and
+  the FV prior no longer feed any number. `corrections.prospect` is now
+  `{method: war_stack, intercept, comp, gbm}`; `from_json` refuses the
+  old curve.
+
+**Prospect per-season paths** (`trajectory.comp_draws`).
+- Comp weights = similarity² (before 2026-11-13: rescaled per tier to the
+  calibrated tier probabilities, with a 40-row tier library for tiers
+  with no comp).
 - Each comp's path is its realized same-side fWAR, **aligned by years
   since draft**. The stage `year` can't be used: a `Draft+5+` row
   aggregates every season from draft+5 to the end of the comp's career,
@@ -307,7 +382,7 @@ at whichever offset hits 2020.
   - as-of 2016 hitters: 3.0 vs 6.5 realized; pitchers 2.2 vs 3.8.
   - as-of 2019 hitters: 4.1 vs 6.5; pitchers 1.8 vs 4.3.
   - A global factor can't fix that shape.
-- **Fix: a calibration tilt.**
+- **Fix: a calibration tilt** (tier pipeline; superseded 2026-11-13 by the WAR stack above).
   - An isotonic curve maps projected → realized 7-yr fWAR. Past the top
     knot it adds a constant shift; a proportional tail over-shot the
     2019 top 1% by ~50%.
@@ -433,7 +508,9 @@ at whichever offset hits 2020.
   2019 (n=701 hitters, 993 pitchers). Next-3 RMSE uses the corrected
   sources.
 - Chosen ramp: hitters **0 → 25 PA**, pitchers **0 → 20 IP**. Once a
-  prospect has *any* MLB line, the MLB model wins.
+  prospect has *any* MLB line, the MLB model wins. (Since the 2026-11-13
+  prospect rebuild, the four-cohort re-sweep picks hitters **0 → 50 PA**:
+  blend 3.00 vs MLB-only 3.01 vs prospect-only 3.49.)
 - Next-3 RMSE, blend vs prospect-only vs MLB-only:
 
   | | blend | prospect-only | MLB-only |
@@ -474,7 +551,8 @@ at whichever offset hits 2020.
     what makes the line special, and an age interaction did not validate.
   - **Learned handoff: tested and rejected (2026-11-13).** The MLB-model
     weight was fit as a logistic function of log MLB volume, age vs
-    level, logit P(MLBer) and age (`scripts/check_learned_handoff.py`).
+    level, logit P(MLBer) and age (`scripts/check_learned_handoff.py`,
+    removed with the tier pipeline; it is in commit `0896bd1`).
     Checked leave-one-cohort-out on four as-of years (2012/2014/2016/2019:
     1,552 hitters, 2,065 pitchers with MLB time), on next-3 and 7-yr fWAR.
     - Every spec lands within ±0.03 RMSE of the ramp, and the ordering

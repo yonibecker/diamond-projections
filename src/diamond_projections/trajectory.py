@@ -16,22 +16,25 @@ Sources
   that earlier season and the first ``data_through - anchor`` path years
   are dropped (already in the past). Shortcut: that conditions on the
   anchor season only, not on the fact that he then missed a year.
-* **Prospect model** (frozen ``app_data._calibrated_project``): gives a
-  calibrated tier distribution and ~30 comps, each matched at a dev stage
-  ``(player_id, dev_stage)``. A comp's *path* is his actual fWAR in the
-  seasons after the match, aligned by years since draft: comp season
-  ``comp_draft + (first_season - prospect_draft) + k`` maps to projection
-  season ``first_season + k``. (Aligning on the stage's ``year`` is wrong
-  for ``Draft+5+``: that stage aggregates every season from draft+5 to the
-  end of a comp's career, so its ``year`` is his last season.) See
-  ``prospect_draws`` for the weighting and the censoring rules.
+* **Prospect model** (``prospect_war.ProspectWARModel``, stats only, no
+  tiers and no scouting grades): the comp model's 100 nearest comps, each
+  matched at a dev stage ``(player_id, dev_stage)``, weighted by
+  similarity alone, plus a WAR regressor that sets the level. A comp's
+  *path* is his actual fWAR in the seasons after the match, aligned by
+  years since draft: comp season ``comp_draft + (first_season -
+  prospect_draft) + k`` maps to projection season ``first_season + k``.
+  (Aligning on the stage's ``year`` is wrong for ``Draft+5+``: that stage
+  aggregates every season from draft+5 to the end of a comp's career, so
+  its ``year`` is his last season.) See ``comp_draws`` for the censoring
+  rules.
 * **Blend**: a mixture. ``round(w * n_draws)`` draws come from the MLB model
   and the rest from the prospect model, where ``w = mlb_model_weight`` ramps
   with career MLB PA / IP (``ramp_weight``). A mixture keeps each source's
   joint structure; averaging paths would shrink the spread.
 
 Corrections (``Corrections``) put both sources on the realized-fWAR scale
-before the blend. Prospect draws get a calibration tilt on their 7-yr sum;
+before the blend. Prospect draws are tilted so their 7-yr mean hits a
+linear stack of the comps' own 7-yr mean and the WAR regressor;
 MLB draws are rescaled season by season, with one curve per age bucket and
 forward-season group. They come from the walk-forward scale
 check in ``validate_trajectory`` and are documented in CLAUDE.md.
@@ -174,105 +177,52 @@ def sample_paths(Y: np.ndarray, P: np.ndarray, n_obs: np.ndarray, w: np.ndarray,
 # Prospect draws
 # ---------------------------------------------------------------------------
 
-TIERS = ("Elite", "All-Star", "Starter", "Platoon-Bench", "Bust")
-
-
-def tier_reweight(comps: pd.DataFrame, tier_probs: dict,
-                  similarity_power: float = 2.0) -> tuple[np.ndarray, dict]:
-    """Comp weights whose tier mix equals the calibrated ``tier_probs``.
-
-    Starts from the comp model's own kernel (similarity^2, normalized), then
-    rescales every comp in tier t by ``cal[t] / raw[t]``. Returns the new
-    weights and ``missing``: calibrated mass for tiers with no comp at all
-    (filled from the stage's tier library by the caller).
-    """
-    sim = comps["similarity"].to_numpy(float) ** similarity_power
-    w = sim / sim.sum() if sim.sum() > 0 else np.full(len(sim), 1.0 / len(sim))
-    tiers = comps["tier"].to_numpy()
-    out = np.zeros_like(w)
-    missing = {}
-    for t in TIERS:
-        cal = float(tier_probs.get(t, 0.0) or 0.0)
-        m = tiers == t
-        raw = w[m].sum()
-        if raw > 0:
-            out[m] = w[m] * cal / raw
-        elif cal > 0:
-            missing[t] = cal
-    return out, missing
-
-
 @dataclass
 class ProspectContext:
-    """Everything ``prospect_draws`` needs besides the projection itself."""
+    """Everything ``comp_draws`` needs besides the comps themselves."""
     player_type: str
     hist: FGHistory
     pid_to_mlbam: dict
     pid_to_draft: dict                 # player_id -> effective_draft_year
     first_season: int
-    comp_model: object = None          # frozen CompModel, for the tier library
-    library_size: int = 40
-    _lib: dict = field(default_factory=dict)
-
-    def tier_library(self, stage: str, tier: str) -> pd.DataFrame:
-        key = (stage, tier)
-        if key not in self._lib:
-            meta = self.comp_model.pool_meta.get(stage) if self.comp_model else None
-            if meta is None:
-                self._lib[key] = pd.DataFrame(columns=["player_id", "year", "tier"])
-            else:
-                lib = meta[meta["tier"] == tier]
-                if len(lib) > self.library_size:
-                    lib = lib.sample(self.library_size, random_state=0)
-                self._lib[key] = lib[["player_id", "year", "tier"]].reset_index(drop=True)
-        return self._lib[key]
 
 
-def prospect_draws(proj: dict, row: pd.Series, ctx: ProspectContext,
-                   rng: np.random.Generator, n_draws: int = N_DRAWS
-                   ) -> tuple[np.ndarray, np.ndarray] | None:
-    """Joint per-season fWAR draws for a prospect from his calibrated comps.
+def comp_weights(comps: pd.DataFrame, similarity_power: float = 2.0) -> np.ndarray:
+    """The comp model's own kernel, similarity^power, normalized."""
+    sim = comps["similarity"].to_numpy(float) ** similarity_power
+    return sim / sim.sum() if sim.sum() > 0 else np.full(len(sim), 1.0 / len(sim))
 
-    Method:
-    1. Comp weights = the comp model's similarity^2 kernel, rescaled per tier
-       so the weighted tier mix equals the calibrated tier probabilities
-       (comp → GBM → Platt → FV prior → injury). That is what makes the paths
-       "consistent with the calibrated tier probabilities".
-    2. A calibrated tier with no comp gets its mass from up to 40 random
-       pool rows of that tier at the same dev stage.
-    3. Each comp's path is his realized fWAR (same side: batting for hitters,
-       pitching for pitchers) in comp seasons ``comp_draft + offset + k``
-       with ``offset = first_season - prospect_draft`` (years since draft at
-       the first projected season); censoring per ``FGHistory.comp_path``;
-       tails completed by ``sample_paths``.
+
+def comp_draws(comps: pd.DataFrame, row: pd.Series, ctx: ProspectContext,
+               rng: np.random.Generator, n_draws: int = N_DRAWS
+               ) -> tuple[np.ndarray, np.ndarray] | None:
+    """Joint per-season fWAR draws for a prospect from his comps.
+
+    Comps are drawn by ``comp_weights`` (no tier reweighting: tested
+    2026-11-13, the tier mix squashed the top of the board; CLAUDE.md).
+    Each comp's path is his realized fWAR (same side: batting for hitters,
+    pitching for pitchers) in comp seasons ``comp_draft + offset + k`` with
+    ``offset = first_season - prospect_draft`` (years since draft at the
+    first projected season); censoring per ``FGHistory.comp_path``; tails
+    completed by ``sample_paths``. The level is set afterwards by
+    ``Corrections.apply_prospect``.
     """
-    comps = proj.get("comps")
     if comps is None or len(comps) == 0:
-        return None
-    w, missing = tier_reweight(comps, proj["tier_probs"])
-    frames = [comps[["player_id", "year", "tier"]].assign(_w=w)]
-    for t, mass in missing.items():
-        lib = ctx.tier_library(row.get("dev_stage"), t)
-        if len(lib):
-            frames.append(lib.assign(_w=mass / len(lib)))
-    allc = pd.concat(frames, ignore_index=True)
-    allc = allc[allc["_w"] > 0]
-    if allc.empty:
         return None
     p_draft = row.get("effective_draft_year")
     if p_draft is None or pd.isna(p_draft):
         p_draft = int(row["year"]) - int(row.get("years_since_draft") or 0)
     offset = ctx.first_season - int(p_draft)
-    Y = np.zeros((len(allc), HORIZON))
-    P = np.zeros((len(allc), HORIZON))
-    nob = np.zeros(len(allc), dtype=int)
-    for i, (pid, yr) in enumerate(zip(allc["player_id"], allc["year"])):
+    Y = np.zeros((len(comps), HORIZON))
+    P = np.zeros((len(comps), HORIZON))
+    nob = np.zeros(len(comps), dtype=int)
+    for i, (pid, yr) in enumerate(zip(comps["player_id"], comps["year"])):
         c_draft = ctx.pid_to_draft.get(int(pid))
         if c_draft is None or pd.isna(c_draft):
             c_draft = int(yr) - (int(row["year"]) - int(p_draft))
         Y[i], P[i], nob[i], _ = ctx.hist.comp_path(
             ctx.player_type, ctx.pid_to_mlbam.get(int(pid)), int(c_draft) + offset)
-    return sample_paths(Y, P, nob, allc["_w"].to_numpy(), n_draws, rng)
+    return sample_paths(Y, P, nob, comp_weights(comps), n_draws, rng)
 
 
 # ---------------------------------------------------------------------------
@@ -348,6 +298,11 @@ MLB_TILT_WINDOW = 10   # validation's long-horizon summary window (draw-sum colu
 # the first seasons, which were already unbiased: next-3 bias −0.29 hitters.
 MLB_OFFSET_GROUPS = ((1, 1), (2, 2), (3, 3), (4, 5), (6, 7), (8, 10), (11, 20))
 MLB_CORRECTION_METHOD = "per_season"
+PROSPECT_CORRECTION_METHOD = "war_stack"
+# The prospect tilt keeps >= 5% of draws' worth of effective sample (50 of
+# 1,000). Without it, a prospect whose comps almost never reached MLB (all
+# 7-yr sums ~0) got every draw on his one outlier comp (p10 = p90 = 19.3).
+PROSPECT_MIN_ESS_SHARE = 0.05
 
 
 def offset_group_index(k: int) -> int:
@@ -383,11 +338,15 @@ def age_bucket_index(age) -> int:
     return len(MLB_AGE_BUCKETS) - 1
 
 
-def tilt_weights(v: np.ndarray, target: float) -> np.ndarray:
+def tilt_weights(v: np.ndarray, target: float, min_ess: float = 0.0) -> np.ndarray:
     """Exponential tilt: weights ∝ exp(λ·z(v)) with Σw·v = target.
 
     The target is clipped into the interior of [min v, max v], so every
-    resampled draw is still one of the player's own comp paths.
+    resampled draw is still one of the player's own comp paths. With
+    ``min_ess`` > 0, λ is also capped so the effective sample size
+    (1 / Σw²) stays at least ``min_ess``: a target beyond nearly all the
+    draws then moves the mean as far as it can instead of collapsing every
+    draw onto the single most extreme path.
     """
     v = np.asarray(v, float)
     n = len(v)
@@ -397,19 +356,29 @@ def tilt_weights(v: np.ndarray, target: float) -> np.ndarray:
     t = float(np.clip(target, lo + 0.01 * (hi - lo), hi - 0.01 * (hi - lo)))
     z = (v - v.mean()) / v.std()
 
-    def mean_at(lam):
+    def weights(lam):
         e = lam * z
         w = np.exp(e - e.max())
-        w /= w.sum()
-        return w, float((w * v).sum())
+        return w / w.sum()
 
     a, b = -40.0, 40.0
+    lam = 0.0
     for _ in range(80):
-        mid = 0.5 * (a + b)
-        w, m = mean_at(mid)
+        lam = 0.5 * (a + b)
+        m = float((weights(lam) * v).sum())
         if abs(m - t) < 1e-4:
             break
-        a, b = (mid, b) if m < t else (a, mid)
+        a, b = (lam, b) if m < t else (a, lam)
+    w = weights(lam)
+    if min_ess > 0 and 1.0 / (w ** 2).sum() < min_ess:
+        a, b = 0.0, lam          # ESS shrinks as |λ| grows: largest |λ| with ESS >= min_ess
+        for _ in range(60):
+            mid = 0.5 * (a + b)
+            if 1.0 / (weights(mid) ** 2).sum() >= min_ess:
+                a = mid
+            else:
+                b = mid
+        w = weights(a)
     return w
 
 
@@ -421,10 +390,11 @@ class Corrections:
     to the realized mean of players projected like him, so the correction
     depends on the projection level, not just a global factor.
 
-    * ``prospect[pt]``: one curve on the first ``PROSPECT_TILT_WINDOW``
-      seasons; the player's draws are exponentially tilted so their
-      W-season mean hits ``g(projected)``, then resampled (every draw stays
-      a real comp path; this keeps the top of the prospect board right).
+    * ``prospect[pt]``: a linear stack ``{intercept, comp, gbm}`` for the
+      realized ``PROSPECT_TILT_WINDOW``-season fWAR from the comps' own
+      W-season mean and the WAR regressor's career prediction. The draws
+      are exponentially tilted so their W-season mean hits it, then
+      resampled (every draw stays a real comp path).
     * ``mlb[pt][age bucket][offset group]``: one curve per forward season
       group (age at the anchor season). Each season's draws are rescaled
       (``rescale_season``) so its mean hits ``g(projected mean that
@@ -457,19 +427,20 @@ class Corrections:
                                for k in range(S.shape[1])])
         return out, PL
 
-    def prospect_target(self, p: float, player_type: str | None = None) -> float | None:
+    def prospect_target(self, comp_mean: float, gbm_career: float,
+                        player_type: str | None = None) -> float | None:
         c = self.prospect.get(player_type or self.player_type)
         if not c:
             return None
-        return calibration_curve(c["x"], c["y"], p)
+        return c["intercept"] + c["comp"] * comp_mean + c["gbm"] * gbm_career
 
     def apply_prospect(self, S: np.ndarray, PL: np.ndarray, rng: np.random.Generator,
-                       player_type: str | None = None):
+                       gbm_career: float, player_type: str | None = None):
         v = S[:, :PROSPECT_TILT_WINDOW].sum(axis=1)
-        target = self.prospect_target(float(v.mean()), player_type)
+        target = self.prospect_target(float(v.mean()), float(gbm_career), player_type)
         if target is None:
             return S, PL
-        w = tilt_weights(v, target)
+        w = tilt_weights(v, target, min_ess=PROSPECT_MIN_ESS_SHARE * len(v))
         idx = rng.choice(len(S), size=len(S), p=w)
         return S[idx], PL[idx]
 
@@ -480,8 +451,9 @@ class Corrections:
         def r(a):
             return [round(float(x), 4) for x in a]
 
-        return {"prospect": {k: {"x": r(v["x"]), "y": r(v["y"]),
-                                 "window": PROSPECT_TILT_WINDOW} for k, v in self.prospect.items()},
+        return {"prospect": {k: {"method": PROSPECT_CORRECTION_METHOD, "window": PROSPECT_TILT_WINDOW,
+                                 **{f: round(float(v[f]), 5) for f in ("intercept", "comp", "gbm")}}
+                             for k, v in self.prospect.items()},
                 "mlb": {k: {"method": MLB_CORRECTION_METHOD,
                             "age_buckets": [list(b) for b in MLB_AGE_BUCKETS],
                             "offset_groups": [list(g) for g in MLB_OFFSET_GROUPS],
@@ -492,8 +464,14 @@ class Corrections:
     @classmethod
     def from_json(cls, d: dict | None) -> "Corrections":
         d = d or {}
-        pros = {k: {"x": np.asarray(v["x"]), "y": np.asarray(v["y"])}
-                for k, v in (d.get("prospect") or {}).items() if v}
+        pros = {}
+        for k, v in (d.get("prospect") or {}).items():
+            if not v:
+                continue
+            if v.get("method") != PROSPECT_CORRECTION_METHOD:
+                raise ValueError(f"prospect corrections fit with method {v.get('method', 'tier curve')!r}, "
+                                 f"code expects {PROSPECT_CORRECTION_METHOD!r}; rerun validate-trajectory")
+            pros[k] = {f: float(v[f]) for f in ("intercept", "comp", "gbm")}
         mlb = {}
         for k, v in (d.get("mlb") or {}).items():
             if not v:
@@ -531,9 +509,12 @@ def calibration_curve(x, y, p: float) -> float:
 # ---------------------------------------------------------------------------
 
 def band(x: np.ndarray, nd: int = 1) -> dict:
-    p10, p50, p90 = np.quantile(np.asarray(x, float), [0.1, 0.5, 0.9])
+    """p10/p50/p90 plus the mean. Rankings use the mean (expected value):
+    for a bust-or-star prospect the median sits near the bust outcome."""
+    x = np.asarray(x, float)
+    p10, p50, p90 = np.quantile(x, [0.1, 0.5, 0.9])
     return {"p10": round(float(p10), nd), "p50": round(float(p50), nd),
-            "p90": round(float(p90), nd)}
+            "p90": round(float(p90), nd), "mean": round(float(x.mean()), nd)}
 
 
 def summarize(S: np.ndarray, PL: np.ndarray) -> dict:
@@ -546,5 +527,6 @@ def summarize(S: np.ndarray, PL: np.ndarray) -> dict:
         "season_p10": np.quantile(S, 0.1, axis=0),
         "season_p50": np.quantile(S, 0.5, axis=0),
         "season_p90": np.quantile(S, 0.9, axis=0),
+        "season_mean": S.mean(axis=0),
         "p_active": PL.mean(axis=0),
     }

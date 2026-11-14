@@ -39,20 +39,20 @@ describe("fixture data honours the contract invariants", () => {
 });
 
 describe("GET /rankings semantics", () => {
-  it("sorts by p50 desc by default and paginates", () => {
+  it("sorts by mean desc by default and paginates", () => {
     const page1 = fx.rankings(data, { limit: 10 });
     expect(page1.total).toBe(data.players.length);
     expect(page1.items).toHaveLength(10);
-    const vals = page1.items.map((r) => r.roc_war.p50);
+    const vals = page1.items.map((r) => r.roc_war.mean);
     expect([...vals].sort((a, b) => b - a)).toEqual(vals);
     const page2 = fx.rankings(data, { limit: 10, offset: 10 });
-    expect(page2.items[0].roc_war.p50).toBeLessThanOrEqual(vals[9]);
+    expect(page2.items[0].roc_war.mean).toBeLessThanOrEqual(vals[9]);
     expect(fx.rankings(data, { offset: 10_000 }).items).toEqual([]);
   });
 
   it("sorts ascending by surplus", () => {
     const r = fx.rankings(data, { sort: "surplus", order: "asc", limit: 1000 });
-    const v = r.items.map((x) => x.surplus_m.p50);
+    const v = r.items.map((x) => x.surplus_m.mean);
     expect([...v].sort((a, b) => a - b)).toEqual(v);
   });
 

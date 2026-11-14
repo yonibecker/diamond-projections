@@ -42,12 +42,12 @@ export function StatusChip({ status }: { status: Status }) {
   return <span className={`status ${status}`}>{STATUS_LABEL[status]}</span>;
 }
 
-/** p10–p90 band with a p50 tick, on a shared [min, max] axis. */
+/** p10–p90 band with a tick at the mean (the headline value), on a shared [min, max] axis. */
 export function BandBar({ band, min = 0, max, width = 110 }: { band: Band; min?: number; max: number; width?: number }) {
   const h = 14;
   const x = (v: number) => Math.max(0, Math.min(width, ((v - min) / (max - min || 1)) * width));
   const x1 = x(band.p10);
-  const x5 = x(band.p50);
+  const x5 = x(band.mean);
   const x9 = x(band.p90);
   return (
     <svg viewBox={`0 0 ${width} ${h}`} width={width} height={h} aria-hidden="true">

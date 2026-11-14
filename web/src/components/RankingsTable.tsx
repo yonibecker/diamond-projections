@@ -192,13 +192,13 @@ export function RankingsTable({
                 </td>
                 <td className="num h-roc">
                   <span className="metric-cell">
-                    {fmtWar(r.roc_war.p50)}
+                    {fmtWar(r.roc_war.mean)}
                     <span className="sub">fWAR</span>
                   </span>
                 </td>
-                <td className="num h-3yr">{fmtWar(r.war_3yr.p50)}</td>
-                <td className={`num h-surplus ${r.surplus_m.p50 >= 0 ? "surplus-pos" : "surplus-neg"}`}>
-                  {fmtMoney(r.surplus_m.p50)}
+                <td className="num h-3yr">{fmtWar(r.war_3yr.mean)}</td>
+                <td className={`num h-surplus ${r.surplus_m.mean >= 0 ? "surplus-pos" : "surplus-neg"}`}>
+                  {fmtMoney(r.surplus_m.mean)}
                 </td>
                 <td className="num h-band">
                   <span className="band">

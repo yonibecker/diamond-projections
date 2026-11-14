@@ -38,7 +38,7 @@ export class InvalidParamError extends Error {
 }
 
 const metricOf = (row: RankingRow, key: SortKey) =>
-  key === "surplus" ? row.surplus_m.p50 : key === "war_3yr" ? row.war_3yr.p50 : row.roc_war.p50;
+  key === "surplus" ? row.surplus_m.mean : key === "war_3yr" ? row.war_3yr.mean : row.roc_war.mean;
 
 /** Image URLs are derived from id + org (the API does the same), not stored. */
 const images = (p: { id: string; org: string | null }) => ({
@@ -110,7 +110,7 @@ export function rankings(data: FixtureData, q: RankingsQuery): RankingsResponse 
   rows.sort(
     (a, b) =>
       dir * (metricOf(a, sort) - metricOf(b, sort)) ||
-      dir * (a.roc_war.p50 - b.roc_war.p50) ||
+      dir * (a.roc_war.mean - b.roc_war.mean) ||
       a.id.localeCompare(b.id),
   );
   return { items: rows.slice(offset, offset + limit), total: rows.length, limit, offset, sort, order };
@@ -182,10 +182,11 @@ export function inflate(data: FixtureData, target: number): FixtureData {
     const src = data.players[n % data.players.length];
     const k = Math.floor(n / data.players.length) + 2;
     const j = 0.7 + ((n * 7919) % 600) / 1000; // deterministic 0.7..1.3
-    const scale = (b: { p10: number; p50: number; p90: number }) => ({
+    const scale = (b: { p10: number; p50: number; p90: number; mean: number }) => ({
       p10: Math.round(b.p10 * j * 10) / 10,
       p50: Math.round(b.p50 * j * 10) / 10,
       p90: Math.round(b.p90 * j * 10) / 10,
+      mean: Math.round(b.mean * j * 10) / 10,
     });
     const id = `${src.id}-c${k}`;
     players.push({
@@ -210,8 +211,8 @@ export function inflate(data: FixtureData, target: number): FixtureData {
       .map((_, i) => i)
       .sort(
         (a, b) =>
-          players[b][key].p50 - players[a][key].p50 ||
-          players[b].roc_war.p50 - players[a].roc_war.p50 ||
+          players[b][key].mean - players[a][key].mean ||
+          players[b].roc_war.mean - players[a].roc_war.mean ||
           players[a].id.localeCompare(players[b].id),
       );
     order.forEach((idx, i) => {

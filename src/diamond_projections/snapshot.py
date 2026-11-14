@@ -251,7 +251,7 @@ def contract_fields(rows: list[V.ContractYear], first_season: int) -> dict:
 
 
 def _empty_surplus(first_season: int) -> dict:
-    z = {"p10": 0.0, "p50": 0.0, "p90": 0.0}
+    z = {"p10": 0.0, "p50": 0.0, "p90": 0.0, "mean": 0.0}
     return {"horizon_war": dict(z), "value_m": dict(z), "cost_m": 0.0, "surplus_m": dict(z),
             "horizon_through": first_season - 1, "war_dollar_rate_m": WAR_RATE_M}
 
@@ -467,8 +467,7 @@ def _fg_span(inp: Inputs, mlbam) -> tuple[int | None, int | None]:
 def prospect_comps(proj: dict, row: pd.Series, inp: Inputs, pid_to_draft: dict,
                    player_type: str, first_season: int) -> list[dict]:
     comps = proj["comps"]
-    w, _ = T.tier_reweight(comps, proj["tier_probs"])
-    w = w / w.sum() if w.sum() > 0 else w
+    w = T.comp_weights(comps)
     p_draft = row.get("effective_draft_year")
     if p_draft is None or pd.isna(p_draft):
         p_draft = int(row["year"]) - int(row.get("years_since_draft") or 0)
@@ -554,8 +553,6 @@ def _validation_entries(corr_json: dict) -> list[dict]:
          "note": "Marcel 3.17; data/validation/mlb_walk_forward.md"},
         {"label": "MLB comp next-3 fWAR RMSE, pitchers (walk-forward 2012-2022)", "value": 2.31,
          "note": "Marcel 2.49; data/validation/mlb_walk_forward.md"},
-        {"label": "Prospect P(MLBer) AUC, hitters (honest e2e, as-of 2018)", "value": 0.923,
-         "note": "pitchers 0.935; data/validation/walk_forward.md"},
     ]
     return ent
 
@@ -600,10 +597,8 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                        feats: dict, corrections: T.Corrections, ramp: dict,
                        n_draws: int = T.N_DRAWS, limit: int | None = None) -> list[dict]:
     """Run every player through the trajectory layer → per-player records."""
-    from diamond_projections.app_data import _calibrated_project, _latest_per_player
-    from diamond_projections.calibrate import load_calibrator
-    from diamond_projections.ensemble import load_gbm
-    from diamond_projections.model import load_comp_model
+    from diamond_projections.app_data import _latest_per_player
+    from diamond_projections.prospect_war import ProspectWARModel, production_pool
     from diamond_projections.validate_trajectory import fit_mlb_model, mlb_query_rows
 
     dt = inp.data_through
@@ -619,11 +614,12 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
         sub = pop[pop["player_type"] == pt]
         if limit:
             sub = sub.sample(min(limit, len(sub)), random_state=0)
-        cm, gbm, cal = load_comp_model(pt), load_gbm(pt), load_calibrator(pt)
+        pool = production_pool(feats[pt], pt)
+        pmodel = ProspectWARModel(pt).fit(pool)
         latest = _latest_per_player(feats[pt]).set_index("player_id")
         pid_draft = feats[pt].drop_duplicates("player_id").set_index(
             "player_id")["effective_draft_year"].to_dict()
-        ctx = T.ProspectContext(pt, inp.hist, inp.pid_to_mlbam, pid_draft, first, comp_model=cm)
+        ctx = T.ProspectContext(pt, inp.hist, inp.pid_to_mlbam, pid_draft, first)
         model = fit_mlb_model(pt, dt, inp.bat, inp.pit, inp.side)
         off_side = {m for m, t in tw_main.items() if t != pt}
         q = mlb_query_rows(pt, dt, inp.bat, inp.pit, inp.side, lookback=6,
@@ -640,8 +636,8 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                             n_draws=n_draws, corrections=cor)
             if m is not None:
                 off_draws[mlbam] = (pt, m[0], m[1])
-        logger.info("%s: %d players; MLB model fit + query rows in %.0fs", pt, len(sub),
-                    time.time() - t0)
+        logger.info("%s: %d players; prospect WAR model (pool %d) + MLB model + query rows "
+                    "in %.0fs", pt, len(sub), len(pool), time.time() - t0)
         for i, (_, p) in enumerate(sub.iterrows()):
             rng = np.random.default_rng(zlib.crc32(p["key"].encode()))
             mlbam = p["mlbam"]
@@ -652,10 +648,13 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             if p["routing"] in ("prospect", "prospect_outside_table") and p["player_id"] in latest.index:
                 row = latest.loc[p["player_id"]].copy()
                 row["player_id"] = p["player_id"]
-                proj_p = _calibrated_project(cm, gbm, cal, row, n_comps=30, player_type=pt)
-                d = T.prospect_draws(proj_p, row, ctx, rng, n_draws=n_draws)
+                proj_p = pmodel.project(row)
+                d = T.comp_draws(proj_p["comps"], row, ctx, rng, n_draws=n_draws) \
+                    if proj_p is not None else None
                 if d is not None:
-                    pros = cor.apply_prospect(d[0], d[1], rng)
+                    pros = cor.apply_prospect(d[0], d[1], rng, gbm_career=proj_p["gbm_career"])
+                else:
+                    proj_p = None
             if has_q and (p["routing"] == "mlb" or mv > 0):
                 qr = q.loc[mlbam]
                 if isinstance(qr, pd.DataFrame):
@@ -848,6 +847,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         p50, p90 = round(float(summ["season_p50"][k]), 1), round(float(summ["season_p90"][k]), 1)
         projected.append({"season": season, "age": a,
                           "p10": round(float(summ["season_p10"][k]), 1), "p50": p50, "p90": p90,
+                          "mean": round(float(summ["season_mean"][k]), 1),
                           "p_active": round(float(summ["p_active"][k]), 3)})
         if p50 != 0.0 or p90 != 0.0:
             keep = k + 1
@@ -886,12 +886,13 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
 
 
 def rank_population(items: list[dict]) -> None:
-    """1-based ranks over the full population, per contract tie-breaks."""
+    """1-based ranks over the full population by the mean (expected
+    value), per contract tie-breaks."""
     df = pd.DataFrame({"i": range(len(items)),
                        "id": [it["row"]["id"] for it in items],
-                       "roc": [it["row"]["roc_war"]["p50"] for it in items],
-                       "war3": [it["row"]["war_3yr"]["p50"] for it in items],
-                       "surplus": [it["row"]["surplus_m"]["p50"] for it in items]})
+                       "roc": [it["row"]["roc_war"]["mean"] for it in items],
+                       "war3": [it["row"]["war_3yr"]["mean"] for it in items],
+                       "surplus": [it["row"]["surplus_m"]["mean"] for it in items]})
     for metric, col in (("roc_war", "roc"), ("war_3yr", "war3"), ("surplus", "surplus")):
         order = df.sort_values([col, "roc", "id"], ascending=[False, False, True])
         for r, i in enumerate(order["i"], start=1):
@@ -1064,6 +1065,8 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
                 "war3_p90": r["war_3yr"]["p90"],
                 "surplus_p10": r["surplus_m"]["p10"], "surplus_p50": r["surplus_m"]["p50"],
                 "surplus_p90": r["surplus_m"]["p90"],
+                "roc_mean": r["roc_war"]["mean"], "war3_mean": r["war_3yr"]["mean"],
+                "surplus_mean": r["surplus_m"]["mean"],
                 "rank_roc": r["ranks"]["roc_war"], "rank_war3": r["ranks"]["war_3yr"],
                 "rank_surplus": r["ranks"]["surplus"],
                 "rank_delta_roc": deltas[0], "rank_delta_war3": deltas[1],
@@ -1077,12 +1080,14 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
                 pt_rows.append({"snapshot_id": snap_id, "player_key": r["id"], "kind": "past",
                                 "season": p["season"], "age": p["age"] if p["age"] is not None else 0,
                                 "war": p["war"], "pa": p["pa"], "ip": p["ip"],
-                                "p10": None, "p50": None, "p90": None, "p_active": None})
+                                "p10": None, "p50": None, "p90": None, "mean": None,
+                                "p_active": None})
             for p in it["projected"]:
                 pt_rows.append({"snapshot_id": snap_id, "player_key": r["id"], "kind": "projected",
                                 "season": p["season"], "age": p["age"] if p["age"] is not None else 0,
                                 "war": None, "pa": None, "ip": None, "p10": p["p10"],
-                                "p50": p["p50"], "p90": p["p90"], "p_active": p["p_active"]})
+                                "p50": p["p50"], "p90": p["p90"], "mean": p["mean"],
+                                "p_active": p["p_active"]})
             for rank, c in enumerate(it["comps"], start=1):
                 comp_rows.append({"snapshot_id": snap_id, "player_key": r["id"], "rank": rank, **c})
         conn.execute(PlayerProjection.__table__.insert(), proj_rows)

@@ -23,7 +23,7 @@ const PT = 12;
 const PB = 20;
 
 /**
- * WAR by age: past actual (dim line + dots), projected p50 (solid), optional
+ * WAR by age: past actual (dim line + dots), projected mean (solid), optional
  * p10–p90 band, and a "today" divider. Several series share the age axis.
  */
 export function TrajectoryChart({ series, band = series.length === 1, height = 180 }: Props) {
@@ -52,8 +52,8 @@ export function TrajectoryChart({ series, band = series.length === 1, height = 1
       }
       for (const p of s.trajectory.projected) {
         ages.push(p.age);
-        lo = Math.min(lo, band ? p.p10 : p.p50);
-        hi = Math.max(hi, band ? p.p90 : p.p50);
+        lo = Math.min(lo, band ? p.p10 : p.mean);
+        hi = Math.max(hi, band ? p.p90 : p.mean);
       }
     }
     const aMin = ages.length ? Math.min(...ages) : 20;
@@ -97,8 +97,8 @@ export function TrajectoryChart({ series, band = series.length === 1, height = 1
             if (past) return `${prefix}${past.season} · ${fmtWar(past.war)} WAR`;
             if (proj)
               return band
-                ? `${prefix}${proj.season} · ${fmtWar(proj.p50)} (${fmtWar(proj.p10)}–${fmtWar(proj.p90)})`
-                : `${prefix}${fmtWar(proj.p50)}`;
+                ? `${prefix}${proj.season} · ${fmtWar(proj.mean)} (${fmtWar(proj.p10)}–${fmtWar(proj.p90)})`
+                : `${prefix}${fmtWar(proj.mean)}`;
             return null;
           })
           .filter(Boolean);
@@ -140,7 +140,7 @@ export function TrajectoryChart({ series, band = series.length === 1, height = 1
           // Connect the projection to the last actual season so the line reads continuously.
           const p50Pts: [number, number][] = [
             ...(lastPast && proj.length && proj[0].age - lastPast.age === 1 ? [[lastPast.age, lastPast.war] as [number, number]] : []),
-            ...proj.map((p) => [p.age, p.p50] as [number, number]),
+            ...proj.map((p) => [p.age, p.mean] as [number, number]),
           ];
           const bandD =
             band && proj.length
