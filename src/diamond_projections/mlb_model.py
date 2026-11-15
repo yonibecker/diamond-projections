@@ -80,10 +80,19 @@ DEFAULT_MILB_SHIFT = 0.3          # swept 0-0.6 on as-of 2012+2016; 2019 held ou
 _MAX_HOPS = 4
 # Tuned on as-of 2012 + 2016 only (scripts/sweep_mlb_comp.py); 2019/2022 held out.
 DEFAULT_ANCHOR = 0.8
+# Hitters coming off an injury-shortened season: the anchor level uses his
+# usual playing time (mean of the prior two seasons) when he spent at least
+# this many days on an MLB injured list (actual days, rebuilt from the
+# transactions feed). Good regulars after a shortened season were
+# under-projected by ~1 next-3 WAR; gated on IL time so benched or declining
+# players aren't lifted. Swept 15/30/45 and ungated on as-of 2012-2021
+# (2026-11-15). Pitchers: off (their injuries recur; no variant helped).
+DEFAULT_USUAL_PT_MIN_IL = 15.0
 DEFAULT_N_COMPS = 100
 
 
-def marcel_level(df: pd.DataFrame, player_type: str, mean_rate: float) -> np.ndarray:
+def marcel_level(df: pd.DataFrame, player_type: str, mean_rate: float,
+                 usual_pt: bool = False, usual_pt_min_il: float | None = None) -> np.ndarray:
     """Marcel-style next-season WAR estimate from y0/y-1/y-2 raw lines.
 
     Used to *anchor* comp paths: a comp who was producing at a different
@@ -97,7 +106,18 @@ def marcel_level(df: pd.DataFrame, player_type: str, mean_rate: float) -> np.nda
     num = sum(a * x for a, x in zip(wts, w)) + ballast * mean_rate
     den = sum(a * x for a, x in zip(wts, v)) + ballast
     if hitter:
-        pt = 0.5 * v[0] + 0.1 * v[1] + 200.0
+        # usual_pt: a season short of his usual (mean of the prior two)
+        # counts at the usual playing time, so one injured year doesn't
+        # cut the anchor level.
+        v0 = v[0]
+        if usual_pt:
+            usual = np.maximum(v[0], np.nanmean(np.vstack([v[1], v[2]]), axis=0))
+            if usual_pt_min_il is not None:
+                il = (df["il_days_y0"].to_numpy(float) if "il_days_y0" in df
+                      else np.full(len(df), np.nan))
+                usual = np.where(np.nan_to_num(il) >= usual_pt_min_il, usual, v[0])
+            v0 = usual
+        pt = 0.5 * v0 + 0.1 * v[1] + 200.0
     else:
         sp = np.nan_to_num(df["sp_fraction"].to_numpy(float)) >= 0.5
         pt = 0.5 * v[0] + 0.1 * v[1] + np.where(sp, 60.0, 25.0)
@@ -110,7 +130,8 @@ class MLBCompModel:
     def __init__(self, player_type: str, feature_weights: dict | None = None,
                  gated_weights: dict | None = None,
                  anchor_strength: float = DEFAULT_ANCHOR,
-                 milb_shift: float | None = None):
+                 milb_shift: float | None = None, usual_pt: bool | None = None,
+                 usual_pt_min_il: float | None = DEFAULT_USUAL_PT_MIN_IL):
         if player_type not in ("hitter", "pitcher"):
             raise ValueError(player_type)
         self.player_type = player_type
@@ -124,6 +145,8 @@ class MLBCompModel:
         # 0 = raw comp futures; 1 = shift every *played* comp season by the
         # full Marcel-level gap between query and comp.
         self.anchor_strength = anchor_strength
+        self.usual_pt = (player_type == "hitter") if usual_pt is None else usual_pt
+        self.usual_pt_min_il = usual_pt_min_il
         self.milb_shift = (0.0 if player_type == "pitcher" else
                            DEFAULT_MILB_SHIFT if milb_shift is None else milb_shift)
         self.fitted = False
@@ -161,7 +184,9 @@ class MLBCompModel:
         self.n_obs = np.isfinite(self.Y).sum(axis=1)
         vol = pool["raw_vol_0"].to_numpy(float)
         self.mean_rate = float(pool["raw_war_0"].to_numpy(float).sum() / max(vol.sum(), 1.0))
-        self.level = marcel_level(pool, self.player_type, self.mean_rate)
+        self.level = marcel_level(pool, self.player_type, self.mean_rate,
+                                  getattr(self, "usual_pt", False),
+                                  getattr(self, "usual_pt_min_il", None))
         self.milb_stats = None
         if "milbe_woba_y0" in pool.columns:
             w = pool.loc[pool["milb_share_y0"] > 0, "milbe_woba_y0"].dropna()
@@ -290,7 +315,8 @@ class MLBCompModel:
         paths, played, pw, owner = self._complete_paths(idx, w, m, rng)
         if self.anchor_strength:
             q_level = float(marcel_level(row.to_frame().T, self.player_type,
-                                         self.mean_rate)[0])
+                                         self.mean_rate, getattr(self, "usual_pt", False),
+                                         getattr(self, "usual_pt_min_il", None))[0])
             gap = q_level - self.level[idx][owner]
             paths = paths + self.anchor_strength * gap[:, None] * played
         shift = self.milb_level_shift(row)

@@ -57,3 +57,27 @@ def test_stale_contract_orgs_since_page_saved():
     stale = TI.stale_contract_orgs(tx, con)
     assert set(stale) == {"SEA", "SD"}
     assert len(stale["SEA"]) == 1 and len(stale["SD"]) == 1   # minor-league deal / non-page release ignored
+
+
+def test_mlb_il_days_from_placements_and_activations():
+    tx = pd.DataFrame([
+        {"tx_id": 1, "date": "2026-04-04", "effective_date": "2026-04-04", "mlbam_id": 7,
+         "to_team_id": 121, "from_team_id": None,
+         "description": "New York Mets placed RF X on the 10-day injured list."},
+        {"tx_id": 2, "date": "2026-04-20", "effective_date": "2026-04-20", "mlbam_id": 7,
+         "to_team_id": 121, "from_team_id": None,
+         "description": "New York Mets transferred RF X from the 10-day to the 60-day injured list."},
+        {"tx_id": 3, "date": "2026-05-24", "effective_date": "2026-05-24", "mlbam_id": 7,
+         "to_team_id": 121, "from_team_id": None,
+         "description": "New York Mets activated RF X from the 60-day injured list."},
+        {"tx_id": 4, "date": "2026-09-01", "effective_date": "2026-09-01", "mlbam_id": 8,
+         "to_team_id": 121, "from_team_id": None,
+         "description": "New York Mets placed LHP Y on the 15-day injured list."},
+        {"tx_id": 5, "date": "2026-06-01", "effective_date": "2026-06-01", "mlbam_id": 9,
+         "to_team_id": 505, "from_team_id": None,   # a minor-league club: not MLB IL time
+         "description": "Syracuse Mets placed C Z on the 7-day injured list."},
+    ])
+    il = TI.mlb_il_days(tx).set_index("mlbam_id")["il_days"]
+    assert il[7] == 50          # Apr 4 -> May 24; the 60-day transfer continues the stint
+    assert il[8] == 30          # open stint runs to season's end (Oct 1)
+    assert 9 not in il.index

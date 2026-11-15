@@ -377,3 +377,22 @@ class TestMilbLine:
         b = on.project(q, n_samples=200, seed=1, return_samples=True)
         shift = on.milb_level_shift(q)
         np.testing.assert_allclose(b["samples"], a["samples"] + shift * a["played_samples"])
+
+
+def test_usual_playing_time_only_after_il_time():
+    import pandas as pd
+    from diamond_projections.mlb_model import marcel_level
+    base = {"raw_vol_0": 300.0, "raw_vol_1": 650.0, "raw_vol_2": 650.0,
+            "raw_war_0": 2.0, "raw_war_1": 5.0, "raw_war_2": 5.0}
+    df = pd.DataFrame([dict(base, il_days_y0=60.0), dict(base, il_days_y0=0.0)])
+    plain = marcel_level(df, "hitter", 0.01)
+    gated = marcel_level(df, "hitter", 0.01, usual_pt=True, usual_pt_min_il=15)
+    assert gated[0] > plain[0]                 # injured: anchored at his usual PA
+    assert gated[1] == plain[1]                # benched, no IL time: unchanged
+
+
+def test_hitters_default_to_il_gated_usual_pt():
+    from diamond_projections.mlb_model import MLBCompModel, DEFAULT_USUAL_PT_MIN_IL
+    h, p = MLBCompModel("hitter"), MLBCompModel("pitcher")
+    assert h.usual_pt and h.usual_pt_min_il == DEFAULT_USUAL_PT_MIN_IL
+    assert not p.usual_pt

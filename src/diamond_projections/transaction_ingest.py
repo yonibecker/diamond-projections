@@ -171,3 +171,57 @@ def stale_contract_orgs(tx: pd.DataFrame, contracts: pd.DataFrame) -> dict[str, 
             if org in saved and str(r.date)[:10] > saved[org]:
                 out.setdefault(org, []).append(f"{str(r.date)[:10]} {r.description}")
     return dict(sorted(out.items()))
+
+
+# MLB club team ids (StatsAPI sport 1); stable since 2005.
+MLB_TEAM_IDS = frozenset({108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120,
+                          121, 133, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 144,
+                          145, 146, 147, 158})
+_SEASON_START, _SEASON_END = (3, 20), (10, 1)
+
+
+def mlb_il_days(tx: pd.DataFrame) -> pd.DataFrame:
+    """Actual MLB injured-list days per (mlbam_id, year), from transactions.
+
+    A stint starts at a placement on an MLB club's injured / disabled list
+    and ends at the player's next transaction with an MLB club that is not
+    another IL placement or transfer (activation, option, trade, release,
+    ...), or at season's end. Only regular-season days count (Mar 20-Oct 1).
+    Replaces ``player_injuries.days_missed``, which is the IL type's nominal
+    length (10/15/60, and 162 for the minors' full-season list from 2023) and
+    so drifts between eras.
+    """
+    d = tx[tx["to_team_id"].isin(MLB_TEAM_IDS) | tx["from_team_id"].isin(MLB_TEAM_IDS)].copy()
+    desc = d["description"].fillna("").str.lower()
+    on_list = desc.str.contains("injured list") | desc.str.contains("disabled list")
+    d["placed"] = on_list & desc.str.contains(" placed ")
+    d["transfer"] = on_list & desc.str.contains("transferred")
+    d["day"] = pd.to_datetime(d["effective_date"].fillna(d["date"]))
+    d = d.sort_values(["mlbam_id", "day", "tx_id"])
+    out: dict[tuple[int, int], float] = {}
+    for mid, g in d.groupby("mlbam_id", sort=False):
+        start = None
+        for r in g.itertuples(index=False):
+            if r.placed:
+                if start is None:
+                    start = r.day
+                continue
+            if r.transfer:
+                continue
+            if start is not None:
+                _add_stint(out, int(mid), start, r.day)
+                start = None
+        if start is not None:
+            _add_stint(out, int(mid), start, None)
+    return pd.DataFrame([(m, y, v) for (m, y), v in out.items()],
+                        columns=["mlbam_id", "year", "il_days"])
+
+
+def _add_stint(out: dict, mid: int, start, end) -> None:
+    y = start.year
+    lo = max(start, pd.Timestamp(y, *_SEASON_START))
+    hi_cap = pd.Timestamp(y, *_SEASON_END)
+    hi = hi_cap if end is None or end.year != y else min(end, hi_cap)
+    days = (hi - lo).days
+    if days > 0:
+        out[(mid, y)] = out.get((mid, y), 0.0) + days

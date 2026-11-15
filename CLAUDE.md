@@ -903,6 +903,43 @@ weighting for careers.
   censored). At as-of 2012 (14 seasons) the comp model wins clearly
   (ρ 0.608 vs 0.571 hitter, 0.582 vs 0.519 pitcher, with lower RMSE).
   At as-of 2016 (10 seasons) the two are roughly tied.
+- **Injury-shortened seasons (hitters, 2026-11-15).** Prompted by Soto (2026: 3.1 WAR in
+  482 PA, 53 days on the IL), whose projection looked harsh.
+  - **The bias.** Good hitters (top third of prior WAR rate, 500+ PA in the prior
+    seasons) whose anchor season fell short of their usual playing time were
+    under-projected by about 1 next-3 WAR. Bias −1.05 over n=45, as-of
+    2012-2021. Full-season regulars were unbiased (+0.13).
+  - **The cause.** Marcel's anchor level uses playing time `0.5·PA_y0 + 0.1·PA_y-1
+    + 200`, so one injured season cuts the level about 18%.
+  - **Fix: `usual_pt`.** When a hitter spent ≥15 days on an MLB injured list in the
+    anchor season, the anchor uses his usual PA (mean of the prior two) instead
+    of PA_y0 (`DEFAULT_USUAL_PT_MIN_IL`). This applies to the query and the
+    comps alike.
+  - **Results** (as-of 2012-2021):
+    - Good shortened-season hitters: bias −1.05 → +0.15, RMSE 4.28 → 3.84.
+    - All hitters' next-3 RMSE: 3.129 → 3.122.
+    - After the refit corrections, hitters' next-3 RMSE is 3.099 → 3.092
+      overall, and 2.672 → 2.637 for ages 30-33.
+  - **Why gated.** Ungated, it lifted benched or declining hitters too: bias +0.42
+    on shortened seasons with no IL time, vs +0.22 gated.
+  - **Rejected.**
+    - A "playing-time drop" comp feature, which made the bias slightly
+      worse.
+    - Gates at 30 or 45 days, which were close but slightly worse.
+  - **Pitchers: no change.** Good pitchers after a shortened season are
+    *over*-projected (+1.2): their injuries recur. No variant fixed it
+    without hurting the aggregate.
+  - **IL data.** `player_injuries.days_missed` is the IL type's nominal
+    length, not real time: 10/15/60, plus 162 for the minors'
+    "full-season injured list" from 2023. Its mean jumped from 12-13 days
+    (2010-19) to 31-33 (2024+).
+    - `transaction_ingest.mlb_il_days` rebuilds *actual* MLB IL days from
+      placements and activations in the transactions feed, backfilled to
+      2010 (782k rows). The median is a stable 30-41 days a season.
+    - Examples: Trout 136 days (2021), Soto 53 (2026).
+    - It feeds `il_days_y0` (the gate). Swapping it into the gated injury
+      features did not help (hitters next-3 3.134 vs 3.129), so those keep
+      the nominal days.
 - **Relievers and 34+ hitters: tuned, no change (2026-11-15).** Next-3 on
   six as-of years (2012-2021):
   - **Relievers** (n=1,841). Role weight `sp_fraction` 2 → 5 or 10, and

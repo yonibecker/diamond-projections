@@ -113,7 +113,21 @@ def load_side_tables(con=None) -> dict[str, pd.DataFrame]:
         "s.xwoba_allowed as sc_xwoba_allowed "
         "from statcast_pitching s join players p on p.id = s.player_id", con)
     out["milb_bat"] = load_milb_batting(con)
+    out["il_actual"] = load_mlb_il_days(con)
     return out
+
+
+def load_mlb_il_days(con=None) -> pd.DataFrame:
+    """Actual MLB injured-list days per (mlbam_id, year), rebuilt from the
+    transactions feed (``transaction_ingest.mlb_il_days``). Empty when the
+    transactions table is missing or holds no history."""
+    from diamond_projections.transaction_ingest import mlb_il_days
+    try:
+        tx = pd.read_sql("select tx_id, date, effective_date, mlbam_id, to_team_id, "
+                         "from_team_id, description from transactions", con or engine)
+    except Exception:  # noqa: BLE001 — table absent before its migration
+        return pd.DataFrame(columns=["mlbam_id", "year", "il_days"])
+    return mlb_il_days(tx) if len(tx) else pd.DataFrame(columns=["mlbam_id", "year", "il_days"])
 
 
 def load_milb_batting(con=None) -> pd.DataFrame:
@@ -265,6 +279,10 @@ def build_mlb_pool(
     sc = _index_side(side.get("sc_bat" if player_type == "hitter" else "sc_pit"),
                      data_through)
     milb = _index_side(side.get("milb_bat"), data_through)
+    il_act = _index_side(side.get("il_actual"), data_through)
+    # Coverage starts when the transactions history does; before that the
+    # actual-days columns stay NaN rather than reading as "never injured".
+    il_first = min((y for (_, y) in il_act), default=None)
     # No MiLB table at all (old side dicts / caches): leave the columns NaN
     # so the shift never fires, rather than reading every row as "share 0".
     has_milb = bool(milb)
@@ -294,6 +312,7 @@ def build_mlb_pool(
             row.update(_gated(player_type, m["mlbam_id"], t, oaa, inj, sc, seasons))
             if player_type == "hitter":
                 row.update(_milb(m["mlbam_id"], t, s0, milb if has_milb else None))
+            row.update(_il_actual(m["mlbam_id"], t, il_act, il_first))
             row.update(_targets(seasons, t, data_through, retired))
             row.update(dict(fg_id=fg_id, mlbam_id=m["mlbam_id"], name=m["name"],
                             anchor_year=t, debut_year=int(m["debut_year"]),
@@ -387,6 +406,13 @@ def _features(player_type: str, seasons: dict, t: int, cum_war: float, m) -> dic
             s[0].get("k_pct") is not None and s[1].get("k_pct") is not None else np.nan
         f["position_group"] = "SP" if (f["sp_fraction"] or 0) >= 0.5 else "RP"
     return f
+
+
+def _il_actual(mlbam_id, t: int, il_act: dict, il_first: int | None) -> dict:
+    """Actual MLB IL days in the anchor season (gates ``usual_pt``)."""
+    if il_first is None or t < il_first or mlbam_id is None or pd.isna(mlbam_id):
+        return {"il_days_y0": np.nan}
+    return {"il_days_y0": float((il_act.get((int(mlbam_id), t)) or {}).get("il_days", 0.0))}
 
 
 def _gated(player_type, mlbam_id, t, oaa, inj, sc, seasons) -> dict:
