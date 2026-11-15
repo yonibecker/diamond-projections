@@ -569,6 +569,42 @@ def ingest_injuries_mlb(start: int, end: int | None):
                f"{counts['skipped_no_player']}")
 
 
+@cli.command("ingest-transactions")
+@click.option("--since", type=click.DateTime(formats=["%Y-%m-%d"]), default=None,
+              help="First date (default: a week before the newest stored move, "
+                   "or Sept 1 of the last season when empty).")
+def ingest_transactions_cmd(since):
+    """Pull MLB StatsAPI roster moves (signings, trades, claims, releases,
+    retirements) into ``transactions``. Idempotent on the transaction id."""
+    from diamond_projections.db import engine
+    from diamond_projections.transaction_ingest import ingest_transactions
+    c = ingest_transactions(engine, start=since.date() if since else None)
+    click.echo(f"Transactions {c['start']}..{c['end']}: {c['rows']} rows "
+               f"({c['affiliated']} involving an MLB organization)")
+
+
+@cli.command("contracts-stale")
+def contracts_stale_cmd():
+    """List clubs whose saved payroll page has changed since it was saved
+    (MLB signings, trades, claims, 40-man adds, releases, retirements).
+    Re-save those pages and run ``ingest-contracts --from-dir``."""
+    import pandas as pd
+    from diamond_projections.db import engine
+    from diamond_projections.snapshot import SLUG_TO_ABBR
+    from diamond_projections.transaction_ingest import stale_contract_orgs
+    tx = pd.read_sql("select * from transactions", engine)
+    con = pd.read_sql("select mlb_id, team, as_of from contracts", engine)
+    stale = stale_contract_orgs(tx, con)
+    if not stale:
+        click.echo("All payroll pages are current.")
+        return
+    slug = {a: s for s, a in SLUG_TO_ABBR.items()}
+    click.echo(f"{len(stale)} payroll pages changed since saved "
+               f"(re-save: {' '.join(slug[o] for o in stale)}):")
+    for org, moves in stale.items():
+        click.echo(f"  {org} ({slug[org]}): {len(moves)} moves, e.g. {moves[-1]}")
+
+
 @cli.command("ingest-contracts")
 @click.option("--team", "teams", multiple=True,
               help="FG team slug (e.g. yankees). Repeatable; default all 30.")

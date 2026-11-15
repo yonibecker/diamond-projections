@@ -1,0 +1,59 @@
+"""Roster moves from the StatsAPI transactions feed."""
+from datetime import date
+
+import pandas as pd
+
+from diamond_projections import transaction_ingest as TI
+
+
+def _tx(tx_id, d, mlbam, code, desc, to_org=None, from_org=None):
+    return {"tx_id": tx_id, "date": date.fromisoformat(d), "mlbam_id": mlbam, "type_code": code,
+            "description": desc, "to_org": to_org, "from_org": from_org}
+
+
+def test_to_rows_resolves_parent_orgs():
+    raw = [{"id": 5, "date": "2026-11-03", "effectiveDate": "2026-11-03", "typeCode": "CLW",
+            "typeDesc": "Claimed Off Waivers", "person": {"id": 99},
+            "fromTeam": {"id": 113}, "toTeam": {"id": 136},
+            "description": "Seattle Mariners claimed 1B X off waivers from Cincinnati Reds."},
+           {"id": 6, "date": "2026-11-04", "typeCode": "TR", "person": {"id": 98},
+            "fromTeam": {"id": 9001}, "toTeam": {"id": 9002}, "description": "winter league"}]
+    rows = TI.to_rows(raw, {113: "CIN", 136: "SEA"})
+    assert rows[0]["to_org"] == "SEA" and rows[0]["from_org"] == "CIN"
+    assert rows[1]["to_org"] is None and rows[1]["from_org"] is None
+
+
+def test_latest_move_rules():
+    tx = pd.DataFrame([
+        _tx(1, "2026-10-05", 10, "DFA", "LF A elected free agency.", to_org="KC"),
+        _tx(2, "2026-11-10", 10, "SFA", "Seattle Mariners signed free agent LF A.", to_org="SEA"),
+        _tx(3, "2026-11-02", 11, "SFA", "Padres signed free agent RHP B to a minor league contract.",
+            to_org="SD"),
+        _tx(4, "2026-11-05", 12, "TR", "Arizona traded RHP C to St. Louis.", to_org="STL",
+            from_org="ARI"),
+        _tx(5, "2026-11-06", 13, "RET", "SS D retired.", to_org="SF"),
+        _tx(6, "2026-11-07", 14, "TR", "winter league trade"),          # no MLB org: skipped
+        _tx(7, "2026-11-08", 15, "SC", "activated from the IL", to_org="NYY"),  # not a move
+    ])
+    m = TI.latest_moves(tx)
+    assert m[10]["kind"] == "signed" and m[10]["org"] == "SEA" and not m[10]["minor"]
+    assert m[11]["minor"] and m[11]["org"] == "SD"
+    assert m[12] == {**m[12], "kind": "joined", "org": "STL"}
+    assert m[13]["kind"] == "retired" and m[13]["org"] is None
+    assert 14 not in m and 15 not in m
+
+
+def test_stale_contract_orgs_since_page_saved():
+    con = pd.DataFrame({"mlb_id": [10, 20], "team": ["mariners", "padres"],
+                        "as_of": [date(2026, 11, 12), date(2026, 11, 12)]})
+    tx = pd.DataFrame([
+        _tx(1, "2026-11-10", 30, "TR", "before the save", to_org="SEA"),
+        _tx(2, "2026-11-13", 31, "SFA", "Mariners signed free agent RHP E.", to_org="SEA"),
+        _tx(3, "2026-11-13", 32, "SFA", "Padres signed RHP F to a minor league contract.",
+            to_org="SD"),
+        _tx(4, "2026-11-14", 33, "REL", "a minor leaguer released", to_org="SD"),
+        _tx(5, "2026-11-14", 20, "REL", "Padres released RHP G.", to_org="SD"),
+    ])
+    stale = TI.stale_contract_orgs(tx, con)
+    assert set(stale) == {"SEA", "SD"}
+    assert len(stale["SEA"]) == 1 and len(stale["SD"]) == 1   # minor-league deal / non-page release ignored

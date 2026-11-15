@@ -474,6 +474,30 @@ class Contract(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class Transaction(Base):
+    """MLB StatsAPI ``/transactions`` rows (2026-11-15): offseason signings,
+    trades, claims, releases, retirements. ``to_org`` / ``from_org`` are the
+    parent MLB club's abbreviation (null for unaffiliated teams, e.g. winter
+    leagues). Keyed on (StatsAPI transaction id, player): one multi-player
+    trade is one transaction id."""
+
+    __tablename__ = "transactions"
+    __table_args__ = (Index("ix_transactions_person_date", "mlbam_id", "date"),)
+
+    tx_id = Column(Integer, primary_key=True, autoincrement=False)
+    mlbam_id = Column(Integer, primary_key=True, autoincrement=False)
+    date = Column(Date, nullable=False)
+    effective_date = Column(Date)
+    type_code = Column(String, nullable=False)
+    type_desc = Column(String)
+    from_team_id = Column(Integer)
+    to_team_id = Column(Integer)
+    from_org = Column(String)
+    to_org = Column(String)
+    description = Column(Text)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # ---------------------------------------------------------------------------
 # MLB comp model inputs (front-office rebuild, Phase 1)
 #

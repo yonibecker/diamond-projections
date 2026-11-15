@@ -1,0 +1,173 @@
+"""MLB StatsAPI transactions: offseason roster moves (2026-11-15).
+
+The snapshot's orgs and contract statuses came from the season's last stint
+and the saved RosterResource payroll pages, so signings, trades, claims,
+releases and retirements after the season never showed. This ingest stores
+every StatsAPI transaction (``/api/v1/transactions``, the same free endpoint
+``injury_ingest`` uses) with the parent MLB club of each team resolved, and
+``latest_moves`` turns them into one move per player for the snapshot.
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+
+import httpx
+import pandas as pd
+from sqlalchemy import text
+
+logger = logging.getLogger(__name__)
+
+_BASE = "https://statsapi.mlb.com/api/v1"
+_HEADERS = {"User-Agent": "diamond-projections/1.0"}
+# MLB, AAA, AA, High-A, Single-A, Rookie (complex + DSL). Winter leagues
+# (sport 17) have no parent club and are ignored.
+_SPORT_IDS = "1,11,12,13,14,16"
+
+# Moves the snapshot applies, by StatsAPI typeCode.
+MOVE_KINDS = {
+    "SFA": "signed",          # signed as free agent (minor-league deal if the text says so)
+    "TR": "joined",           # trade
+    "CLW": "joined",          # claimed off waivers
+    "SE": "joined",           # contract selected (added to the 40-man)
+    "CP": "joined",           # contract purchased
+    "OUT": "joined",          # outrighted to an affiliate (same org)
+    "REL": "released",
+    "DFA": "released",        # StatsAPI "Declared Free Agency" = elected free agency
+    "RET": "retired",
+}
+# Moves that change an MLB club's payroll page (for contracts-stale).
+PAYROLL_CODES = {"SFA", "TR", "CLW", "SE", "CP", "REL", "DFA", "RET"}
+
+
+def team_orgs(client: httpx.Client, season: int) -> dict[int, str | None]:
+    """team id -> parent MLB club abbreviation (MLB clubs map to themselves)."""
+    from diamond_projections.snapshot import NAME_TO_ABBR
+
+    r = client.get(f"{_BASE}/teams", params={"sportIds": _SPORT_IDS, "season": season})
+    r.raise_for_status()
+    teams = r.json()["teams"]
+    mlb_name = {t["id"]: t["name"] for t in teams if t["sport"]["id"] == 1}
+    out = {}
+    for t in teams:
+        parent = t["id"] if t["sport"]["id"] == 1 else t.get("parentOrgId")
+        out[t["id"]] = NAME_TO_ABBR.get(mlb_name.get(parent, t.get("parentOrgName") or ""))
+    return out
+
+
+def fetch_transactions(client: httpx.Client, start: date, end: date) -> list[dict]:
+    """All transactions in [start, end], fetched a month at a time."""
+    out: list[dict] = []
+    cur = start
+    while cur <= end:
+        stop = min(end, (cur.replace(day=1) + timedelta(days=32)).replace(day=1) - timedelta(days=1))
+        r = client.get(f"{_BASE}/transactions",
+                       params={"startDate": cur.isoformat(), "endDate": stop.isoformat()})
+        r.raise_for_status()
+        out.extend(r.json().get("transactions", []))
+        cur = stop + timedelta(days=1)
+    return out
+
+
+def to_rows(txs: list[dict], orgs: dict[int, str | None]) -> list[dict]:
+    rows = []
+    for t in txs:
+        person = (t.get("person") or {}).get("id")
+        if not person or not t.get("id") or not t.get("date"):
+            continue
+        fr, to = (t.get("fromTeam") or {}).get("id"), (t.get("toTeam") or {}).get("id")
+        rows.append({
+            "tx_id": int(t["id"]), "date": date.fromisoformat(t["date"][:10]),
+            "effective_date": (date.fromisoformat(t["effectiveDate"][:10])
+                               if t.get("effectiveDate") else None),
+            "mlbam_id": int(person), "type_code": t.get("typeCode") or "",
+            "type_desc": t.get("typeDesc"), "from_team_id": fr, "to_team_id": to,
+            "from_org": orgs.get(fr), "to_org": orgs.get(to),
+            "description": t.get("description"),
+        })
+    return rows
+
+
+def default_start(engine, today: date) -> date:
+    """A week before the newest stored move (late entries get backfilled),
+    or Sept 1 of the season that just ended when the table is empty."""
+    with engine.connect() as c:
+        last = c.execute(text("select max(date) from transactions")).scalar()
+    if last:
+        return date.fromisoformat(str(last)[:10]) - timedelta(days=7)
+    season = today.year if today.month >= 9 else today.year - 1
+    return date(season, 9, 1)
+
+
+def ingest_transactions(engine, start: date | None = None, end: date | None = None) -> dict:
+    from diamond_projections.models import Transaction
+
+    end = end or date.today()
+    start = start or default_start(engine, end)
+    with httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0), headers=_HEADERS,
+                      follow_redirects=True) as client:
+        orgs = team_orgs(client, end.year if end.month >= 3 else end.year - 1)
+        rows = to_rows(fetch_transactions(client, start, end), orgs)
+    rows = list({(r["tx_id"], r["mlbam_id"]): r for r in rows}.values())
+    ids = sorted({r["tx_id"] for r in rows})
+    with engine.begin() as conn:
+        for i in range(0, len(ids), 500):
+            conn.execute(Transaction.__table__.delete().where(
+                Transaction.__table__.c.tx_id.in_(ids[i:i + 500])))
+        if rows:
+            conn.execute(Transaction.__table__.insert(), rows)
+    logger.info("transactions %s..%s: %d rows", start, end, len(rows))
+    return {"start": start, "end": end, "rows": len(rows),
+            "affiliated": sum(1 for r in rows if r["to_org"] or r["from_org"])}
+
+
+def latest_moves(tx: pd.DataFrame) -> dict[int, dict]:
+    """Each player's latest applied move, as {kind, org, minor, date, description}.
+
+    ``kind`` is signed / joined / released / retired (``MOVE_KINDS``).
+    ``org`` is the club he belongs to after the move (None when released or
+    retired). Moves involving no MLB organization (winter leagues) are
+    skipped. Same-day ties go to the higher transaction id.
+    """
+    if tx is None or tx.empty:
+        return {}
+    d = tx[tx["type_code"].isin(MOVE_KINDS)].copy()
+    d = d[d["to_org"].notna() | d["from_org"].notna()]
+    d = d.sort_values(["date", "tx_id"])
+    out: dict[int, dict] = {}
+    for r in d.itertuples(index=False):
+        kind = MOVE_KINDS[r.type_code]
+        desc = r.description or ""
+        out[int(r.mlbam_id)] = {
+            "kind": kind,
+            "org": None if kind in ("released", "retired") else (r.to_org or r.from_org),
+            "minor": kind == "signed" and "minor league contract" in desc.lower(),
+            "date": str(r.date)[:10], "description": desc,
+        }
+    return out
+
+
+def stale_contract_orgs(tx: pd.DataFrame, contracts: pd.DataFrame) -> dict[str, list[str]]:
+    """Clubs whose payroll page has changed since it was saved: MLB-contract
+    signings, trades, claims, 40-man adds, releases and retirements dated
+    after that club's contracts ``as_of``. -> {org: [descriptions]}."""
+    from diamond_projections.snapshot import SLUG_TO_ABBR
+
+    if tx is None or tx.empty or contracts is None or contracts.empty:
+        return {}
+    saved = (contracts.assign(org=contracts["team"].map(SLUG_TO_ABBR))
+             .groupby("org")["as_of"].max().map(lambda v: str(v)[:10]).to_dict())
+    d = tx[tx["type_code"].isin(PAYROLL_CODES)]
+    d = d[~((d["type_code"] == "SFA")
+            & d["description"].fillna("").str.lower().str.contains("minor league contract"))]
+    # Releases, free-agency elections and retirements are mostly minor
+    # leaguers, who aren't on a payroll page: count only players who are.
+    on_page = set(contracts["mlb_id"].astype(int))
+    d = d[~d["type_code"].isin({"REL", "DFA", "RET"}) | d["mlbam_id"].isin(on_page)]
+    out: dict[str, list[str]] = {}
+    for r in d.itertuples(index=False):
+        for org in {r.to_org, r.from_org} - {None}:
+            if org in saved and str(r.date)[:10] > saved[org]:
+                out.setdefault(org, []).append(f"{str(r.date)[:10]} {r.description}")
+    return dict(sorted(out.items()))

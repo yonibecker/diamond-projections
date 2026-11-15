@@ -350,6 +350,15 @@ class Inputs:
         self.mlbam_to_pid = dict(zip(self.players["mlb_id"], self.players["id"]))
         self.pid_to_mlbam = dict(zip(self.players["id"], self.players["mlb_id"]))
         self.contracts = pd.read_sql("select * from contracts", engine)
+        # Offseason roster moves (signings, trades, releases, retirements)
+        # since Sept 1 of the season just played; one latest move per player.
+        from diamond_projections.transaction_ingest import latest_moves
+        try:
+            tx = pd.read_sql("select * from transactions where date >= :d", engine,
+                             params={"d": f"{data_through}-09-01"})
+        except Exception:  # noqa: BLE001 — table absent before the migration
+            tx = pd.DataFrame()
+        self.moves = latest_moves(tx)
         self.seasons = pd.read_sql(
             "select id, player_id, year, level, league, team, org, position, updated_at from seasons "
             f"where year >= {data_through - 6}", engine)
@@ -464,6 +473,14 @@ def build_population(inp: Inputs, prospects: pd.DataFrame, feats: dict) -> tuple
             continue
         rows[key] = {"key": key, "player_id": pid, "mlbam": mlbam, "player_type": hit,
                      "in_prospect_table": False, "routing": "prospect_outside_table"}
+    # Retirements from the transactions feed (a real signal; the
+    # presumed_retired rule above is only a proxy).
+    retired = {k for k, r in rows.items()
+               if r.get("mlbam") is not None
+               and inp.moves.get(int(r["mlbam"]), {}).get("kind") == "retired"}
+    for k in retired:
+        del rows[k]
+    excl["retired"] = len(retired)
     df = pd.DataFrame(rows.values())
     if "two_way" not in df:
         df["two_way"] = False
@@ -811,6 +828,23 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         contract_status, org = "minor_league", milb_org
     else:
         contract_status, org = "free_agent", None
+    # Offseason moves override the last-stint org and the saved contract
+    # status when they are newer than the saved payroll page.
+    move = inp.moves.get(int(mlbam)) if mlbam is not None else None
+    if move is not None:
+        saved = str(inp.contracts.loc[inp.contracts["mlb_id"] == mlbam, "as_of"].max())[:10] \
+            if contract else ""
+        if move["date"] > saved:
+            if move["kind"] == "released":
+                org, contract_status, contract, cf = None, "free_agent", [], None
+            elif move["kind"] == "signed":
+                org = move["org"]
+                if move["minor"]:
+                    contract_status = "minor_league"
+                elif contract_status in ("free_agent", "minor_league"):
+                    contract_status = "guaranteed"   # MLB deal; terms not ingested yet
+            elif move["kind"] == "joined" and move["org"]:
+                org = move["org"]
     if cf is None:
         cf = {"status": contract_status, "guaranteed_remaining_m": 0.0, "guaranteed_through": None,
               "aav_m": None, "guaranteed_remaining_pv_m": None, "fa_eligible_season": None,
@@ -828,6 +862,12 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
     else:
         service = estimate_service_days(brows, prows) if mlb_years else 0.0
     st = service_display(service)
+    if (move is not None and move["kind"] == "joined" and move["org"]
+            and contract_status == "free_agent"):
+        # Claimed / traded / selected onto a club with no saved contract row:
+        # he's under club control now, by service time (Super Two not inferred).
+        contract_status = "pre_arb" if service < 3.0 else "arb"
+        cf["status"] = contract_status
     ab = inp.mlb_ab.get(pid) if pid is not None else None
     if ab is None or pd.isna(ab):
         ab = 0.89 * float(brows["pa"].sum()) if len(brows) else 0.0
@@ -909,6 +949,8 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         "mlb_model_weight": round(float(w), 3),
         "model_views": rec.get("views"),
         "two_way_sides": rec.get("sides"),
+        "latest_move": ({"date": move["date"], "description": move["description"]}
+                        if move is not None else None),
         # Prospects only: calibrated chance of a 2+ WAR career, read off the draws.
         "p_war2": (round(float(rec["p_war2"]), 3)
                    if status == "prospect" and rec.get("p_war2") is not None else None),

@@ -345,12 +345,17 @@ def ingest_contracts(teams: tuple[str, ...] = TEAM_SLUGS, *,
                     counts["teams_failed"].append(slug)
                     continue
                 html = path.read_text(encoding="utf-8", errors="replace")
+                # A saved page is as of when it was saved, not when ingested.
+                page_as_of = date.fromtimestamp(path.stat().st_mtime)
             else:
                 if i:
                     time.sleep(rate_limit_s)
                 html = fetch_team_page(slug)
+                page_as_of = date.today()
             page_season, records = extract_payroll(html)
             rows, skipped = parse_contract_records(records, slug, page_season)
+            for r in rows:
+                r["as_of"] = page_as_of
             counts["skipped"].update(skipped)
             all_rows.extend(rows)
             counts["teams_ok"].append(slug)
@@ -386,7 +391,7 @@ def ingest_contracts(teams: tuple[str, ...] = TEAM_SLUGS, *,
             if key in seen:
                 continue
             seen.add(key)
-            sess.add(Contract(player_id=id_map.get(r["mlb_id"]), as_of=today, **r))
+            sess.add(Contract(player_id=id_map.get(r["mlb_id"]), **{"as_of": today, **r}))
             counts["rows"] += 1
         sess.commit()
         counts["players"] = len(mlb_ids)

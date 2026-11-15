@@ -227,6 +227,11 @@ export interface PlayerDetail extends RankingRow {
    * older snapshots.
    */
   p_war2?: number | null;
+  /**
+   * Latest roster move since the season ended (MLB transactions feed), e.g.
+   * a signing, trade, claim or release. null if none; absent in older snapshots.
+   */
+  latest_move?: { date: string; description: string } | null;
 }
 
 export interface ModelView {
