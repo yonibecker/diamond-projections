@@ -184,6 +184,14 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
               <dt>Contract</dt>
               <dd>{contractLine(p)}</dd>
               {p.contract.deferrals && <Deferrals p={p} />}
+              {p.latest_move && (
+                <>
+                  <dt>Latest move</dt>
+                  <dd title="From MLB's transactions feed. A move newer than the saved contract data also updates the org and contract status.">
+                    {p.latest_move.date}: {p.latest_move.description}
+                  </dd>
+                </>
+              )}
               {p.p_war2 != null && (
                 <>
                   <dt>2+ WAR career</dt>

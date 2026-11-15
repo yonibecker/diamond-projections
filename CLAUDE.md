@@ -229,7 +229,43 @@ they were ingested with `--from-dir`:
   money) is treated as guaranteed; `raw_type` keeps the label.
 
 Every row carries `source` and `as_of`, so a later mixed-source fill
-stays traceable.
+stays traceable. With `--from-dir`, `as_of` is the saved page's file date
+(fixed 2026-11-15; it used to be the ingest date, which hid moves made
+between saving and ingesting).
+
+**Roster moves: MLB transactions feed (2026-11-15).** Contract dollars
+come from saved pages, but orgs and statuses now follow offseason moves.
+- **Ingest.** `transaction_ingest.py` + `diamond ingest-transactions` pull
+  StatsAPI `/transactions` (free; the same endpoint as the IL ingest) into
+  `transactions`. Alembic `e4a6c8d0f2b5`.
+  - The key is (tx id, player): one multi-player trade is one transaction id.
+  - `to_org`/`from_org` are resolved to the parent MLB club at ingest
+    (`/teams` `parentOrgId`). Winter-league teams resolve to null and are
+    ignored.
+  - Incremental: from a week before the newest stored move, or Sept 1 when
+    empty. It is a daily step in `refresh.sh` (non-fatal).
+  - 2026-11-15: 8,997 moves since Sept 1, 5,471 involving an MLB
+    organization.
+- **Applied in the snapshot** (`latest_moves`, one move per player since
+  Sept 1, applied only if newer than his saved payroll page):
+  - Signed: org = the new club. A minor-league deal → `minor_league`; an MLB
+    deal by a free agent → `guaranteed`, with terms not ingested and surplus
+    at the market-price assumption (0).
+  - Trade, waiver claim, 40-man selection or purchase, outright: org = the
+    destination's parent club. A player with no saved contract row who was
+    a free agent becomes `pre_arb` (<3 service years) or `arb`.
+  - Released or elected free agency: `free_agent`, no org, empty contract.
+  - Retired: dropped from the rankings (`population_exclusions.retired`),
+    in addition to the `presumed_retired` proxy.
+  - `detail_json.latest_move` = {date, description}; the panel shows a
+    "Latest move" row.
+- **Stale payroll pages.** `diamond contracts-stale` lists the clubs with
+  an MLB-relevant move dated after their page's `as_of`: MLB-deal
+  signings, trades, claims, 40-man adds, and releases, elections or
+  retirements of players on a page. Minor-league deals and minor-league
+  releases don't count. The daily refresh prints it, and on Mondays raises
+  a macOS notification listing the pages to re-save. On 2026-11-15 all 30
+  were current (every move since Nov 12 was minor-league).
 
 **Alternative-source survey (2026-11-12): nothing usable for free.**
 - MLB Trade Rumors contract tracker: subscriber-only, and has no
@@ -671,6 +707,17 @@ is the share of a prospect's simulated careers with ≥2 RoC fWAR (the old
     realized 0.08), which the curve fixes.
 - **Shown** for `status = prospect` only, as "2+ WAR career: N% chance".
 
+**Prospect p10-p90 ranges (checked 2026-11-15; known limitation).** On the
+four prospect cohorts (each scored with the stack fit on the others):
+- The top 5% by projection sit too high at the bottom: 15.6% of hitters
+  (13.5% of pitchers) realized below their 7-yr p10, and 9% above p90
+  (target 10/10). Bust risk for elite prospects is understated, though
+  only modestly.
+- The 80-95th percentile is close: 11.8% below, 5.9% above.
+- The bottom 80% have 0-0 ranges 93% of the time, and that is right: their
+  realized 7-yr WAR is ~0 for 98%.
+- A fix would change how the level tilt reshapes the draws. Not done.
+
 **Prospect projections past year 7 (checked 2026-11-15; no change).**
 - **Validation shortfall.** In validation the post-year-7 share of 12-14-yr
   WAR is projected at 6-18% vs 26-29% realized. The top 1% of hitters at
@@ -856,6 +903,18 @@ weighting for careers.
   censored). At as-of 2012 (14 seasons) the comp model wins clearly
   (ρ 0.608 vs 0.571 hitter, 0.582 vs 0.519 pitcher, with lower RMSE).
   At as-of 2016 (10 seasons) the two are roughly tied.
+- **Relievers and 34+ hitters: tuned, no change (2026-11-15).** Next-3 on
+  six as-of years (2012-2021):
+  - **Relievers** (n=1,841). Role weight `sp_fraction` 2 → 5 or 10, and
+    separate SP/RP comp pools. RP ρ stays within 0.364-0.377 and RP RMSE
+    within 1.595-1.605; the per-year winner flips, and starters get
+    slightly worse with split pools. Reliever ranking is limited by
+    reliever volatility, not by role mixing.
+  - **34+ hitters** (n=299). Age weight 3 → 6 or 10. Raw RMSE improves
+    (1.835 → 1.736), but mostly through bias, which the age-bucket
+    corrections already remove. After a held-out scale correction:
+    1.723 (3) / 1.693 (6) / 1.722 (10), with ρ flat. Non-monotone and
+    small, so the weight stays at 3.
 - **Weaknesses.**
   - The comp model over-projects long-horizon WAR by +0.7 to +1.5 over
     10-14 seasons. The hot-deck tails are a likely cause.

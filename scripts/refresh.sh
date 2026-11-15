@@ -140,6 +140,22 @@ fi
       --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" \
       || echo "ingest-injuries-mlb failed (non-fatal); will retry tomorrow"
 
+  # 1e. Roster moves (signings, trades, claims, releases, retirements) from
+  #     the StatsAPI transactions feed. The snapshot applies each player's
+  #     latest move to his org and contract status. Non-fatal.
+  echo "--- ingest-transactions"
+  $PY -m diamond_projections.cli ingest-transactions \
+      || echo "ingest-transactions failed (non-fatal); orgs keep the last-stint team"
+  #     Contract dollars come from saved RosterResource pages. List clubs whose
+  #     page has changed since it was saved; on Mondays, also raise a macOS
+  #     notification so the pages get re-saved (see CLAUDE.md, Phase 3).
+  STALE="$($PY -m diamond_projections.cli contracts-stale 2>/dev/null || true)"
+  echo "$STALE"
+  if [ "$(date +%u)" = "1" ] && echo "$STALE" | grep -q "re-save:"; then
+    CLUBS="$(echo "$STALE" | sed -n 's/.*re-save: \(.*\)):$/\1/p')"
+    osascript -e "display notification \"Re-save RosterResource payroll pages: $CLUBS\" with title \"Diamond Projections\"" 2>/dev/null || true
+  fi
+
   # 2. Recompute MiLBe factors. Cheap and worth doing daily so projections
   #    pick up the latest in-season transitions, even if the in-season
   #    cells are mostly fallback until ~July.

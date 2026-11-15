@@ -141,6 +141,7 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `mlb_model_weight` | number | 0–1. 0 when `model_source = prospect`, 1 when `mlb`. |
 | `model_views` | `{prospect: ModelView, mlb: ModelView}` \| null | Each model's own projection, before weighting. Set only when both models projected the player (a prospect with MLB time); null otherwise and in snapshots built before 2026-11-13. `ModelView` = `{roc_war: Band, war_3yr: Band}`. |
 | `two_way_sides` | `{hitting: ModelView, pitching: ModelView}` \| null | Two-way players only (a season in the last three with ≥100 PA and ≥20 IP; `position = TWP`): each side's own projection. The headline `roc_war`, `war_3yr`, `surplus_m` and trajectory are both sides added draw by draw, so they are not the sum of these bands' quantiles. Null otherwise and in older snapshots. |
+| `latest_move` | `{date, description}` \| null | The player's latest roster move since Sept 1 of the season just played, from the MLB transactions feed (signing, trade, waiver claim, 40-man add, outright, release). A newer move than the saved payroll page also overrides `org` and `contract_status` (a release → `free_agent`; an MLB signing → `guaranteed`, terms not yet ingested). Retired players are dropped from the rankings. null if none. |
 | `p_war2` | number \| null | Prospects only (`status = prospect`): calibrated chance of a 2+ fWAR career, 0–1. It is the share of the player's simulated careers that reach 2 WAR, recalibrated on walk-forward cohorts. null for other players and in older snapshots. |
 
 `Contract`:
