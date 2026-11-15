@@ -16,6 +16,20 @@ interface Props {
   onToggleCompare(id: string): void;
 }
 
+/** Deferred money: FG's note, plus the present value surplus uses. */
+export function Deferrals({ p }: { p: PlayerDetail }) {
+  const c = p.contract;
+  return (
+    <>
+      <dt>Deferred</dt>
+      <dd title="Surplus counts deferred deals at present value (the luxury-tax valuation), not the cash total.">
+        {c.deferrals}
+        {c.guaranteed_remaining_pv_m != null && ` · remaining ${fmtMoney(c.guaranteed_remaining_pv_m)} in present value`}
+      </dd>
+    </>
+  );
+}
+
 function contractLine(p: PlayerDetail): string {
   const c = p.contract;
   if (c.status === "guaranteed" && c.guaranteed_through)
@@ -169,6 +183,15 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
               </dd>
               <dt>Contract</dt>
               <dd>{contractLine(p)}</dd>
+              {p.contract.deferrals && <Deferrals p={p} />}
+              {p.p_war2 != null && (
+                <>
+                  <dt>2+ WAR career</dt>
+                  <dd title="Share of this player's simulated careers that reach 2 fWAR, calibrated on past prospects.">
+                    {Math.round(p.p_war2 * 100)}% chance
+                  </dd>
+                </>
+              )}
               {p.contract.options.length > 0 && (
                 <>
                   <dt>Options</dt>

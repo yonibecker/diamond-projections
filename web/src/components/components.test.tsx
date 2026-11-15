@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { FilterBar } from "./FilterBar";
 import { BandBar } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
-import { ModelViews, SideViews } from "./DetailPanel";
+import { Deferrals, ModelViews, SideViews } from "./DetailPanel";
 import type { FiltersResponse, PlayerDetail, RankingsQuery, TrajectoryResponse } from "@/lib/types";
 
 const options: FiltersResponse = {
@@ -125,5 +125,15 @@ describe("SideViews", () => {
     render(<dl><SideViews p={p} /></dl>);
     expect(screen.getByText("Hitting").nextSibling?.textContent).toMatch(/RoC 12\.1 .*3-yr 7\.5/);
     expect(screen.getByText("Pitching").nextSibling?.textContent).toMatch(/RoC 6\.3 .*3-yr 4\.2/);
+  });
+});
+
+describe("Deferrals", () => {
+  it("lists deferred money and its present value", () => {
+    const p = {
+      contract: { deferrals: "$68 million deferred annually", guaranteed_remaining_pv_m: 322.5 },
+    } as unknown as PlayerDetail;
+    render(<dl><Deferrals p={p} /></dl>);
+    expect(screen.getByText("Deferred").nextSibling?.textContent).toMatch(/\$68 million deferred annually .*present value/);
   });
 });

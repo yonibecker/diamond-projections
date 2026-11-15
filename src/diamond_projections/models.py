@@ -462,6 +462,12 @@ class Contract(Base):
     is_estimate = Column(Boolean, default=False)
     service_time_raw = Column(String)   # "Y.DDD" as published
     service_years = Column(Float)       # Y + DDD/172
+    # Deferred money (2026-11-15). ``cbt_hit`` is FG's TotalCBTHit: the
+    # season's luxury-tax charge, which prices deferrals at present value
+    # (Ohtani: $70M nominal, $46.1M CBT). ``deferral_note`` is FG's long
+    # payroll note when the deal defers money, else null.
+    cbt_hit = Column(Float)
+    deferral_note = Column(String)
     source = Column(String)
     as_of = Column(Date)
 

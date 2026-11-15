@@ -141,6 +141,7 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `mlb_model_weight` | number | 0–1. 0 when `model_source = prospect`, 1 when `mlb`. |
 | `model_views` | `{prospect: ModelView, mlb: ModelView}` \| null | Each model's own projection, before weighting. Set only when both models projected the player (a prospect with MLB time); null otherwise and in snapshots built before 2026-11-13. `ModelView` = `{roc_war: Band, war_3yr: Band}`. |
 | `two_way_sides` | `{hitting: ModelView, pitching: ModelView}` \| null | Two-way players only (a season in the last three with ≥100 PA and ≥20 IP; `position = TWP`): each side's own projection. The headline `roc_war`, `war_3yr`, `surplus_m` and trajectory are both sides added draw by draw, so they are not the sum of these bands' quantiles. Null otherwise and in older snapshots. |
+| `p_war2` | number \| null | Prospects only (`status = prospect`): calibrated chance of a 2+ fWAR career, 0–1. It is the share of the player's simulated careers that reach 2 WAR, recalibrated on walk-forward cohorts. null for other players and in older snapshots. |
 
 `Contract`:
 
@@ -152,6 +153,8 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `aav_m` | number \| null | |
 | `fa_eligible_season` | int \| null | null if already a free agent. |
 | `options` | string[] | e.g. `["2029 club option $18M"]`. |
+| `deferrals` | string \| null | FG's description of deferred money, e.g. "$68 million deferred annually, to be paid 10 years after the contract year". null when none; absent in older snapshots. |
+| `guaranteed_remaining_pv_m` | number \| null | Present value of the remaining guarantee (the luxury-tax valuation of the deferrals). Set only for deals with deferrals; surplus uses it as the cost. `guaranteed_remaining_m` and `aav_m` stay nominal. |
 
 `SurplusBreakdown`:
 

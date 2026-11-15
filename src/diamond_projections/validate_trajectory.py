@@ -197,12 +197,16 @@ def mlb_offset_eval(player_type: str, as_of: int, *, bat, pit, side,
                        anchor_years=(as_of, as_of))
     n_win = min(LAST_YEAR - as_of, HORIZON)
     mean_paths, real_paths, recs, draws = [], [], [], []
+    played_paths, real_played = [], []
     for i, (_, r) in enumerate(q.iterrows()):
         out = model.project(r, n_samples=n_draws, seed=i, return_samples=True)
         if not out:
             continue
         S = out["samples"]
         real = _realized(hist_full, player_type, r["mlbam_id"], as_of + 1, HORIZON)
+        h = hist_full.seasons(player_type, r["mlbam_id"])
+        played_paths.append(out["played_samples"].mean(axis=0))
+        real_played.append([float((as_of + 1 + k) in h) for k in range(HORIZON)])
         mean_paths.append(S.mean(axis=0))
         real_paths.append(real)
         draws.append(np.vstack([S[:, :3].sum(1), S[:, :T.MLB_TILT_WINDOW].sum(1),
@@ -213,7 +217,8 @@ def mlb_offset_eval(player_type: str, as_of: int, *, bat, pit, side,
     logger.info("mlb offset eval %s %d: %d rows in %.0fs", player_type, as_of,
                 len(recs), time.time() - t0)
     return {"frame": pd.DataFrame(recs), "mean_paths": np.array(mean_paths),
-            "real_paths": np.array(real_paths), "n_win": n_win, "draws": np.array(draws)}
+            "real_paths": np.array(real_paths), "n_win": n_win, "draws": np.array(draws),
+            "played_paths": np.array(played_paths), "real_played": np.array(real_played)}
 
 
 # ---------------------------------------------------------------------------
@@ -293,6 +298,31 @@ def fit_mlb_curves(evals: list[dict]) -> list[list[dict]]:
     return out
 
 
+def fit_mlb_p_active_curves(evals: list[dict]) -> list[list[dict]]:
+    """Per (age bucket, offset group): projected share of draws that play
+    that season -> realized share with an MLB line. Same layout and
+    observed-season rule as ``fit_mlb_curves``."""
+    out = []
+    for lo, hi in T.MLB_AGE_BUCKETS:
+        bucket = []
+        for k0, k1 in T.MLB_OFFSET_GROUPS:
+            proj, real = [], []
+            for r in evals:
+                age = r["frame"]["age"].round().to_numpy()
+                m = (age >= lo) & (age <= hi)
+                for k in range(k0, min(k1, _n_observed(r)) + 1):
+                    proj.append(r["played_paths"][m, k - 1])
+                    real.append(r["real_played"][m, k - 1])
+            if proj or not bucket:
+                bucket.append(_fit_curve(np.concatenate(proj) if proj else np.array([]),
+                                         np.concatenate(real) if real else np.array([]),
+                                         MLB_CAL_QUANTILES))
+            else:
+                bucket.append(bucket[-1])
+        out.append(bucket)
+    return out
+
+
 def season_corrected(curves: list | None, means: np.ndarray, age) -> np.ndarray:
     """Corrected per-season means for one player (exact: ``apply_mlb``
     moves each season's draw mean to its target)."""
@@ -337,6 +367,25 @@ def prospect_corrected(r: dict, stack: dict | None, col: int) -> np.ndarray:
                            min_ess=T.PROSPECT_MIN_ESS_SHARE * len(v))
         out[i] = float((w * D[i, col]).sum())
     return out
+
+
+P_CAL_QUANTILES = [0, .5, .7, .8, .85, .9, .93, .95, .97, .98, .99, .995, 1.0]
+
+
+def prospect_p_war2(r: dict, stack: dict) -> tuple[np.ndarray, np.ndarray]:
+    """(raw P(window fWAR >= threshold) per row after the level tilt,
+    realized indicator) over each cohort's observed window."""
+    c = T.Corrections(prospect={"_": stack})
+    gbm = r["frame"]["gbm_career"].to_numpy(float)
+    D = r["draws"]
+    p = np.empty(len(D))
+    for i in range(len(D)):
+        v7, vw = D[i, 1].astype(float), D[i, 2].astype(float)
+        w = T.tilt_weights(v7, c.prospect_target(float(v7.mean()), gbm[i], "_"),
+                           min_ess=T.PROSPECT_MIN_ESS_SHARE * len(v7))
+        p[i] = float((w * (vw >= T.P_WAR2_THRESHOLD)).sum())
+    real = prorate_short_seasons(r["real_paths"], r["first"])[:, :r["n_win"]].sum(1)
+    return p, real >= T.P_WAR2_THRESHOLD
 
 
 def _metrics(pred: np.ndarray, real: np.ndarray) -> dict:
@@ -466,6 +515,23 @@ def analyze(res: dict) -> dict:
                                                "version": label, "cohort": cohort,
                                                **_metrics(pred[m], real[m])})
         prod.mlb[pt] = fit_mlb_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF])
+        # Chance of playing: score each year with curves fit >= GAP years away.
+        for a in MLB_AS_OF:
+            r = res["mlb"][(pt, a)]
+            fit = fit_mlb_p_active_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF
+                                           if abs(b - a) >= MLB_HOLDOUT_GAP])
+            ct = T.Corrections(mlb_p_active={"_": fit})
+            for k in (1, 3, 5):
+                if k > _n_observed(r):
+                    continue
+                raw = r["played_paths"][:, k - 1]
+                cal = np.array([ct.mlb_p_active_targets(r["played_paths"][i, :k], ag, "_")[-1]
+                                for i, ag in enumerate(r["frame"]["age"])])
+                out.setdefault("p_active", []).append({
+                    "type": pt, "as_of": a, "season": f"+{k}", "n": len(raw),
+                    "projected raw": float(raw.mean()), "projected calibrated": float(cal.mean()),
+                    "realized": float(r["real_played"][:, k - 1].mean())})
+        prod.mlb_p_active[pt] = fit_mlb_p_active_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF])
         out["factors"][pt] = {"production": prod.mlb[pt]}
         gray_curves = {a: fit_mlb_curves([res["mlb"][(pt, b)] for b in MLB_AS_OF
                                           if abs(b - a) >= MLB_HOLDOUT_GAP])
@@ -490,6 +556,25 @@ def analyze(res: dict) -> dict:
                         out["calib"][(pt, a, label)] = _calib_table(pred, real)
         prod.prospect[pt] = fit_prospect_stack(list(P.values()))
         out["curves"][pt] = {"loco": loco, "production": prod.prospect[pt]}
+
+        # ---- Chance of a 2+ WAR career: raw draw share, isotonic-calibrated ----
+        from sklearn.metrics import roc_auc_score
+        pw = {a: prospect_p_war2(P[a], loco[a]) for a in PROSPECT_AS_OF}
+        p2rows = []
+        for a, (p, y) in pw.items():
+            oth = [b for b in PROSPECT_AS_OF if b != a]
+            cv = _fit_curve(np.concatenate([pw[b][0] for b in oth]),
+                            np.concatenate([pw[b][1] for b in oth]).astype(float), P_CAL_QUANTILES)
+            cal = np.array([T.Corrections(p_war2={"_": cv}).calibrate_p_war2(v, "_") for v in p])
+            for label, q in (("raw", p), ("calibrated (fit on other years)", cal)):
+                p2rows.append({"type": pt, "as_of": a, "version": label, "n": len(y),
+                               "auc": float(roc_auc_score(y, q)) if 0 < y.sum() < len(y) else float("nan"),
+                               "brier": float(((q - y) ** 2).mean()),
+                               "mean_pred": float(q.mean()), "rate": float(y.mean())})
+        out.setdefault("p_war2", []).extend(p2rows)
+        prod.p_war2[pt] = _fit_curve(np.concatenate([v[0] for v in pw.values()]),
+                                     np.concatenate([v[1] for v in pw.values()]).astype(float),
+                                     P_CAL_QUANTILES)
 
         # ---- Gray-zone ramp ----
         # Each year's sources use corrections fit without that year's
@@ -552,6 +637,17 @@ def methodology_entries(out: dict) -> list[dict]:
                 "note": (f"n={cor['n']}; bias {cor['bias']:+.3f}, Spearman {cor['rho']:.3f}; raw comps "
                          f"RMSE {raw['rmse']:.2f}. Top 5% projected: {top['mean_pred']:.2f} projected vs "
                          f"{top['mean_real']:.2f} realized. No tiers, no scouting grades")})
+        p2 = pd.DataFrame(out.get("p_war2", []))
+        p2 = p2[(p2["type"] == pt) & (p2["version"] != "raw")] if len(p2) else p2
+        if len(p2):
+            ent.append({
+                "label": f"Prospect {pt}s: chance of a {T.P_WAR2_THRESHOLD:g}+ WAR career, AUC "
+                         f"(as-of {'/'.join(str(a) for a in PROSPECT_AS_OF)}, each year held out)",
+                "value": round(float(p2["auc"].mean()), 3),
+                "note": (f"Brier {p2['brier'].mean():.4f}; mean predicted {p2['mean_pred'].mean():.3f} "
+                         f"vs realized {p2['rate'].mean():.3f}. Read off the simulated careers "
+                         "(share reaching the bar), then isotonic-calibrated; outcomes over each "
+                         "cohort's observed window (7-14 seasons)")})
         m = mo[(mo["type"] == pt) & (mo["as_of"] == MLB_CHECK_YEAR) & (mo["cohort"] == "all")]
         if len(m):
             win = m[m["horizon"].str.endswith("-yr") & (m["horizon"] != "next-3")]
@@ -619,6 +715,16 @@ def write_report(summary: dict, out_path: Path) -> None:
         rows.append({"fit": "production (all years)", **c["production"]})
         parts += [f"**{pt}** (realized {W}-yr = intercept + comp × comps' {W}-yr mean "
                   "+ gbm × WAR-regressor career prediction)", "", _md(pd.DataFrame(rows)), ""]
+    if summary.get("p_active"):
+        pa = pd.DataFrame(summary["p_active"])
+        parts += ["## MLB chance of playing (share of draws with an MLB line), each year with "
+                  f"curves fit >= {MLB_HOLDOUT_GAP} seasons away", "",
+                  _md(pa.groupby(["type", "season"])[["projected raw", "projected calibrated",
+                                                     "realized"]].mean().reset_index()), ""]
+    if summary.get("p_war2"):
+        parts += [f"## Prospects: chance of a {T.P_WAR2_THRESHOLD:g}+ WAR career "
+                  "(window = each cohort's observed seasons)", "",
+                  _md(pd.DataFrame(summary["p_war2"])), ""]
     parts += [f"## Prospect {W}-yr calibration by projected bucket", ""]
     for (pt, a, label), df in summary["calib"].items():
         parts += [f"**{pt} / as-of {a} / {label}**", "", _md(df), ""]

@@ -47,6 +47,16 @@ LOG_DIR="$PROJECT_DIR/data/logs"
 mkdir -p "$LOG_DIR"
 LOG_FILE="$LOG_DIR/refresh_${MODE}_${DATE_STAMP}.log"
 
+# Log housekeeping. Every run is tee'd to stdout, which launchd appends to
+# launchd_stdout.log forever (2.2 GB by 2026-11-15). Keep the last 5 MB of
+# the launchd logs once they pass 100 MB, and drop dated logs after 30 days.
+for f in "$LOG_DIR/launchd_stdout.log" "$LOG_DIR/launchd_stderr.log"; do
+  if [ -f "$f" ] && [ "$(wc -c < "$f")" -gt 104857600 ]; then
+    tail -c 5242880 "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+  fi
+done
+find "$LOG_DIR" -name 'refresh_*.log' -mtime +30 -delete 2>/dev/null || true
+
 export PYTHONPATH="$PROJECT_DIR/src:${PYTHONPATH:-}"
 
 # Default to the repo's .venv interpreter when DIAMOND_PYTHON isn't set
@@ -67,9 +77,17 @@ fi
   echo "=== Diamond Projections refresh ($MODE) @ $(date -Iseconds) ==="
 
   # 1. Pull latest season stats (current year only, to be fast).
+  #    Skipped November-February: no MLB/MiLB games, and the pull walks
+  #    ~19.5k players (about 5 h) to find nothing (2026-11-15: every batch
+  #    "0 seasons"). DIAMOND_FORCE_STATS=1 runs it anyway.
   CURRENT_YEAR="$(date +%Y)"
-  echo "--- ingest-stats $CURRENT_YEAR"
-  $PY -m diamond_projections.cli ingest-stats --start "$CURRENT_YEAR" --end "$CURRENT_YEAR"
+  MONTH="$((10#$(date +%m)))"
+  if [ "$MONTH" -ge 3 ] && [ "$MONTH" -le 10 ] || [ "${DIAMOND_FORCE_STATS:-0}" = "1" ]; then
+    echo "--- ingest-stats $CURRENT_YEAR"
+    $PY -m diamond_projections.cli ingest-stats --start "$CURRENT_YEAR" --end "$CURRENT_YEAR"
+  else
+    echo "--- ingest-stats skipped (no games in month $MONTH; DIAMOND_FORCE_STATS=1 to force)"
+  fi
 
   # 1b. Pull current-year Savant Statcast leaderboards (Tier 6B #13).
   #     Cheap CSV pull from Baseball Savant — 2026 rookie-eligibles
