@@ -286,3 +286,50 @@ class TestSurplusValue:
 
     def test_league_minimum_carries_forward(self):
         assert V.league_minimum(2030) == V.LEAGUE_MINIMUM_BY_SEASON[2026]
+
+
+class TestDeferrals:
+    def _rec(self, short=None, long=None):
+        summ = {"MLBAMID": 660271, "ContractId": 4011, "ContractType": "Free Agent",
+                "ContractSummaryPayrollNote": short, "LongContractSummaryPayrollNote": long}
+        return {"contractSummary": summ,
+                "contractYears": [{"Season": 2027, "Type": "GUARANTEED", "Salary": 70_000_000,
+                                   "TotalCBTHit": 46_078_769}]}
+
+    def test_deferral_note_and_cbt_hit_ingested(self):
+        long = "$68 million deferred annually, to be paid 10 years after the contract year"
+        rows, _ = ci.parse_contract_records([self._rec("Deferrals lower AAV", long)], "dodgers", 2027)
+        (r,) = rows
+        assert r["deferral_note"] == long
+        assert r["cbt_hit"] == pytest.approx(46_078_769)
+        assert r["salary"] == pytest.approx(70_000_000)      # cash figure unchanged
+
+    def test_no_deferral_note_without_deferrals(self):
+        rows, _ = ci.parse_contract_records([self._rec("Full no-trade clause", None)], "t", 2027)
+        assert rows[0]["deferral_note"] is None
+
+    def test_short_note_alone_counts(self):
+        assert ci.deferral_note({"ContractSummaryPayrollNote": "Deferrals lower AAV"}) == \
+            "Deferrals lower AAV"
+
+
+def test_contract_fields_report_cash_and_present_value():
+    from diamond_projections.snapshot import contract_fields
+    rows = [ContractYear(season=s, status=V.STATUS_GUARANTEED, salary=46_000_000,
+                         nominal_salary=70_000_000) for s in (2027, 2028)]
+    cf = contract_fields(rows, 2027)
+    assert cf["guaranteed_remaining_m"] == pytest.approx(140.0)     # nominal
+    assert cf["aav_m"] == pytest.approx(70.0)
+    assert cf["guaranteed_remaining_pv_m"] == pytest.approx(92.0)   # present value
+    plain = contract_fields([ContractYear(season=2027, status=V.STATUS_GUARANTEED,
+                                          salary=10_000_000)], 2027)
+    assert plain["guaranteed_remaining_pv_m"] is None
+
+
+def test_deferred_deal_costs_present_value_in_surplus():
+    war = {2027: 5.0}
+    pv = surplus_value(war, [ContractYear(2027, V.STATUS_GUARANTEED, salary=46_000_000,
+                                          nominal_salary=70_000_000)], start_season=2027)
+    cash = surplus_value(war, [ContractYear(2027, V.STATUS_GUARANTEED, salary=70_000_000)],
+                         start_season=2027)
+    assert pv.point == pytest.approx(cash.point + 24.0)   # $70M cash vs $46M present value

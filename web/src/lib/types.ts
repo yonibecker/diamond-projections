@@ -167,6 +167,17 @@ export interface Contract {
   fa_eligible_season: number | null;
   /** Club/player/vesting options remaining, human-readable. Empty if none. */
   options: string[];
+  /**
+   * Deferred money, as FG describes it (e.g. "$68 million deferred annually,
+   * to be paid 10 years after the contract year"), or null. Absent in older
+   * snapshots.
+   */
+  deferrals?: string | null;
+  /**
+   * Present value of the remaining guarantee, $M, for deals that defer
+   * money (luxury-tax valuation). Surplus uses it as the cost. Otherwise null.
+   */
+  guaranteed_remaining_pv_m?: number | null;
 }
 
 export interface SurplusBreakdown {
@@ -210,6 +221,12 @@ export interface PlayerDetail extends RankingRow {
    * and surplus are their sum. Absent in older snapshots.
    */
   two_way_sides?: { hitting: ModelView; pitching: ModelView } | null;
+  /**
+   * Prospects only: calibrated chance of a 2+ fWAR career (the share of
+   * simulated careers reaching 2 WAR). null for other players; absent in
+   * older snapshots.
+   */
+  p_war2?: number | null;
 }
 
 export interface ModelView {

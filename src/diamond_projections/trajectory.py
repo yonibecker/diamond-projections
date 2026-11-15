@@ -303,6 +303,9 @@ PROSPECT_CORRECTION_METHOD = "war_stack"
 # 1,000). Without it, a prospect whose comps almost never reached MLB (all
 # 7-yr sums ~0) got every draw on his one outlier comp (p10 = p90 = 19.3).
 PROSPECT_MIN_ESS_SHARE = 0.05
+# "Chance of a 2+ WAR career" (prospects): the old MLBer bar, read off the
+# draws instead of a tier classifier, then calibrated (``p_war2`` curve).
+P_WAR2_THRESHOLD = 2.0
 
 
 def offset_group_index(k: int) -> int:
@@ -382,6 +385,15 @@ def tilt_weights(v: np.ndarray, target: float, min_ess: float = 0.0) -> np.ndarr
     return w
 
 
+def _prob_curve(c: dict) -> tuple[np.ndarray, np.ndarray]:
+    """A probability curve's knots, pinned at (0, 0) and, if it stops short
+    of 1, at (1, 1)."""
+    xs, ys = np.r_[0.0, c["x"]], np.r_[0.0, c["y"]]
+    if xs[-1] < 1.0:
+        xs, ys = np.r_[xs, 1.0], np.r_[ys, max(1.0, float(ys[-1]))]
+    return xs, ys
+
+
 @dataclass
 class Corrections:
     """Walk-forward scale corrections (fit by ``validate_trajectory``).
@@ -404,6 +416,32 @@ class Corrections:
     prospect: dict = field(default_factory=dict)
     mlb: dict = field(default_factory=dict)
     player_type: str = "hitter"
+    # ``p_war2[pt]``: isotonic curve from the raw share of draws with
+    # >= P_WAR2_THRESHOLD career fWAR to the realized rate (prospects).
+    p_war2: dict = field(default_factory=dict)
+    # ``mlb_p_active[pt][age bucket][offset group]``: projected share of
+    # draws that play that season -> realized share (MLB model ran ~5 pts
+    # high by year 3). Applied by trimming played draws to zero WAR.
+    mlb_p_active: dict = field(default_factory=dict)
+
+    def mlb_p_active_targets(self, p: np.ndarray, age,
+                             player_type: str | None = None) -> np.ndarray | None:
+        c = self.mlb_p_active.get(player_type or self.player_type)
+        if not c:
+            return None
+        cb = c[age_bucket_index(age)]
+        out = []
+        for k, v in enumerate(p):
+            xs, ys = _prob_curve(cb[offset_group_index(k + 1)])
+            out.append(float(np.clip(np.interp(v, xs, ys), 0.0, 1.0)))
+        return np.array(out)
+
+    def calibrate_p_war2(self, p: float, player_type: str | None = None) -> float:
+        c = self.p_war2.get(player_type or self.player_type)
+        if not c:
+            return float(p)
+        xs, ys = _prob_curve(c)
+        return float(np.clip(np.interp(p, xs, ys), 0.0, 1.0))
 
     def mlb_season_targets(self, means: np.ndarray, age,
                            player_type: str | None = None) -> np.ndarray | None:
@@ -418,11 +456,30 @@ class Corrections:
 
     def apply_mlb(self, S: np.ndarray, PL: np.ndarray, age, rng: np.random.Generator | None = None,
                   player_type: str | None = None):
-        """Rescale anchor-aligned MLB draws (column 0 = anchor + 1) season
-        by season. ``rng`` is unused (kept for the call signature)."""
+        """Correct anchor-aligned MLB draws (column 0 = anchor + 1) season
+        by season.
+
+        1. WAR targets come from the untrimmed per-season means (what the
+           WAR curves were fit on).
+        2. Where the projected share of played draws is above its calibrated
+           rate, a random subset of played draws becomes a missed season
+           (0 WAR, not played). It never adds playing time.
+        3. Each season is rescaled to its WAR target (``rescale_season``).
+        """
         targets = self.mlb_season_targets(S.mean(axis=0), age, player_type)
         if targets is None:
             return S, PL
+        S, PL = S.copy(), PL.copy()
+        pa = self.mlb_p_active_targets(PL.mean(axis=0), age, player_type)
+        if pa is not None:
+            rng = rng if rng is not None else np.random.default_rng(0)
+            for k in range(S.shape[1]):
+                on = np.flatnonzero(PL[:, k] > 0)
+                n_off = int(round((PL[:, k].mean() - pa[k]) * len(PL)))
+                if n_off > 0 and len(on):
+                    off = rng.choice(on, size=min(n_off, len(on)), replace=False)
+                    PL[off, k] = 0.0
+                    S[off, k] = 0.0
         out = np.column_stack([rescale_season(S[:, k], PL[:, k], targets[k])
                                for k in range(S.shape[1])])
         return out, PL
@@ -445,7 +502,7 @@ class Corrections:
         return S[idx], PL[idx]
 
     def for_type(self, player_type: str) -> "Corrections":
-        return Corrections(self.prospect, self.mlb, player_type)
+        return Corrections(self.prospect, self.mlb, player_type, self.p_war2, self.mlb_p_active)
 
     def to_json(self) -> dict:
         def r(a):
@@ -459,7 +516,14 @@ class Corrections:
                             "offset_groups": [list(g) for g in MLB_OFFSET_GROUPS],
                             "curves": [[{"x": r(c["x"]), "y": r(c["y"])} for c in bucket]
                                        for bucket in v]}
-                        for k, v in self.mlb.items()}}
+                        for k, v in self.mlb.items()},
+                "p_war2": {k: {"threshold": P_WAR2_THRESHOLD, "x": r(v["x"]), "y": r(v["y"])}
+                           for k, v in self.p_war2.items()},
+                "mlb_p_active": {k: {"age_buckets": [list(b) for b in MLB_AGE_BUCKETS],
+                                     "offset_groups": [list(g) for g in MLB_OFFSET_GROUPS],
+                                     "curves": [[{"x": r(c["x"]), "y": r(c["y"])} for c in bucket]
+                                                for bucket in v]}
+                                 for k, v in self.mlb_p_active.items()}}
 
     @classmethod
     def from_json(cls, d: dict | None) -> "Corrections":
@@ -487,7 +551,19 @@ class Corrections:
                                  "rerun validate-trajectory")
             mlb[k] = [[{"x": np.asarray(c["x"]), "y": np.asarray(c["y"])} for c in bucket]
                       for bucket in v["curves"]]
-        return cls(pros, mlb)
+        p2 = {k: {"x": np.asarray(v["x"]), "y": np.asarray(v["y"])}
+              for k, v in (d.get("p_war2") or {}).items() if v}
+        pa = {}
+        for k, v in (d.get("mlb_p_active") or {}).items():
+            if not v:
+                continue
+            if ([tuple(b) for b in v["age_buckets"]] != list(MLB_AGE_BUCKETS)
+                    or [tuple(g) for g in v["offset_groups"]] != list(MLB_OFFSET_GROUPS)):
+                raise ValueError("mlb_p_active curves fit for a different bucket layout; "
+                                 "rerun validate-trajectory")
+            pa[k] = [[{"x": np.asarray(c["x"]), "y": np.asarray(c["y"])} for c in bucket]
+                     for bucket in v["curves"]]
+        return cls(pros, mlb, "hitter", p2, pa)
 
 
 def calibration_curve(x, y, p: float) -> float:

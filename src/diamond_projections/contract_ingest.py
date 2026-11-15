@@ -234,6 +234,21 @@ def _arb_year_for(raw_type: str, fg_arb_year, service_years: float | None,
     return max(1, min(4, int(entering) - 2))
 
 
+def deferral_note(summ: dict) -> str | None:
+    """FG's long payroll note when the contract defers money, else None.
+
+    FG flags deferrals in ``ContractSummaryPayrollNote`` ("Deferrals lower
+    AAV") and spells them out in ``LongContractSummaryPayrollNote`` ("$68
+    million deferred annually, to be paid 10 years after the contract
+    year"). Either note mentioning a deferral counts.
+    """
+    short = summ.get("ContractSummaryPayrollNote") or ""
+    long = summ.get("LongContractSummaryPayrollNote") or ""
+    if "defer" not in (short + " " + long).lower():
+        return None
+    return (long or short).strip() or None
+
+
 def parse_contract_records(records: list[dict], team: str,
                            page_season: int | None) -> tuple[list[dict], Counter]:
     """Flatten FG records into ``contracts`` row dicts.
@@ -252,6 +267,7 @@ def parse_contract_records(records: list[dict], team: str,
             continue
         svc_raw = summ.get("servicetime") or summ.get("servicetimeFallback")
         svc = V.parse_service_time(svc_raw)
+        deferral = deferral_note(summ)
         for y in r["contractYears"]:
             raw_type = (y.get("Type") or "").strip()
             mapped = _TYPE_MAP.get(raw_type.upper())
@@ -294,6 +310,9 @@ def parse_contract_records(records: list[dict], team: str,
                 "is_estimate": bool(y.get("isEstimate")),
                 "service_time_raw": str(svc_raw) if svc_raw is not None else None,
                 "service_years": svc,
+                "cbt_hit": (float(y["TotalCBTHit"])
+                            if y.get("TotalCBTHit") is not None else None),
+                "deferral_note": deferral,
                 "source": SOURCE,
             })
     return rows, skipped

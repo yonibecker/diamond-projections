@@ -515,3 +515,25 @@ def test_tilt_ess_floor_prevents_collapse():
     w = T.tilt_weights(v, 25.0, min_ess=50)
     assert 1 / (w ** 2).sum() == pytest.approx(50, rel=0.02)
     assert (w * v).sum() < 19.0
+
+
+def test_p_war2_calibration_roundtrip_and_bounds():
+    c = T.Corrections(p_war2={"hitter": {"x": np.array([0.1, 0.5]), "y": np.array([0.05, 0.4])}})
+    c2 = T.Corrections.from_json(json.loads(json.dumps(c.to_json())))
+    assert c2.calibrate_p_war2(0.5, "hitter") == pytest.approx(0.4)
+    assert c2.calibrate_p_war2(0.05, "hitter") == pytest.approx(0.025)   # toward (0, 0)
+    assert 0.0 <= c2.calibrate_p_war2(1.0, "hitter") <= 1.0
+    assert c2.calibrate_p_war2(0.3, "pitcher") == pytest.approx(0.3)     # no curve: raw
+
+
+def test_apply_mlb_trims_playing_time_and_keeps_war_target():
+    ident = {"x": np.array([0.1, 10.0]), "y": np.array([0.1, 10.0])}
+    half = {"x": np.array([0.2, 1.0]), "y": np.array([0.1, 0.5])}     # plays half as often
+    c = T.Corrections(mlb={"hitter": [[ident] * G] * 3},
+                      mlb_p_active={"hitter": [[half] * G] * 3}, player_type="hitter")
+    S = np.full((1000, HORIZON), 2.0)
+    PL = np.ones((1000, HORIZON))
+    S2, PL2 = c.apply_mlb(S, PL, 27, np.random.default_rng(0))
+    assert PL2.mean(axis=0) == pytest.approx(np.full(HORIZON, 0.5))
+    assert S2.mean(axis=0) == pytest.approx(S.mean(axis=0))          # WAR target unchanged
+    assert (S2[PL2 == 0] == 0).all()                                   # missed seasons are 0 WAR

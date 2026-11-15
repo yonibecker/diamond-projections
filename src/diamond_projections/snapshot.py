@@ -48,7 +48,7 @@ from diamond_projections.mlb_features import HORIZON, RETIRED_GAP, classify_play
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "3.0.0"
+MODEL_VERSION = "4.0.0"
 API_VERSION = "v1"
 WAR_RATE_M = V.DOLLARS_PER_WAR / 1e6
 COMPS_STORED = 30
@@ -225,7 +225,13 @@ def contract_fields(rows: list[V.ContractYear], first_season: int) -> dict:
         elif c.status == V.STATUS_OPT_OUT:
             opts.append(f"{c.season} opt-out")
     first_opt = next((c for c in fut if c.status in OPTION_LABEL), None)
-    guaranteed = sum(c.salary or 0.0 for c in guar) + (first_opt.buyout if first_opt else 0.0)
+    def cash(c):
+        return c.nominal_salary if c.nominal_salary is not None else (c.salary or 0.0)
+
+    buyout = first_opt.buyout if first_opt else 0.0
+    guaranteed = sum(cash(c) for c in guar) + buyout
+    deferred = any(c.nominal_salary is not None for c in guar)
+    guaranteed_pv = sum(c.salary or 0.0 for c in guar) + buyout
     fa = next((c.season for c in fut if c.status == V.STATUS_FREE_AGENT), None)
     if fa is None and fut:
         fa = max(c.season for c in fut) + 1
@@ -244,7 +250,10 @@ def contract_fields(rows: list[V.ContractYear], first_season: int) -> dict:
         "status": status,
         "guaranteed_remaining_m": round(guaranteed / 1e6, 2),
         "guaranteed_through": max(c.season for c in guar) if guar else None,
-        "aav_m": round(float(np.mean([c.salary or 0.0 for c in guar])) / 1e6, 2) if guar else None,
+        "aav_m": round(float(np.mean([cash(c) for c in guar])) / 1e6, 2) if guar else None,
+        # Present value of the remaining guarantee, only for deals that
+        # defer money; surplus uses these figures as the cost.
+        "guaranteed_remaining_pv_m": round(guaranteed_pv / 1e6, 2) if deferred else None,
         "fa_eligible_season": None if status == "free_agent" else fa,
         "options": opts,
     }
@@ -358,6 +367,13 @@ class Inputs:
         except Exception:  # noqa: BLE001
             self.parent_map = {}
 
+    def deferral_note(self, mlbam) -> str | None:
+        if mlbam is None or pd.isna(mlbam) or "deferral_note" not in self.contracts:
+            return None
+        d = self.contracts[(self.contracts["mlb_id"] == int(mlbam))
+                           & self.contracts["deferral_note"].notna()]
+        return None if d.empty else str(d.sort_values("season").iloc[-1]["deferral_note"])
+
     def contract_rows(self, mlbam) -> list[V.ContractYear]:
         if mlbam is None or pd.isna(mlbam):
             return []
@@ -367,11 +383,19 @@ class Inputs:
                                   ascending=[True, False]).iterrows():
             if c["season"] in out:
                 continue
+            salary = None if pd.isna(c["salary"]) else float(c["salary"])
+            nominal = None
+            cbt = c.get("cbt_hit")
+            if (isinstance(c.get("deferral_note"), str) and salary is not None
+                    and cbt is not None and not pd.isna(cbt)
+                    and c["status"] == V.STATUS_GUARANTEED):
+                # Deferred deal: surplus costs the present value (CBT hit).
+                nominal, salary = salary, float(cbt)
             out[int(c["season"])] = V.ContractYear(
-                season=int(c["season"]), status=c["status"],
-                salary=None if pd.isna(c["salary"]) else float(c["salary"]),
+                season=int(c["season"]), status=c["status"], salary=salary,
                 buyout=0.0 if pd.isna(c["option_buyout"]) else float(c["option_buyout"]),
-                arb_year=None if pd.isna(c["arb_year"]) else int(c["arb_year"]))
+                arb_year=None if pd.isna(c["arb_year"]) else int(c["arb_year"]),
+                nominal_salary=nominal)
         return [out[s] for s in sorted(out)]
 
 
@@ -672,11 +696,13 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             if draws is None:
                 continue
             views = model_views(pros, mlbd)
+            raw_p2 = float((draws[0].sum(axis=1) >= T.P_WAR2_THRESHOLD).mean())
             recs.append({"key": p["key"], "player_id": p["player_id"], "mlbam": mlbam,
                          "player_type": pt, "routing": p["routing"],
                          "in_prospect_table": p["in_prospect_table"], "mlb_vol": mv,
                          "w": w, "S": draws[0], "PL": draws[1], "row": row,
                          "views": views,
+                         "p_war2": cor.calibrate_p_war2(raw_p2),
                          "qrow": qr,
                          "proj_p": proj_p, "proj_m": proj_m, "pid_draft": pid_draft,
                          "model": model})
@@ -787,8 +813,12 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         contract_status, org = "free_agent", None
     if cf is None:
         cf = {"status": contract_status, "guaranteed_remaining_m": 0.0, "guaranteed_through": None,
-              "aav_m": None, "fa_eligible_season": None, "options": []}
+              "aav_m": None, "guaranteed_remaining_pv_m": None, "fa_eligible_season": None,
+              "options": []}
     cf["status"] = contract_status
+    # FG's note on deferred money ("$68 million deferred annually, ..."),
+    # listed even when no remaining season is affected.
+    cf["deferrals"] = inp.deferral_note(mlbam) if contract else None
 
     # --- service / status ---
     srv_rows = inp.contracts[(inp.contracts["mlb_id"] == mlbam) & inp.contracts["service_years"].notna()] \
@@ -879,6 +909,9 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         "mlb_model_weight": round(float(w), 3),
         "model_views": rec.get("views"),
         "two_way_sides": rec.get("sides"),
+        # Prospects only: calibrated chance of a 2+ WAR career, read off the draws.
+        "p_war2": (round(float(rec["p_war2"]), 3)
+                   if status == "prospect" and rec.get("p_war2") is not None else None),
     }
     return {"row": row, "detail_extra": detail_extra, "past": past, "projected": projected,
             "comps": comps, "comps_k": comps_k, "player_id": pid, "mlbam": mlbam,

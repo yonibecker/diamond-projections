@@ -303,6 +303,9 @@ class ContractYear:
     salary: float | None = None
     buyout: float = 0.0
     arb_year: int | None = None
+    # Deals with deferred money: ``salary`` is the season's present-value
+    # cost (FG's CBT hit) and ``nominal_salary`` the cash figure.
+    nominal_salary: float | None = None
 
     def __post_init__(self):
         if self.status not in CONTRACT_STATUSES:
