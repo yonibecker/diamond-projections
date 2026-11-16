@@ -178,10 +178,13 @@ snapshot. Run instructions and env vars are in the README "API" section.
 - **`/teams/<ORG>`** (`TeamView`, `GET /teams/{org}`): summary tiles, the
   projected roster grouped Lineup / Rotation / Bullpen by position, and the
   top 30 prospects.
-- **`/trade?a=…&b=…`** (`TradeView`): players each side receives (up to 12),
-  from `/players/{id}`. Totals add means (expectations add; quantiles
-  don't, so ranges stay per player). The verdict is the net surplus, with
-  next-3 and RoC WAR edges. Surplus is club-agnostic: controlled seasons at
+- **`/trade?t1=<ORG>&t2=<ORG>&a=…&b=…`** (`TradeView`): pick two teams
+  (2026-11-16; it was "Side A/B" at first), then the players each team sends
+  (up to 12), searched within that organization; an empty search lists the
+  club's most valuable players. Each team receives what the other sends;
+  changing a team clears its list. Players come from `/players/{id}`. Totals add means (expectations add; quantiles
+  don't, so ranges stay per player). The verdict names the team that gains
+  surplus, with next-3 and RoC WAR edges. Surplus is club-agnostic: controlled seasons at
   $8M/WAR, so a free agent's is $0.
 - **Export CSV** (Rankings filter bar, `lib/csv.ts`): pages `/rankings`
   1,000 rows at a time with the current filters and sort.
