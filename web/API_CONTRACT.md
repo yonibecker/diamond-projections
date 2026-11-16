@@ -367,6 +367,7 @@ the same names, so a shared URL reproduces the view:
 backend never sees those two.
 
 Other pages: `/teams` (org totals), `/teams/<ORG>` (team page) and
-`/trade?a=<id>,…&b=<id>,…` (players each side receives, up to 12 a side).
+`/trade?t1=<ORG>&t2=<ORG>&a=<id>,…&b=<id>,…` (two teams and the players
+each sends, up to 12 a side).
 The Rankings "Export CSV" button pages through `/rankings` with the current
 filters and sort, 1,000 rows at a time.

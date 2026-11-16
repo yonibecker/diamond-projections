@@ -822,6 +822,14 @@ table.grid td.num .sub { font-family: var(--font-mono); }
 .note { font-size: 11px; color: var(--fg-mute); margin-top: 8px; }
 .trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
 .trade-side .section-title { margin-top: 0; }
+.team-pick { display: block; margin-bottom: 14px; }
+.team-pick .section-title { margin-bottom: 6px; }
+.team-pick select {
+  width: 100%; height: 34px; padding: 0 10px; font-size: 13px; font-weight: 600;
+  background: var(--bg-elev); border: 1px solid var(--border); border-radius: 4px; color: var(--fg);
+}
+.team-pick select:focus-visible { border-color: var(--accent); outline: none; }
+.trade-empty { font-size: 12px; margin: 4px 0 0; }
 .trade-search { position: relative; margin-bottom: 8px; }
 .search.wide { width: 100%; box-sizing: border-box; height: 32px; }
 .trade-hits {

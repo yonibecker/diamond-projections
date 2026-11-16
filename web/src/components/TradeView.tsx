@@ -4,24 +4,34 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { useResource } from "@/lib/hooks";
+import { useFilters, useResource } from "@/lib/hooks";
 import type { PlayerDetail, RankingRow } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { fmtMoney, fmtWar } from "@/lib/format";
-import { Avatar, OrgLabel } from "./bits";
+import { Avatar } from "./bits";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
 
 type Side = "a" | "b";
 const SIDES: Side[] = ["a", "b"];
+const TEAM_PARAM: Record<Side, string> = { a: "t1", b: "t2" };
 const MAX_PER_SIDE = 12;
 
 const ids = (v: string | null) => (v ?? "").split(",").filter(Boolean).slice(0, MAX_PER_SIDE);
 
-function writeUrl(next: Record<Side, string[]>) {
+interface TradeState {
+  team: Record<Side, string | null>;
+  /** Players each team sends (from its own organization). */
+  sends: Record<Side, string[]>;
+}
+
+function writeUrl(next: TradeState) {
   const sp = new URLSearchParams(window.location.search);
   for (const s of SIDES) {
-    if (next[s].length) sp.set(s, next[s].join(","));
+    const t = next.team[s];
+    if (t) sp.set(TEAM_PARAM[s], t);
+    else sp.delete(TEAM_PARAM[s]);
+    if (next.sends[s].length) sp.set(s, next.sends[s].join(","));
     else sp.delete(s);
   }
   const qs = sp.toString().replace(/%2C/gi, ",");
@@ -47,18 +57,21 @@ function totals(ps: PlayerDetail[]): Totals {
   );
 }
 
-function Search({ onAdd, exclude }: { onAdd: (r: RankingRow) => void; exclude: Set<string> }) {
+function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) => void; exclude: Set<string> }) {
   const [q, setQ] = useState("");
+  const [focused, setFocused] = useState(false);
   const [hits, setHits] = useState<RankingRow[]>([]);
   useEffect(() => {
     const term = q.trim();
-    if (term.length < 2) {
+    if (!focused && !term) {
       setHits([]);
       return;
     }
     let live = true;
     const t = setTimeout(() => {
-      api.rankings({ q: term, limit: 8 }).then(
+      // With no search text, list the club's most valuable players.
+      const query = term.length >= 2 ? { q: term, org: [org], limit: 8 } : { org: [org], sort: "surplus" as const, limit: 8 };
+      api.rankings(query).then(
         (r) => live && setHits(r.items),
         () => live && setHits([]),
       );
@@ -67,17 +80,19 @@ function Search({ onAdd, exclude }: { onAdd: (r: RankingRow) => void; exclude: S
       live = false;
       clearTimeout(t);
     };
-  }, [q]);
+  }, [q, org, focused]);
   const shown = hits.filter((h) => !exclude.has(h.id));
   return (
     <div className="trade-search">
       <label className="search wide">
-        <span className="sr-only">Add a player</span>
+        <span className="sr-only">Add a player this team sends</span>
         <input
           type="search"
-          placeholder="Add a player…"
+          placeholder="Search this organization…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setTimeout(() => setFocused(false), 150)}
           autoComplete="off"
           spellCheck={false}
           onKeyDown={(e) => {
@@ -85,16 +100,18 @@ function Search({ onAdd, exclude }: { onAdd: (r: RankingRow) => void; exclude: S
               onAdd(shown[0]);
               setQ("");
             }
+            if (e.key === "Escape") (e.target as HTMLInputElement).blur();
           }}
         />
       </label>
-      {shown.length > 0 && (
+      {(focused || q.trim()) && shown.length > 0 && (
         <ul className="trade-hits" role="listbox">
           {shown.map((h) => (
             <li key={h.id}>
               <button
                 role="option"
                 aria-selected={false}
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onAdd(h);
                   setQ("");
@@ -102,7 +119,7 @@ function Search({ onAdd, exclude }: { onAdd: (r: RankingRow) => void; exclude: S
               >
                 <span>{h.name}</span>
                 <span className="dim">
-                  {h.position} · {h.org ?? "FA"} · {fmtWar(h.age)}
+                  {h.position} · {h.level} · {fmtWar(h.age)}
                 </span>
                 <span className="mono">{fmtMoney(h.surplus_m.mean)}</span>
               </button>
@@ -116,6 +133,10 @@ function Search({ onAdd, exclude }: { onAdd: (r: RankingRow) => void; exclude: S
 
 function SideCard({
   side,
+  team,
+  teams,
+  otherTeam,
+  onTeam,
   players,
   loading,
   onAdd,
@@ -123,6 +144,10 @@ function SideCard({
   exclude,
 }: {
   side: Side;
+  team: string | null;
+  teams: { value: string; label: string }[];
+  otherTeam: string | null;
+  onTeam: (org: string | null) => void;
   players: PlayerDetail[];
   loading: boolean;
   onAdd: (r: RankingRow) => void;
@@ -130,13 +155,34 @@ function SideCard({
   exclude: Set<string>;
 }) {
   const t = totals(players);
+  const name = teams.find((o) => o.value === team)?.label;
   return (
     <section className="trade-side">
-      <h2 className="section-title">
-        Side {side.toUpperCase()} receives <span className="aside">{players.length} players</span>
-      </h2>
-      <Search onAdd={onAdd} exclude={exclude} />
-      {loading && !players.length && <p className="dim">Loading…</p>}
+      <label className="team-pick">
+        <span className="section-title">Team {side === "a" ? 1 : 2}</span>
+        <select value={team ?? ""} onChange={(e) => onTeam(e.target.value || null)}>
+          <option value="">Select a team…</option>
+          {teams.map((o) => (
+            <option key={o.value} value={o.value} disabled={o.value === otherTeam}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {team ? (
+        <>
+          <h2 className="section-title">
+            {name} send{" "}
+            <span className="aside">
+              {players.length} player{players.length === 1 ? "" : "s"}
+            </span>
+          </h2>
+          <Search org={team} onAdd={onAdd} exclude={exclude} />
+        </>
+      ) : (
+        <p className="dim trade-empty">Pick a team, then add the players it sends.</p>
+      )}
+      {loading && !players.length && team && <p className="dim">Loading…</p>}
       {players.length > 0 && (
         <table className="grid trade">
           <thead>
@@ -158,7 +204,7 @@ function SideCard({
                     <span>
                       {p.name}
                       <span className="sub">
-                        {p.position} · <OrgLabel org={p.org} logo={p.org_logo_url} /> · {fmtWar(p.age)}
+                        {p.position} · {p.level} · {fmtWar(p.age)}
                       </span>
                     </span>
                   </Link>
@@ -204,22 +250,37 @@ function SideCard({
   );
 }
 
-/** Trade evaluator: what each side receives, valued with the same projections as the rankings. */
+/** Trade evaluator: pick two teams and the players each sends, valued with the rankings' projections. */
 export function TradeView() {
   const sp = useSearchParams();
-  const sel = useMemo<Record<Side, string[]>>(() => ({ a: ids(sp.get("a")), b: ids(sp.get("b")) }), [sp]);
-  const all = [...sel.a, ...sel.b];
+  const state = useMemo<TradeState>(
+    () => ({
+      team: { a: sp.get(TEAM_PARAM.a)?.toUpperCase() || null, b: sp.get(TEAM_PARAM.b)?.toUpperCase() || null },
+      sends: { a: ids(sp.get("a")), b: ids(sp.get("b")) },
+    }),
+    [sp],
+  );
+  const { data: options } = useFilters();
+  const teams = useMemo(() => (options?.orgs ?? []).filter((o) => o.value !== "FA"), [options]);
+  const teamName = (s: Side) => teams.find((o) => o.value === state.team[s])?.label ?? state.team[s] ?? "";
+
+  const all = [...state.sends.a, ...state.sends.b];
   const key = all.length ? `trade:${[...all].sort().join(",")}` : null;
   const { data, loading, error } = useResource(key, () => Promise.all(all.map((id) => api.player(id))));
   const byId = useMemo(() => new Map((data ?? []).map((p) => [p.id, p])), [data]);
-  const players = (s: Side) => sel[s].map((id) => byId.get(id)).filter((p): p is PlayerDetail => !!p);
+  const players = (s: Side) => state.sends[s].map((id) => byId.get(id)).filter((p): p is PlayerDetail => !!p);
   const exclude = new Set(all);
 
-  const update = (s: Side, next: string[]) => writeUrl({ ...sel, [s]: next });
-  const ta = totals(players("a"));
-  const tb = totals(players("b"));
-  const net = { surplus: ta.surplus - tb.surplus, war3: ta.war3 - tb.war3, roc: ta.roc - tb.roc };
-  const ready = sel.a.length > 0 && sel.b.length > 0 && !!data;
+  const update = (patch: Partial<TradeState>) => writeUrl({ ...state, ...patch });
+  const setTeam = (s: Side, org: string | null) =>
+    update({ team: { ...state.team, [s]: org }, sends: { ...state.sends, [s]: [] } });
+
+  // Team 1 receives what team 2 sends, and vice versa.
+  const sendA = totals(players("a"));
+  const sendB = totals(players("b"));
+  const net = { surplus: sendB.surplus - sendA.surplus, war3: sendB.war3 - sendA.war3, roc: sendB.roc - sendA.roc };
+  const ready = !!state.team.a && !!state.team.b && state.sends.a.length > 0 && state.sends.b.length > 0 && !!data;
+  const winner = (x: number) => teamName(x >= 0 ? "a" : "b");
 
   return (
     <>
@@ -228,9 +289,9 @@ export function TradeView() {
         <header className="page-head">
           <h1>Trade evaluator</h1>
           <p className="lede">
-            Add the players each side receives. Totals add each player&rsquo;s expected value (the mean of his simulated
-            careers); the p10&ndash;p90 ranges are per player and are not summed. Surplus counts only seasons the
-            receiving club controls, at $8M per WAR.
+            Pick two teams and the players each one sends. Each team receives what the other sends. Totals add each
+            player&rsquo;s expected value (the mean of his simulated careers); the p10&ndash;p90 ranges are per player
+            and are not summed. Surplus counts only seasons the acquiring club controls, at $8M per WAR.
           </p>
         </header>
         {error && <div className="error-box">Couldn’t load players: {error.message}</div>}
@@ -240,28 +301,34 @@ export function TradeView() {
               <strong>Even on surplus value.</strong>
             ) : (
               <strong>
-                Side {net.surplus > 0 ? "A" : "B"} gains {fmtMoney(Math.abs(net.surplus)).replace(/^[+−]/, "")} in
-                surplus value.
+                {winner(net.surplus)} gain {fmtMoney(Math.abs(net.surplus)).replace(/^[+−]/, "")} in surplus value.
               </strong>
             )}
             <span className="dim">
-              Next 3 years: Side {net.war3 >= 0 ? "A" : "B"} +{fmtWar(Math.abs(net.war3))} WAR · Rest of career: Side{" "}
-              {net.roc >= 0 ? "A" : "B"} +{fmtWar(Math.abs(net.roc))} WAR
+              Next 3 years: {winner(net.war3)} +{fmtWar(Math.abs(net.war3))} WAR · Rest of career: {winner(net.roc)} +
+              {fmtWar(Math.abs(net.roc))} WAR
             </span>
           </div>
         )}
         <div className="trade-cols">
-          {SIDES.map((s) => (
-            <SideCard
-              key={s}
-              side={s}
-              players={players(s)}
-              loading={loading}
-              exclude={exclude}
-              onAdd={(r) => update(s, [...sel[s], r.id].slice(0, MAX_PER_SIDE))}
-              onRemove={(id) => update(s, sel[s].filter((x) => x !== id))}
-            />
-          ))}
+          {SIDES.map((s) => {
+            const other: Side = s === "a" ? "b" : "a";
+            return (
+              <SideCard
+                key={s}
+                side={s}
+                team={state.team[s]}
+                teams={teams}
+                otherTeam={state.team[other]}
+                onTeam={(org) => setTeam(s, org)}
+                players={players(s)}
+                loading={loading}
+                exclude={exclude}
+                onAdd={(r) => update({ sends: { ...state.sends, [s]: [...state.sends[s], r.id].slice(0, MAX_PER_SIDE) } })}
+                onRemove={(id) => update({ sends: { ...state.sends, [s]: state.sends[s].filter((x) => x !== id) } })}
+              />
+            );
+          })}
         </div>
       </main>
       <KeyboardBar showKeys={false} />
