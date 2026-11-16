@@ -1098,11 +1098,40 @@ def _pool_meta(recs, inp: Inputs, feats: dict) -> dict:
             "n_mlb_rows": int(sum(seen.values())), "n_prospect_rows": int(n_pros)}
 
 
+# A history row is written when a mean moves at least this much (or the
+# player is new, or the model version changed). See PlayerProjectionHistory.
+HISTORY_WAR_STEP = 0.1
+HISTORY_SURPLUS_STEP = 0.5
+
+
+def history_rows(snap_id: int, as_of: date, model_version: str, proj_rows: list[dict],
+                 last: dict[str, tuple]) -> list[dict]:
+    """``player_projection_history`` rows for the players whose projection
+    moved since their last stored row. ``last`` maps player_key ->
+    (roc_mean, war3_mean, surplus_mean, model_version)."""
+    out = []
+    for r in proj_rows:
+        prev = last.get(r["player_key"])
+        if prev is not None and prev[3] == model_version \
+                and abs(r["roc_mean"] - prev[0]) < HISTORY_WAR_STEP \
+                and abs(r["war3_mean"] - prev[1]) < HISTORY_WAR_STEP \
+                and abs(r["surplus_mean"] - prev[2]) < HISTORY_SURPLUS_STEP:
+            continue
+        out.append({"snapshot_id": snap_id, "player_key": r["player_key"], "as_of_date": as_of,
+                    "model_version": model_version, "roc_mean": r["roc_mean"],
+                    "war3_mean": r["war3_mean"], "surplus_mean": r["surplus_mean"],
+                    "rank_roc": r["rank_roc"], "rank_war3": r["rank_war3"],
+                    "rank_surplus": r["rank_surplus"], "org": r["org"],
+                    "contract_status": r["contract_status"]})
+    return out
+
+
 def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
                    keep_snapshots: int = 2) -> int:
     """Insert everything and flip ``is_current`` inside one transaction."""
     from diamond_projections.models import (
-        PlayerComp, PlayerProjection, PlayerTrajectoryPoint, ProjectionSnapshot,
+        PlayerComp, PlayerProjection, PlayerProjectionHistory, PlayerTrajectoryPoint,
+        ProjectionSnapshot,
     )
 
     with engine.begin() as conn:
@@ -1173,6 +1202,13 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
             conn.execute(PlayerTrajectoryPoint.__table__.insert(), pt_rows)
         if comp_rows:
             conn.execute(PlayerComp.__table__.insert(), comp_rows)
+        last = {k: (a, b, c, v) for k, a, b, c, v in conn.execute(text(
+            "select h.player_key, h.roc_mean, h.war3_mean, h.surplus_mean, h.model_version "
+            "from player_projection_history h join (select player_key, max(id) as id "
+            "from player_projection_history group by player_key) m on m.id = h.id"))}
+        hist = history_rows(snap_id, as_of, meta["model_version"], proj_rows, last)
+        if hist:
+            conn.execute(PlayerProjectionHistory.__table__.insert(), hist)
         conn.execute(text("update projection_snapshots set is_current = 0 where id != :s"),
                      {"s": snap_id})
         conn.execute(text("update projection_snapshots set is_current = 1 where id = :s"),

@@ -122,8 +122,8 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 
 # Bump when a response's shape or derived fields change, so clients holding
 # an old body don't get a 304 for it (2: headshot/logo URLs, data dates;
-# 3: Band.mean, rankings sorted by mean).
-RESPONSE_REVISION = 3
+# 3: Band.mean, rankings sorted by mean; 4: /teams, player history).
+RESPONSE_REVISION = 4
 
 
 def _etag(snap: store.Snapshot) -> str:
@@ -248,6 +248,30 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
             _require_player(s, snap, player_id)
             limit = _int(request, "limit", 10, 1, 30)
             body = store.comps(s, snap.id, player_id, limit)
+        return _cached(request, snap, body)
+
+    @v1.get("/players/{player_id}/history")
+    def history(request: Request, player_id: str):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            _require_player(s, snap, player_id)
+            body = store.history(s, player_id)
+        return _cached(request, snap, body)
+
+    @v1.get("/teams")
+    def teams(request: Request):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            body = store.teams(s, snap.id)
+        return _cached(request, snap, body)
+
+    @v1.get("/teams/{org}")
+    def team(request: Request, org: str):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            body = store.team(s, snap.id, org.upper())
+        if body is None:
+            raise ApiError(404, "not_found", f"team {org} not found")
         return _cached(request, snap, body)
 
     @v1.get("/filters")

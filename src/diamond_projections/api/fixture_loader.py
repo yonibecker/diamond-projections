@@ -11,7 +11,7 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-from sqlalchemy import Engine, inspect, select, update
+from sqlalchemy import Engine, delete, inspect, select, update
 from sqlalchemy.orm import Session
 
 from diamond_projections.api.labels import fold
@@ -20,6 +20,7 @@ from diamond_projections.models import (
     Base,
     PlayerComp,
     PlayerProjection,
+    PlayerProjectionHistory,
     PlayerTrajectoryPoint,
     ProjectionSnapshot,
 )
@@ -30,6 +31,7 @@ SNAPSHOT_TABLES = [
     PlayerProjection.__table__,
     PlayerTrajectoryPoint.__table__,
     PlayerComp.__table__,
+    PlayerProjectionHistory.__table__,
 ]
 
 
@@ -98,8 +100,18 @@ def load_fixture_snapshot(
         s.add(snap)
         s.flush()
 
+        # One history point per fixture player: the fixture snapshot itself.
+        s.execute(delete(PlayerProjectionHistory).where(
+            PlayerProjectionHistory.player_key.in_([p["id"] for p in players])))
         for p in players:
             key = p["id"]
+            s.add(PlayerProjectionHistory(
+                snapshot_id=snap.id, player_key=key, as_of_date=snap.as_of_date,
+                model_version=meta["model_version"], roc_mean=p["roc_war"]["mean"],
+                war3_mean=p["war_3yr"]["mean"], surplus_mean=p["surplus_m"]["mean"],
+                rank_roc=p["ranks"]["roc_war"], rank_war3=p["ranks"]["war_3yr"],
+                rank_surplus=p["ranks"]["surplus"], org=p["org"],
+                contract_status=p["contract_status"]))
             s.add(
                 PlayerProjection(
                     snapshot_id=snap.id,

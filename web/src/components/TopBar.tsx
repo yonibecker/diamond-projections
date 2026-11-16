@@ -44,6 +44,12 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         <Link href="/" className={path === "/" ? "active" : undefined}>
           Rankings
         </Link>
+        <Link href="/teams" className={path.startsWith("/teams") ? "active" : undefined}>
+          Teams
+        </Link>
+        <Link href="/trade" className={path.startsWith("/trade") ? "active" : undefined}>
+          Trade
+        </Link>
         <Link href="/methodology" className={path.startsWith("/methodology") ? "active" : undefined}>
           Methodology
         </Link>

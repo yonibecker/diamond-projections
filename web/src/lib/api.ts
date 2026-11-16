@@ -8,10 +8,13 @@ import type {
   ApiError,
   CompsResponse,
   FiltersResponse,
+  HistoryResponse,
   MetaResponse,
   PlayerDetail,
   RankingsQuery,
   RankingsResponse,
+  TeamResponse,
+  TeamsResponse,
   TrajectoryResponse,
 } from "./types";
 import { serializeQuery } from "./query";
@@ -96,6 +99,18 @@ export const api = {
   comps(id: string, limit = 10): Promise<CompsResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.comps(data, id, limit));
     return http(`/players/${enc(id)}/comps?limit=${limit}`);
+  },
+  history(id: string): Promise<HistoryResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.history(data, id));
+    return http(`/players/${enc(id)}/history`);
+  },
+  teams(): Promise<TeamsResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.teams(data));
+    return http(`/teams`);
+  },
+  team(org: string): Promise<TeamResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.team(data, org));
+    return http(`/teams/${enc(org)}`);
   },
   filters(): Promise<FiltersResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.filters(data));

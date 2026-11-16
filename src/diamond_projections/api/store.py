@@ -9,6 +9,7 @@ writing real snapshots.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -30,6 +31,7 @@ from diamond_projections.api.labels import (
 from diamond_projections.models import (
     PlayerComp,
     PlayerProjection,
+    PlayerProjectionHistory,
     PlayerTrajectoryPoint,
     ProjectionSnapshot,
 )
@@ -342,3 +344,113 @@ def meta(s: Session, snap: Snapshot) -> dict:
                                default=None),
         "data_sources": sources,
     }
+
+
+# ---------------------------------------------------------------------------
+# Teams
+# ---------------------------------------------------------------------------
+
+# Contract statuses on a club's projected MLB roster (40-man players under
+# control); minor-league signees and free agents are not.
+ROSTER_CONTRACTS = ("pre_arb", "arb", "guaranteed")
+FARM_SIZE = 30  # a club's "top prospects": the 30 best by RoC mean
+
+
+def _round(x: float, nd: int = 1) -> float:
+    """Half-up rounding, matching ``Math.round`` in the fixture backend
+    (Python's ``round`` is banker's rounding)."""
+    f = 10 ** nd
+    return math.floor(float(x) * f + 0.5) / f
+
+
+def _r1(x: float) -> float:
+    return _round(x, 1)
+
+
+def _next_season_means(s: Session, snapshot_id: int, keys: list[str]) -> tuple[int | None, dict]:
+    """(first projected season, {player_key: that season's mean WAR})."""
+    T = PlayerTrajectoryPoint
+    first = s.execute(select(func.min(T.season)).where(
+        T.snapshot_id == snapshot_id, T.kind == "projected")).scalar()
+    if first is None or not keys:
+        return first, {}
+    rows = s.execute(select(T.player_key, T.mean).where(
+        T.snapshot_id == snapshot_id, T.kind == "projected", T.season == first,
+        T.player_key.in_(keys))).all()
+    return first, {k: (m or 0.0) for k, m in rows}
+
+
+def _org_rows(s: Session, snapshot_id: int, org: str | None = None) -> list[dict]:
+    q = select(PP.detail_json).where(PP.snapshot_id == snapshot_id, PP.org.is_not(None))
+    if org is not None:
+        q = q.where(PP.org == org)
+    return [json.loads(d) for (d,) in s.execute(q).all()]
+
+
+def _summary(org: str, players: list[dict], war_next: dict) -> dict:
+    players = sorted(players, key=lambda p: p["id"])  # fixed summation order (parity)
+    roster = [p for p in players if p["contract_status"] in ROSTER_CONTRACTS]
+    farm = _farm(players)
+    top = farm[0] if farm else None
+    return {
+        "org": org,
+        "name": ORG_NAMES.get(org, org),
+        "logo_url": org_logo_url(org),
+        "players": len(players),
+        "roster_count": len(roster),
+        "roster_war_next": _r1(sum(war_next.get(p["id"], 0.0) for p in roster)),
+        "roster_war_3yr": _r1(sum(p["war_3yr"]["mean"] for p in roster)),
+        "surplus_m": _r1(sum(p["surplus_m"]["mean"] for p in players)),
+        "farm_roc_war": _r1(sum(p["roc_war"]["mean"] for p in farm)),
+        "farm_surplus_m": _r1(sum(p["surplus_m"]["mean"] for p in farm)),
+        "top_prospect": None if top is None else {
+            "id": top["id"], "name": top["name"], "roc_war_mean": top["roc_war"]["mean"]},
+    }
+
+
+def _farm(players: list[dict]) -> list[dict]:
+    pros = [p for p in players if p["status"] == "prospect"]
+    pros.sort(key=lambda p: (-p["roc_war"]["mean"], p["id"]))
+    return pros[:FARM_SIZE]
+
+
+def teams(s: Session, snapshot_id: int) -> dict:
+    rows = _org_rows(s, snapshot_id)
+    by_org: dict[str, list[dict]] = {}
+    for p in rows:
+        by_org.setdefault(p["org"], []).append(p)
+    roster_keys = [p["id"] for p in rows if p["contract_status"] in ROSTER_CONTRACTS]
+    season, war_next = _next_season_means(s, snapshot_id, roster_keys)
+    items = [_summary(o, ps, war_next) for o, ps in by_org.items()]
+    items.sort(key=lambda t: t["name"])
+    return {"next_season": season, "items": items}
+
+
+def _row(p: dict) -> dict:
+    return _with_images({k: p[k] for k in ROW_KEYS})
+
+
+def team(s: Session, snapshot_id: int, org: str) -> dict | None:
+    players = _org_rows(s, snapshot_id, org)
+    if not players:
+        return None
+    season, war_next = _next_season_means(s, snapshot_id, [p["id"] for p in players])
+    roster = [p for p in players if p["contract_status"] in ROSTER_CONTRACTS]
+    roster.sort(key=lambda p: (-war_next.get(p["id"], 0.0), -p["roc_war"]["mean"], p["id"]))
+    return {
+        "next_season": season,
+        "summary": _summary(org, players, war_next),
+        "roster": [{**_row(p), "war_next": _round(war_next.get(p["id"], 0.0), 2)} for p in roster],
+        "prospects": [_row(p) for p in _farm(players)],
+    }
+
+
+def history(s: Session, player_key: str) -> dict:
+    H = PlayerProjectionHistory
+    rows = s.execute(select(H).where(H.player_key == player_key)
+                     .order_by(H.snapshot_id)).scalars().all()
+    return {"player_id": player_key, "points": [
+        {"as_of_date": h.as_of_date.isoformat(), "model_version": h.model_version,
+         "roc_war": h.roc_mean, "war_3yr": h.war3_mean, "surplus_m": h.surplus_mean,
+         "ranks": {"roc_war": h.rank_roc, "war_3yr": h.rank_war3, "surplus": h.rank_surplus},
+         "org": h.org, "contract_status": h.contract_status} for h in rows]}

@@ -1,7 +1,8 @@
 """Write a read-only API database holding only the current snapshot.
 
 The full pipeline DB is ~270 MB; the API reads just the four snapshot
-tables for ``is_current``, which come to ~56 MB.
+tables for ``is_current``, which come to ~56 MB, plus the (small)
+projection history table, copied whole.
 
     python scripts/build_api_db.py OUT.db [--db data/diamond.db]
 """
@@ -12,6 +13,8 @@ from pathlib import Path
 
 TABLES = ("projection_snapshots", "player_projections",
           "player_trajectory_points", "player_comps")
+# Copied whole: it spans snapshots (only rows where a projection moved).
+HISTORY = "player_projection_history"
 
 
 def main() -> None:
@@ -26,7 +29,7 @@ def main() -> None:
         "select id from projection_snapshots where is_current = 1").fetchone()
     ddl = [r[0] for r in src.execute(
         "select sql from sqlite_master where sql is not null and tbl_name in (%s)"
-        % ",".join("?" * len(TABLES)), TABLES)]
+        % ",".join("?" * (len(TABLES) + 1)), (*TABLES, HISTORY))]
     src.close()
     out = sqlite3.connect(f"file:{a.out}", uri=True)   # uri: lets attach use mode=ro
     for stmt in ddl:
@@ -36,6 +39,8 @@ def main() -> None:
                 " where id = ?", (snap,))
     for t in TABLES[1:]:
         out.execute(f"insert into {t} select * from src.{t} where snapshot_id = ?", (snap,))
+    if ddl and any(HISTORY in d for d in ddl):
+        out.execute(f"insert into {HISTORY} select * from src.{HISTORY}")
     out.commit()
     out.execute("detach database src")
     out.execute("vacuum")

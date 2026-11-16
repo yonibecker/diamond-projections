@@ -13,6 +13,7 @@ import { ComparePanel } from "./ComparePanel";
 import { HelpOverlay } from "./HelpOverlay";
 import { KeyboardBar } from "./KeyboardBar";
 import { SERIES } from "./bits";
+import { downloadCsv, fetchAll, toCsv } from "@/lib/csv";
 
 const MAX_COMPARE = 4;
 const UI_KEYS = ["player", "compare", "view"] as const;
@@ -54,6 +55,18 @@ export function RankingsView() {
   const [openFilter, setOpenFilter] = useState<FilterKey | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const exportCsv = useCallback(async () => {
+    setExporting(true);
+    try {
+      const rows = await fetchAll({ ...query, limit: undefined, offset: undefined });
+      downloadCsv(toCsv(rows), `diamond-projections-${new Date().toISOString().slice(0, 10)}.csv`);
+    } catch (e) {
+      window.alert(`Export failed: ${(e as Error).message}`);
+    } finally {
+      setExporting(false);
+    }
+  }, [query]);
 
   /* ---------- URL writers ---------- */
 
@@ -222,6 +235,8 @@ export function RankingsView() {
         total={total}
         open={openFilter}
         setOpen={setOpenFilter}
+        onExport={exportCsv}
+        exporting={exporting}
       />
       <div className="main">
         <div style={{ minWidth: 0 }}>

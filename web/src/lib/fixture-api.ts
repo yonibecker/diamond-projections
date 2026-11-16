@@ -8,12 +8,16 @@
 import type {
   CompsResponse,
   FiltersResponse,
+  HistoryResponse,
   MetaResponse,
   PlayerDetail,
   RankingRow,
   RankingsQuery,
   RankingsResponse,
   SortKey,
+  TeamResponse,
+  TeamSummary,
+  TeamsResponse,
   TrajectoryResponse,
 } from "./types";
 import { CONTRACTS, POSITIONS, STATUSES } from "./query";
@@ -164,6 +168,102 @@ export function filters(data: FixtureData): FiltersResponse {
     })),
     age: { min: Math.min(...ages), max: Math.max(...ages) },
     service: { min: Math.min(...svc), max: Math.max(...svc) },
+  };
+}
+
+/* ---------------- Teams + history (mirrors api/store.py) ---------------- */
+
+/** Contract statuses on a club's projected MLB roster. */
+export const ROSTER_CONTRACTS = ["pre_arb", "arb", "guaranteed"];
+export const FARM_SIZE = 30;
+
+/** Half-up rounding (the Python API uses the same rule). */
+const roundTo = (x: number, nd = 1) => Math.floor(x * 10 ** nd + 0.5) / 10 ** nd;
+const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+function nextSeason(data: FixtureData): number | null {
+  let first: number | null = null;
+  for (const t of Object.values(data.trajectories))
+    for (const p of t.projected) if (first === null || p.season < first) first = p.season;
+  return first;
+}
+
+function warNext(data: FixtureData, id: string, season: number | null): number {
+  const p = data.trajectories[id]?.projected.find((x) => x.season === season);
+  return p?.mean ?? 0;
+}
+
+function farm(players: PlayerDetail[]): PlayerDetail[] {
+  return players
+    .filter((p) => p.status === "prospect")
+    .sort((a, b) => b.roc_war.mean - a.roc_war.mean || byId(a, b))
+    .slice(0, FARM_SIZE);
+}
+
+function summary(data: FixtureData, org: string, orgPlayers: PlayerDetail[], season: number | null): TeamSummary {
+  const players = [...orgPlayers].sort(byId);
+  const roster = players.filter((p) => ROSTER_CONTRACTS.includes(p.contract_status));
+  const f = farm(players);
+  const sum = (xs: PlayerDetail[], fn: (p: PlayerDetail) => number) => xs.reduce((a, p) => a + fn(p), 0);
+  return {
+    org,
+    name: ORG_NAMES[org] ?? org,
+    logo_url: orgLogoUrl(org),
+    players: players.length,
+    roster_count: roster.length,
+    roster_war_next: roundTo(sum(roster, (p) => warNext(data, p.id, season))),
+    roster_war_3yr: roundTo(sum(roster, (p) => p.war_3yr.mean)),
+    surplus_m: roundTo(sum(players, (p) => p.surplus_m.mean)),
+    farm_roc_war: roundTo(sum(f, (p) => p.roc_war.mean)),
+    farm_surplus_m: roundTo(sum(f, (p) => p.surplus_m.mean)),
+    top_prospect: f.length ? { id: f[0].id, name: f[0].name, roc_war_mean: f[0].roc_war.mean } : null,
+  };
+}
+
+export function teams(data: FixtureData): TeamsResponse {
+  const season = nextSeason(data);
+  const byOrg = new Map<string, PlayerDetail[]>();
+  for (const p of data.players) if (p.org) byOrg.set(p.org, [...(byOrg.get(p.org) ?? []), p]);
+  const items = [...byOrg.entries()].map(([org, ps]) => summary(data, org, ps, season));
+  items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return { next_season: season, items };
+}
+
+export function team(data: FixtureData, org: string): TeamResponse {
+  const code = org.toUpperCase();
+  const players = data.players.filter((p) => p.org === code);
+  if (!players.length) throw new NotFoundError(`team ${org} not found`);
+  const season = nextSeason(data);
+  const roster = players
+    .filter((p) => ROSTER_CONTRACTS.includes(p.contract_status))
+    .map((p) => ({ p, w: warNext(data, p.id, season) }))
+    .sort((a, b) => b.w - a.w || b.p.roc_war.mean - a.p.roc_war.mean || byId(a.p, b.p));
+  return {
+    next_season: season,
+    summary: summary(data, code, players, season),
+    roster: roster.map(({ p, w }) => ({ ...toRow(p), war_next: roundTo(w, 2) })),
+    prospects: farm(players).map(toRow),
+  };
+}
+
+/** Fixtures have one snapshot, so each player's history is one point. */
+export function history(data: FixtureData, id: string): HistoryResponse {
+  const p = data.players.find((x) => x.id === id);
+  if (!p) throw new NotFoundError(`player ${id} not found`);
+  return {
+    player_id: id,
+    points: [
+      {
+        as_of_date: data.meta.as_of_date,
+        model_version: data.meta.model_version,
+        roc_war: p.roc_war.mean,
+        war_3yr: p.war_3yr.mean,
+        surplus_m: p.surplus_m.mean,
+        ranks: p.ranks,
+        org: p.org,
+        contract_status: p.contract_status,
+      },
+    ],
   };
 }
 
