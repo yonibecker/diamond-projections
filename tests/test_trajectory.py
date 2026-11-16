@@ -215,29 +215,25 @@ class TestBlend:
         assert (out[:2] == 0).all()
 
 
-class TestTilt:
-    def test_hits_target_inside_support(self):
-        v = np.random.default_rng(0).choice([0.0, 1.0, 10.0], 1000, p=[0.8, 0.15, 0.05])
-        w = T.tilt_weights(v, 2.0)
-        assert (w * v).sum() == pytest.approx(2.0, abs=1e-3)
-        assert w.sum() == pytest.approx(1.0)
-
-    def test_target_clipped_to_support(self):
-        v = np.array([0.0, 1.0, 2.0])
-        w = T.tilt_weights(v, 50.0)
-        assert (w * v).sum() <= 2.0
-
-    def test_apply_prospect_resamples_own_draws(self):
+class TestProspectScale:
+    def test_scale_hits_target_and_keeps_zeros(self):
         c = T.Corrections(prospect={"hitter": {"intercept": 0.0, "comp": 1.0, "gbm": 0.1}},
                           player_type="hitter")
         S = np.zeros((1000, HORIZON))
         S[:100, :7] = 1.0     # 7-yr sum 7 on 10% of draws -> mean 0.7
         PL = (S != 0).astype(float)
-        S2, PL2 = c.apply_prospect(S, PL, np.random.default_rng(0), gbm_career=8.0)
-        target = 0.7 + 0.1 * 8.0
-        assert S2[:, :7].sum(1).mean() == pytest.approx(target, rel=0.15)
-        assert set(np.unique(S2)) <= {0.0, 1.0}
-        assert ((S2 != 0) == (PL2 != 0)).all()
+        S2, PL2 = c.apply_prospect(S, PL, gbm_career=8.0)
+        assert S2[:, :7].sum(1).mean() == pytest.approx(0.7 + 0.1 * 8.0)
+        # the bust share is untouched: the same 90% of draws stay at 0
+        assert (S2[100:] == 0).all() and PL2 is PL
+
+    def test_no_change_without_positive_target_or_mean(self):
+        assert T.prospect_scale(0.7, None) == 1.0
+        assert T.prospect_scale(0.7, -0.1) == 1.0
+        assert T.prospect_scale(0.01, 3.0) == 1.0
+
+    def test_scale_capped(self):
+        assert T.prospect_scale(1.0, 50.0) == T.PROSPECT_MAX_SCALE
 
 
 def test_prorate_2020():
@@ -504,17 +500,6 @@ def test_comp_model_zero_weight_features():
     zeroed = {c for c, w in zip(m.feature_cols, m._weight_vec) if w == 0}
     assert {"fv_blend", "hit_future"} <= zeroed
     assert "age_vs_level" not in zeroed
-
-
-def test_tilt_ess_floor_prevents_collapse():
-    # 998 zeros and two outliers: a target above the support used to put
-    # every weight on one draw; with the floor the mean only moves partway
-    v = np.r_[np.zeros(998), [19.0, 5.0]]
-    w_free = T.tilt_weights(v, 25.0)
-    assert 1 / (w_free ** 2).sum() < 2
-    w = T.tilt_weights(v, 25.0, min_ess=50)
-    assert 1 / (w ** 2).sum() == pytest.approx(50, rel=0.02)
-    assert (w * v).sum() < 19.0
 
 
 def test_p_war2_calibration_roundtrip_and_bounds():

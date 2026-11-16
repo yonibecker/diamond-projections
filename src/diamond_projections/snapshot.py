@@ -48,7 +48,7 @@ from diamond_projections.mlb_features import HORIZON, RETIRED_GAP, classify_play
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "4.0.0"
+MODEL_VERSION = "4.1.0"
 API_VERSION = "v1"
 WAR_RATE_M = V.DOLLARS_PER_WAR / 1e6
 COMPS_STORED = 30
@@ -693,7 +693,7 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                 d = T.comp_draws(proj_p["comps"], row, ctx, rng, n_draws=n_draws) \
                     if proj_p is not None else None
                 if d is not None:
-                    pros = cor.apply_prospect(d[0], d[1], rng, gbm_career=proj_p["gbm_career"])
+                    pros = cor.apply_prospect(d[0], d[1], gbm_career=proj_p["gbm_career"])
                 else:
                     proj_p = None
             if has_q and (p["routing"] == "mlb" or mv > 0):
@@ -865,9 +865,12 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
     if (move is not None and move["kind"] == "joined" and move["org"]
             and contract_status == "free_agent"):
         # Claimed / traded / selected onto a club with no saved contract row:
-        # he's under club control now, by service time (Super Two not inferred).
-        contract_status = "pre_arb" if service < 3.0 else "arb"
+        # he's under club control now, by service time, and is valued on the
+        # modeled control schedule (with Super Two inferred).
+        contract_status = "pre_arb" if service < 3.0 and not V.is_super_two(service) else "arb"
         cf["status"] = contract_status
+        contract = V.default_control_schedule(first, service)
+        cf["fa_eligible_season"] = next(c.season for c in contract if c.status == V.STATUS_FREE_AGENT)
     ab = inp.mlb_ab.get(pid) if pid is not None else None
     if ab is None or pd.isna(ab):
         ab = 0.89 * float(brows["pa"].sum()) if len(brows) else 0.0

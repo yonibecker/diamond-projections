@@ -253,7 +253,9 @@ come from saved pages, but orgs and statuses now follow offseason moves.
     at the market-price assumption (0).
   - Trade, waiver claim, 40-man selection or purchase, outright: org = the
     destination's parent club. A player with no saved contract row who was
-    a free agent becomes `pre_arb` (<3 service years) or `arb`.
+    a free agent becomes `pre_arb` (<3 service years) or `arb`, and his
+    surplus uses the modeled control schedule from his service time (until
+    2026-11-15 it was costed like a free agent's, $0).
   - Released or elected free agency: `free_agent`, no org, empty contract.
   - Retired: dropped from the rankings (`population_exclusions.retired`),
     in addition to the `presumed_retired` proxy.
@@ -290,11 +292,20 @@ extract, or a FanGraphs data agreement.
   unsigned free agents have no rows. The valuation models them with
   `default_control_schedule` (pre-arb → arb → FA from the given
   service time and start season).
-- Super Two status is not inferred for modeled players.
+- **Super Two (inferred 2026-11-15).** For modeled players,
+  `value.is_super_two`: service of 2.130 or more but under 3 years after the
+  season gives a 4th arb year (`SUPER_TWO_CUTOFF`; the real cutoff has
+  ranged 2.115-2.140). The 86-days-in-the-prior-season rule isn't checked.
+  Payroll-page players already carry FG's own arb labels. Not inferred for
+  prospects' future debuts: the draws use whole seasons, so a mid-season
+  call-up who would become Super Two isn't modeled.
 - The league minimum after 2026 carries forward the 2026 value
   ($780k), because the CBA expires Dec 2026.
 - Not modeled: incentives, cash owed from other clubs
-  (`dataOtherPayments`), and the qualifying offer.
+  (`dataOtherPayments`), and the qualifying offer. The QO is left out on
+  purpose: it changes what a signing club gives up (a draft pick) and what
+  the old club gets back. Surplus here is a player's value to his current
+  club over controlled seasons, and FA seasons are priced at market (0).
 - **Deferred money (added 2026-11-15).** The ingest keeps FG's per-season
   `TotalCBTHit` (`contracts.cbt_hit`, the luxury-tax charge, which prices
   deferrals at present value) and the deferral note (`contracts.deferral_note`,
@@ -364,20 +375,20 @@ extract, or a FanGraphs data agreement.
   - **WAR regressor.** A `HistGradientBoostingRegressor` of career fWAR
     (floored at −5) on the same stats features (no grades) plus
     `dev_stage_rank`.
-  - **Level.** The draws are tilted (`Corrections.apply_prospect`) so
-    their 7-yr mean hits a linear stack: intercept + comp × the comps'
+  - **Level.** The draws are scaled (`Corrections.apply_prospect`,
+    `trajectory.prospect_scale`; a tilt until 2026-11-15, see "Prospect
+    p10-p90 ranges" below) so their 7-yr mean hits a linear stack: intercept + comp × the comps'
     7-yr mean + gbm × the regressor's prediction. The stack is fit in
     `validate_trajectory`; production pools all four cohorts.
     - Hitters: −0.14 + 0.91·comp + 0.19·gbm.
-    - Pitchers: −0.07 + 0.44·comp + 0.31·gbm.
+    - Pitchers: −0.07 + 0.45·comp + 0.31·gbm.
   - **Production pool.** Drafts 1995 … newest − 10, fit at snapshot time
     in seconds. The pickled comp model (drafts 2005-2016) is not used.
-  - **Tilt floor** (`PROSPECT_MIN_ESS_SHARE` = 5%). The tilt keeps an
-    effective sample of at least 50 of 1,000 draws. Without it, a
-    prospect whose comps almost never reached MLB (1-3% with any WAR) had
-    a level target above every draw's 7-yr sum, and all draws collapsed
-    onto one outlier comp: Anderson Rivera (DSL) showed p10 = p50 = p90 =
-    19.3 RoC. With the floor, hitter 7-yr RMSE went 2.23 → 2.22.
+  - **Tilt floor (removed with the tilt, 2026-11-15).** The tilt kept an
+    effective sample of at least 50 of 1,000 draws. Without it, a prospect
+    whose comps almost never reached MLB had every draw collapse onto one
+    outlier comp (Anderson Rivera, DSL: p10 = p50 = p90 = 19.3 RoC).
+    Scaling can't collapse draws, and leaves near-zero means alone.
   - **Medians drop for top prospects.** Each draw is a real comp career,
     and for most prospects more than half of those are near-zero, so the
     RoC p50 the site ranks by sits low even when the mean is high.
@@ -707,16 +718,28 @@ is the share of a prospect's simulated careers with ≥2 RoC fWAR (the old
     realized 0.08), which the curve fixes.
 - **Shown** for `status = prospect` only, as "2+ WAR career: N% chance".
 
-**Prospect p10-p90 ranges (checked 2026-11-15; known limitation).** On the
-four prospect cohorts (each scored with the stack fit on the others):
-- The top 5% by projection sit too high at the bottom: 15.6% of hitters
-  (13.5% of pitchers) realized below their 7-yr p10, and 9% above p90
-  (target 10/10). Bust risk for elite prospects is understated, though
-  only modestly.
-- The 80-95th percentile is close: 11.8% below, 5.9% above.
-- The bottom 80% have 0-0 ranges 93% of the time, and that is right: their
-  realized 7-yr WAR is ~0 for 98%.
-- A fix would change how the level tilt reshapes the draws. Not done.
+**Prospect p10-p90 ranges: level set by scaling, not tilting (2026-11-15).**
+- **Problem.** The exponential tilt reached the stack's level by
+  reweighting draws toward high 7-yr sums, which thinned out the near-zero
+  (bust) draws. For the top 5% by projection, 16.1% of hitters (13.4% of
+  pitchers) realized below their 7-yr p10, against a 10% target.
+- **Fix** (`trajectory.prospect_scale`). Every draw is multiplied by
+  target ÷ the draws' 7-yr mean, capped at 4× (`PROSPECT_MAX_SCALE`; binds
+  for ~6% of the top 5%). The share of zero draws is unchanged. When the
+  target is ≤ 0 or the mean is ≤ 0.05, the draws stay as they are: pulling
+  those toward the stack's negative intercept gave a 7-yr mean of −0.01 vs
+  +0.03 realized for the bottom 80%.
+- **Walk-forward** (four prospect cohorts, each scored with the stack fit
+  on the others), tilt → scale:
+  - Top 5% below p10: hitters 16.1% → 11.7%, pitchers 13.4% → 11.9%.
+    Lower in all 8 cohort × type cells. Above p90: 9.5% → 8.1% (hitters).
+  - 7-yr RMSE: hitters 2.225 → 2.212, pitchers 1.579 → 1.576. Next-3
+    RMSE: 1.011 → 1.001 and 0.752 → 0.745. Both lower in all 8 cells.
+  - A partial tilt plus scaling (tilt share 25-75%) and a scale-then-tilt
+    hybrid were in between.
+  - Production report: hitter 7-yr RMSE 2.220 → 2.210 (ρ 0.118 → 0.125);
+    pitchers 1.570 either way. The 2+ WAR AUC is 0.917 (hitters, was 0.918)
+    and 0.882 (pitchers, was 0.888).
 
 **Prospect projections past year 7 (checked 2026-11-15; no change).**
 - **Validation shortfall.** In validation the post-year-7 share of 12-14-yr
@@ -814,9 +837,19 @@ MLBAM id, with no FK to `players`. Migration `a1c3e5f7b9d2`.
 - **Framing.** FG `CFraming` is about 98% populated for catchers 2008+.
   That partly closes the MLB-level catcher framing gap. Pre-2008 framing
   is missing, and the MiLB gap is unchanged.
-- **Statcast gaps.** Pitcher Statcast covers only about 23% of 2015+
-  pitcher rows (the existing `statcast_pitching` ingest has a 100-pitch
-  floor and a `players` join). Hitter Statcast covers about 80%.
+- **Statcast coverage.** Hitter Statcast covers about 80%. Pitcher Statcast
+  covered 25% of pool rows until 2026-11-15: the Savant pull's `min=100`
+  batters-faced floor kept only ~130 pitchers a season (mostly starters).
+  The `players` join lost nothing. The floor is now 25 (~500 pitchers a
+  season, 89% of pool rows, 2015-2026), and the pitcher Statcast weight
+  went 0.8 → 2.0.
+  - Raw next-3 over as-of 2016-2022 (six cohorts): RMSE 2.206 → 2.198,
+    better in 5 of 6. Wider data at the old weight changed nothing (2.207).
+    Weight 4.0 cut RMSE further only through bias, and lost ρ.
+  - After the per-season corrections (as-of 2010-2023): pitcher next-3
+    RMSE 2.371 → 2.361, ρ 0.555 → 0.558. Of the six Statcast-era cohorts,
+    2018/19/22/23 improve (2023: 2.198 → 2.143) and 2016/21 are slightly
+    worse. 2016's 10-yr RMSE is worse (5.270 → 5.318). A modest gain.
 - **Injury caveat.** IL data runs 2010+ and is keyed via `players`. A
   player missing from `players` reads as 0 IL days. IL day counts jump
   in 2024+ (a parser drift in `injury_ingest`).
@@ -926,9 +959,21 @@ weighting for careers.
     - A "playing-time drop" comp feature, which made the bias slightly
       worse.
     - Gates at 30 or 45 days, which were close but slightly worse.
-  - **Pitchers: no change.** Good pitchers after a shortened season are
-    *over*-projected (+1.2): their injuries recur. No variant fixed it
-    without hurting the aggregate.
+  - **Pitchers: no change.** The usual-PT anchor over-projects good
+    pitchers after a shortened season (+1.2), so it stays hitters-only.
+  - **Pitcher injury recurrence: tested, no change (2026-11-15).** On the
+    current model (no usual PT), with actual IL days, next-3 over as-of
+    2011-2022 (n=6,167):
+    - Good pitchers (top third of WAR rate) with ≥15 IL days in the anchor
+      season: bias +0.31 (n=697), the same as good pitchers without (+0.29).
+      That shared bias is the level effect the per-season curves remove.
+    - Good pitchers whose innings fell below 70% of their usual *and* who
+      were on the IL: +0.01 (n=189). Not over-projected.
+    - IL history: by seasons with ≥30 IL days in the prior three, bias is
+      +0.21 / −0.34 / +0.03 (0 / 1 / 2+), and its sign flips by year. By
+      seasons with ≥30 days over four years, bias falls from +0.18 (none)
+      to −0.02 (2+). ρ(residual, 4-yr IL days) = −0.02.
+    - No recurrence signal to add.
   - **IL data.** `player_injuries.days_missed` is the IL type's nominal
     length, not real time: 10/15/60, plus 162 for the minors'
     "full-season injured list" from 2023. Its mean jumped from 12-13 days
@@ -953,8 +998,15 @@ weighting for careers.
     1.723 (3) / 1.693 (6) / 1.722 (10), with ρ flat. Non-monotone and
     small, so the weight stays at 3.
 - **Weaknesses.**
-  - The comp model over-projects long-horizon WAR by +0.7 to +1.5 over
-    10-14 seasons. The hot-deck tails are a likely cause.
+  - The raw comp model over-projects long-horizon WAR by +0.7 to +1.5
+    over 10-14 seasons (hot-deck tails). **Corrected since 2026-11-13** by
+    the per-season curves, which run to +11-20 seasons. Checked 2026-11-15:
+    corrected 10-yr bias by as-of 2010/12/14/16 is hitters +0.96 / +0.54 /
+    −0.19 / −0.33 and pitchers +0.14 / −0.02 / −0.28 / +0.02 (raw +1.86 /
+    +1.35 / +0.96 / +0.85 and +0.57 / +0.40 / +0.19 / +0.42). What is left
+    is drift by era (older cohorts over, newer under), which a fixed
+    correction can't remove. The top 10% swings the same way (hitters +4.2
+    at 2010 to −3.0 at 2016).
   - Its ρ for ages 34+ is no better than Marcel's.
   - Reliever ranking is weak for both models (ρ about 0.36).
   - The retired-only rest-of-career table favours Marcel-ext. That table

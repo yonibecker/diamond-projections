@@ -9,7 +9,7 @@ Two pieces, both fit on the same historical prospect pool:
 * **WAR regressor.** A gradient-boosted regression of career fWAR on the
   same stats features (no scouting grades) plus the dev stage. Its
   prediction and the comps' own 7-yr mean feed the linear level stack in
-  ``trajectory.Corrections.apply_prospect``, which tilts the comp paths to
+  ``trajectory.Corrections.apply_prospect``, which scales the comp paths to
   that level.
 
 Walk-forward (as-of 2012/2014/2016/2019, leave-one-year-out), vs the tier
