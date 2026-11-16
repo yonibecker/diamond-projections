@@ -1,104 +1,191 @@
 # Diamond Projections
 
-A projection tool for front offices. It ranks every player, from a DSL
-17-year-old to a 35-year-old veteran, on one forward-looking value scale:
-rest-of-career fWAR (p10/p50/p90), next-3-year fWAR, and surplus value
-at $8M/WAR minus remaining salary.
+Forward-looking value projections for every professional baseball player,
+from a 17-year-old in the Dominican Summer League to a 35-year-old veteran,
+on one scale. Each player gets a distribution of future fWAR built from
+historical comparables, and three headline numbers come from it:
+
+- **Rest-of-career fWAR**, with a p10–p90 range
+- **Next-3-year fWAR**
+- **Surplus value**: projected WAR × $8M per WAR, minus what the club still
+  owes, over the seasons it controls the player
+
+It is built for front-office-style questions: who is worth more, what a
+trade does to each side, what a fair contract or extension looks like.
 
 Inspired by Nick Iacoban's [Watch the Stats](https://buymeacoffee.com/watchthestats)
-(NHLe in hockey), but not affiliated with it.
+(NHLe in hockey). Not affiliated with it, MLB, FanGraphs or any club.
 
-## How it works
+## What's in the app
+
+| Page | What it does |
+|---|---|
+| **Rankings** | Every player, filterable by position, age, org, service time, contract and status, sortable by any metric. A detail panel shows the WAR trajectory, the closest historical comps, contract and surplus breakdown, and how the projection has moved over time. CSV export of any view. |
+| **Teams** | Organization totals: projected roster WAR, surplus, farm value. Each club has a page with its projected roster, top 30 prospects, non-tender candidates, Rule 5 protection list, payroll and luxury-tax outlook, and positional needs with trade targets. |
+| **Trade** | Pick two clubs and the players each sends. Shows expected value moved, the chance each side comes out ahead, and the payroll and luxury-tax effect. |
+| **Free agents** | This offseason's MLB free agents with fair-contract values by length. |
+| **Extensions** | For a player under club control: the club's break-even salary by contract length vs the player's expected pay without a deal. |
+
+Everything is keyboard-friendly and the URL reproduces the view, so a filtered
+ranking or a trade can be shared as a link.
+
+## How the projections work
 
 ```
-Ingest → MiLBe → prospect comp model ┐
-                 MLB comp model      ┴→ trajectory layer → snapshot → FastAPI → Next.js
+Ingest → MiLB translation (MiLBe) → prospect model ┐
+                                     MLB model     ┴→ trajectory layer → snapshot → API → web
 ```
 
-- **Ingest:** MLB Stats API, FanGraphs, Baseball Savant and RosterResource
-  contracts, into SQLite at `data/diamond.db`.
-- **MiLBe:** per-(league, year) multipliers that put minor-league wOBA,
-  FIP and K%–BB% on an MLB scale.
-- **Prospect model (frozen):** kNN comps, a GBM blend and Platt
-  calibration.
-- **MLB comp model:** kNN over 1995+ (player, season) rows with known
-  rest-of-career outcomes.
-- **Trajectory layer** (`trajectory.py`): 1,000 joint WAR-by-season draws
-  per player. It routes each player to one model or blends the two. Every
-  metric and band comes from those same draws.
-- **Snapshot** (`diamond build-snapshot`): one complete ranking run in the
-  `projection_snapshots` tables. The API serves only these.
+**Minor-league translation (MiLBe).** For every league and season, a
+multiplier puts minor-league wOBA, FIP and K%–BB% on an MLB scale, fit
+jointly from players who moved between levels. Park-neutralized, weighted
+by age, and balanced for the fact that promotions vastly outnumber
+demotions.
 
-Validation numbers, model details and known gaps are in
-[`CLAUDE.md`](./CLAUDE.md) and on the site's Methodology page.
+**Prospect model.** Stats only, with no scouting grades. The 100 most similar
+historical prospects (by translated production, age for level, plate
+discipline, draft position and more) supply real career paths, aligned by
+years since draft. A gradient-boosted regression of career WAR sets the
+level; each prospect's comp paths are scaled to it.
 
-## Running locally
+**MLB model.** A weighted nearest-neighbour search over every (player, season)
+since 1995 with a known outcome, using rate stats, Statcast quality of
+contact and pitch data, defense (OAA, then UZR), injury history and age. Each
+comp's following seasons become one simulated future.
+
+**Trajectory layer.** Each player gets 1,000 joint simulated careers
+(WAR by season for 20 seasons). Early-career players blend the two models,
+shifting to the MLB model as big-league playing time accumulates. Per-season
+calibration curves, fit walk-forward on past cohorts, correct the level by
+age and horizon. Every number on the site, including ranges and surplus,
+comes from the same draws.
+
+**Contracts and surplus.** Remaining salaries, options, opt-outs and
+arbitration years come from public payroll pages. Option and tender
+decisions are made on expected value. Arbitration salaries without a figure
+are modeled as a share of projected value. Deferred money is valued at its
+luxury-tax present value.
+
+### Validation
+
+Every check is walk-forward: the model is fit as of a past season and
+scored on what happened afterwards.
+
+| Check | Result |
+|---|---|
+| MLB hitters, next-3 fWAR RMSE (as-of 2012/16/19/22) | 3.01, vs 3.17 for a Marcel-style baseline |
+| MLB pitchers, next-3 fWAR RMSE | 2.31, vs 2.49 for the baseline |
+| Prospect hitters, 7-year fWAR RMSE (as-of 2012/14/16/19, each held out) | 2.21 |
+| Prospect pitchers, 7-year fWAR RMSE | 1.57 |
+| Chance of a 2+ WAR career, AUC (hitters / pitchers) | 0.917 / 0.882 |
+
+Known limits: relievers are hard to rank for any model (Spearman ρ about
+0.36), nothing past about 14 seasons is validated, and two-way players are
+under-projected. Model notes and the full validation history are in
+[`CLAUDE.md`](./CLAUDE.md) and [`docs/model-history.md`](docs/model-history.md).
+
+## Data sources and licensing
+
+| Source | Used for |
+|---|---|
+| [MLB Stats API](https://statsapi.mlb.com) | Rosters, minor-league stats, transactions, injured list |
+| [FanGraphs](https://www.fangraphs.com) | MLB seasons and fWAR; RosterResource payroll pages (saved by hand) |
+| [Baseball Savant](https://baseballsavant.mlb.com) | Statcast and Outs Above Average |
+
+The code in this repository does not include any of that data. Each source
+has its own terms, and the data, MLB player headshots and team logos are not
+licensed for redistribution or commercial use. If you run this yourself,
+pull the data under each provider's terms. The FanGraphs ingest stops when
+it meets a bot challenge rather than trying to get around it.
+
+## Getting started
+
+Requirements: Python 3.11+, Node 20+.
 
 ```sh
 python -m venv .venv
-.venv/bin/pip install -e .[dev,api]
-
-# Bootstrap the DB from the latest GitHub release snapshot.
-# Needs a GITHUB_TOKEN with Contents: Read on this repo.
-GITHUB_TOKEN=... PYTHONPATH=src .venv/bin/python -c \
-  "from diamond_projections.db_bootstrap import ensure_db; ensure_db()"
-
-# API, from data/diamond.db (read-only)
-PYTHONPATH=src .venv/bin/python -m diamond_projections.cli serve-api
-# -> http://127.0.0.1:8000/v1/rankings  (OpenAPI docs at /v1/docs)
-
-# Website
-cd web && npm install && NEXT_PUBLIC_API_URL=http://localhost:8000/v1 npm run dev
+.venv/bin/pip install -e ".[dev,api]"
+.venv/bin/alembic upgrade head          # creates data/diamond.db
 ```
 
-The website needs no API to try: without `NEXT_PUBLIC_API_URL` it runs on
-bundled fixture data. To get an API without the real DB, use
-`load-fixture-snapshot --db /tmp/dp-api.db --create-tables` and then
-`serve-api --db /tmp/dp-api.db`.
+**Try the website without any data.** With no API configured, it runs on
+bundled fictional fixtures:
+
+```sh
+cd web && npm install && npm run dev    # http://localhost:3000
+```
+
+**Run the API.** Against a database with a snapshot (see below), or against
+the fixtures:
+
+```sh
+PYTHONPATH=src .venv/bin/python -m diamond_projections.cli load-fixture-snapshot \
+  --db /tmp/dp-api.db --create-tables
+PYTHONPATH=src .venv/bin/python -m diamond_projections.cli serve-api --db /tmp/dp-api.db
+# http://127.0.0.1:8000/v1/rankings   (OpenAPI docs at /v1/docs)
+
+cd web && NEXT_PUBLIC_API_URL=http://localhost:8000/v1 npm run dev
+```
+
+**Build real projections.** Ingest, then fit and snapshot. A first full
+ingest takes hours; it is rate-limited on purpose.
+
+```sh
+scripts/refresh.sh --offseason          # ingest, retrain, build-snapshot
+```
+
+`diamond --help` lists every command (ingest steps, `validate-mlb`,
+`validate-trajectory`, `build-snapshot`, and so on).
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `DIAMOND_API_DB` | `data/diamond.db` | SQLite file to serve (opened read-only). `--db` overrides it. |
-| `DIAMOND_API_CORS_ORIGINS` | none | Extra allowed origins, comma-separated. `http://localhost:3000` is always allowed. |
+| `DATABASE_URL` | `sqlite:///data/diamond.db` | Pipeline database |
+| `DIAMOND_API_DB` | `data/diamond.db` | SQLite file the API serves (read-only); `--db` overrides it |
+| `DIAMOND_API_CORS_ORIGINS` | none | Extra allowed origins, comma-separated |
+| `NEXT_PUBLIC_API_URL` | none (fixtures) | API base URL for the website |
 
-The API contract is [`web/API_CONTRACT.md`](web/API_CONTRACT.md).
+## API
 
-## Refreshing data
+A small read-only JSON API under `/v1`: rankings with filters and sorting,
+player detail, trajectory, comps and history, teams, and free agents. The
+contract, with every field documented, is
+[`web/API_CONTRACT.md`](web/API_CONTRACT.md).
 
-```sh
-scripts/refresh.sh            # daily: current-season ingest + factors + snapshot
-scripts/refresh.sh --offseason  # also relabels outcomes, retrains, rebuilds
+## Repository layout
+
 ```
-
-After a refresh, `python scripts/snapshot_db.py` publishes the DB as a
-`db-YYYY-MM-DD` GitHub release, which `db_bootstrap` downloads.
-
-## Deploy (Vercel, internal use)
-
-| | URL |
-|---|---|
-| Site | <https://diamond-projections.vercel.app> |
-| API | <https://diamond-projections-api.vercel.app/v1> |
-
-```sh
-npx vercel@65.8.0 login              # once
-scripts/deploy_vercel.sh             # API with a fresh snapshot, then the site
-scripts/deploy_vercel.sh --api-only  # data only (what refresh.sh runs)
+src/diamond_projections/
+  ingest*.py, *_ingest.py   data ingestion (MLB Stats API, FanGraphs, Savant, contracts, transactions)
+  milbe.py                  minor-league translation factors
+  prospect_war.py, model.py prospect comp model + WAR regressor
+  mlb_features.py, mlb_model.py   MLB comp model
+  trajectory.py             simulated careers, blending, calibration
+  value.py                  contracts and surplus value
+  snapshot.py               builds one ranking run into the snapshot tables
+  validate_*.py             walk-forward validation
+  api/                      FastAPI app (read-only over the snapshot tables)
+web/                        Next.js site
+alembic/                    database migrations
+scripts/                    refresh, deploy and maintenance scripts
+tests/                      pytest suite
 ```
-
-The API is a Vercel FastAPI function that ships its own read-only SQLite
-file holding only the current snapshot (`scripts/build_api_db.py`,
-~58 MB). Live data changes only when the script runs; `refresh.sh` runs
-it with `--api-only` after each `build-snapshot`. Redeploy the site only
-when `web/` changes. The URLs are public but unlisted. The MLB headshots
-and logos and the FanGraphs contract data are fine for internal use but
-are not licensed for a public or commercial site.
 
 ## Tests
 
 ```sh
-PYTHONPATH=src .venv/bin/pytest -k 'not smoke'   # fast suite, a few seconds
-cd web && npx vitest run && npx tsc --noEmit
+PYTHONPATH=src .venv/bin/pytest -k 'not smoke'   # ~500 tests, a few seconds
+cd web && npx vitest run && npx tsc --noEmit && npx eslint src
 ```
 
 The `smoke` tests build the full prospect table and take over an hour.
+
+## Deploying
+
+The reference deployment is two Vercel projects: the Next.js site and a
+FastAPI function that ships its own read-only SQLite file holding only the
+current snapshot (`scripts/build_api_db.py`). `scripts/deploy_vercel.sh`
+deploys both; `--api-only` pushes new data without rebuilding the site.
+
+## License
+
+No license has been chosen yet, so all rights are reserved by default.

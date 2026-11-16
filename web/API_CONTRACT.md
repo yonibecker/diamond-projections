@@ -170,6 +170,18 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 
 ---
 
+### `PlayerDetail` additions (2026-11-16; absent in older snapshots)
+
+- `surplus.by_season[]`: `{season, status, decision, war, value_m, cost_m,
+  surplus_m, cbt_m}` for contract players (empty otherwise). A
+  "non-tendered" row carries the salary that tendering would have cost; it is
+  informational, not counted.
+- `rule5_eligible_season`: first December Rule 5 draft (approximate).
+- `dist`: `{roc, war3, surplus_m}`, each 50 evenly spaced quantiles
+  (1%..99%) of the simulated outcomes.
+
+---
+
 ## `GET /players/{id}/trajectory`
 
 Past actual MLB WAR by season, plus the projected per-season distribution.
@@ -278,11 +290,18 @@ excluded), sorted by `name`. Totals add means, so they are expected values.
       "surplus_m": 121.0,             // Σ every org player's surplus_m.mean
       "farm_roc_war": 64.8,           // top 30 prospects (status prospect, by roc_war.mean)
       "farm_surplus_m": 168.0,        //   … their summed surplus_m.mean
-      "top_prospect": { "id": "m…", "name": "Dax Kilby", "roc_war_mean": 7.8 }   // or null
+      "top_prospect": { "id": "m…", "name": "Dax Kilby", "roc_war_mean": 7.8 },  // or null
+      "war_next_by_pos": { "C": 2.0, "SP": 13.5, ... },  // roster's next_season WAR by primary position
+      "payroll": [ { "season": 2027, "cost_m": 260.2, "cbt_m": 256.8 }, ... ]  // next 5 seasons
     }
-  ]
+  ],
+  "cbt_thresholds_m": [244, 264, 284, 304]   // 2026 luxury-tax tiers, carried forward
 }
 ```
+
+`payroll` sums every org player's `surplus.by_season` rows whose `decision`
+is paid (guaranteed, controlled, exercised, stays, or declined: the buyout).
+`cbt_m` uses each row's `cbt_m`, else its `cost_m`.
 
 Sums are rounded half-up to 1 decimal. Summation is in `id` order, so the
 reference fixture backend and the API agree exactly.
@@ -299,7 +318,41 @@ One club's page: its `/teams` summary, projected roster and top prospects.
   "next_season": 2027,
   "summary": { /* TeamSummary, as in /teams */ },
   "roster": [ { /* RankingRow */, "war_next": 4.3 }, ... ],   // war_next desc, then roc_war.mean desc, then id
-  "prospects": [ { /* RankingRow */ }, ... ]                   // top 30 by roc_war.mean desc, then id
+  "prospects": [ { /* RankingRow */ }, ... ],                  // top 30 by roc_war.mean desc, then id
+  "cbt_thresholds_m": [244, 264, 284, 304],
+  "non_tender": [ { /* RankingRow */, "next": { "war": 0.7, "value_m": 5.6, "cost_m": 4.5, "decision": "controlled" } } ],
+  "rule5": [ { /* RankingRow */, "rule5_eligible_season": 2025, "newly_eligible": false } ],
+  "payroll_rows": [ { "id": "m…", "name": "…", "position": "LF", "contract_status": "guaranteed",
+                      "seasons": { "2027": { "cost_m": 42.5, "cbt_m": 44.75, "status": "guaranteed", "decision": "guaranteed" } } } ]
+}
+```
+
+- `non_tender`: roster players whose `next_season` row is an arb year with
+  `decision` "non-tendered", or `cost_m` ≥ 0.8 × `value_m`. Worst margin
+  (value − cost) first.
+- `rule5`: players with `contract_status` minor_league, not protected (no
+  MLB service, `level` not MLB, latest move not a 40-man selection), and
+  `rule5_eligible_season` ≤ `next_season` − 1. Top 25 by `roc_war.mean`.
+- `payroll_rows`: every org player with a paid season in the next 5, by
+  next-season cost desc.
+
+---
+
+## `GET /free-agents`
+
+MLB free agents (`contract_status` free_agent, `status` mlb or vet), by
+`war_3yr.mean` desc.
+
+```jsonc
+{
+  "first_season": 2027,
+  "war_dollar_rate_m": 8.0,
+  "items": [
+    { /* RankingRow */,
+      "war_by_season": [3.7, 3.1, 2.4, 1.9, 1.5, 1.1],          // mean WAR, first 6 seasons
+      "fair_contracts": [ { "years": 1, "war": 3.7, "aav_m": 29.6 }, ... ]  // Σ WAR × rate / years (WAR floored at 0)
+    }
+  ]
 }
 ```
 
@@ -366,8 +419,10 @@ the same names, so a shared URL reproduces the view:
 `player=<id>` (selected row) and `compare=<id>,<id>[,…]` (2–4 ids). The
 backend never sees those two.
 
-Other pages: `/teams` (org totals), `/teams/<ORG>` (team page) and
+Other pages: `/teams` (org totals), `/teams/<ORG>` (team page),
 `/trade?t1=<ORG>&t2=<ORG>&a=<id>,…&b=<id>,…` (two teams and the players
-each sends, up to 12 a side).
+each sends, up to 12 a side), `/free-agents` and `/extension?player=<id>`.
+URL updates use `history.replaceState`, so filtering, sorting and editing
+a trade don't add browser-history entries.
 The Rankings "Export CSV" button pages through `/rankings` with the current
 filters and sort, 1,000 rows at a time.

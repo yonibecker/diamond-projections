@@ -350,10 +350,24 @@ def meta(s: Session, snap: Snapshot) -> dict:
 # Teams
 # ---------------------------------------------------------------------------
 
+WAR_RATE_M = 8.0  # $M per WAR, as in value.DOLLARS_PER_WAR
+
 # Contract statuses on a club's projected MLB roster (40-man players under
 # control); minor-league signees and free agents are not.
 ROSTER_CONTRACTS = ("pre_arb", "arb", "guaranteed")
 FARM_SIZE = 30  # a club's "top prospects": the 30 best by RoC mean
+PAYROLL_YEARS = 5
+# Seasons whose cost the club pays: controlled years plus option buyouts.
+# Non-tenders and opt-outs end control and cost nothing.
+PAID_DECISIONS = ("guaranteed", "controlled", "exercised", "stays", "declined")
+# Competitive balance tax thresholds, $M (2026; the CBA expires Dec 2026, so
+# later seasons carry these forward until a new one sets them).
+CBT_THRESHOLDS_M = [244.0, 264.0, 284.0, 304.0]
+# A non-tender candidate's expected arb salary is at least this share of his
+# expected value next season (or the surplus model already non-tenders him).
+NON_TENDER_COST_SHARE = 0.8
+RULE5_LIST = 25
+FA_CONTRACT_YEARS = 6
 
 
 def _round(x: float, nd: int = 1) -> float:
@@ -387,7 +401,34 @@ def _org_rows(s: Session, snapshot_id: int, org: str | None = None) -> list[dict
     return [json.loads(d) for (d,) in s.execute(q).all()]
 
 
-def _summary(org: str, players: list[dict], war_next: dict) -> dict:
+def _seasons(p: dict) -> list[dict]:
+    return (p.get("surplus") or {}).get("by_season") or []
+
+
+def _payroll(players: list[dict], first: int | None) -> list[dict]:
+    """Expected salary and luxury-tax charge per season, summed over players."""
+    if first is None:
+        return []
+    out = []
+    for season in range(first, first + PAYROLL_YEARS):
+        cost = cbt = 0.0
+        for p in players:
+            for b in _seasons(p):
+                if b["season"] == season and b["decision"] in PAID_DECISIONS:
+                    cost += b["cost_m"]
+                    cbt += b.get("cbt_m", b["cost_m"])
+        out.append({"season": season, "cost_m": _r1(cost), "cbt_m": _r1(cbt)})
+    return out
+
+
+def _by_position(roster: list[dict], war_next: dict) -> dict:
+    out: dict[str, float] = {}
+    for p in roster:
+        out[p["position"]] = out.get(p["position"], 0.0) + war_next.get(p["id"], 0.0)
+    return {k: _r1(v) for k, v in sorted(out.items())}
+
+
+def _summary(org: str, players: list[dict], war_next: dict, first: int | None = None) -> dict:
     players = sorted(players, key=lambda p: p["id"])  # fixed summation order (parity)
     roster = [p for p in players if p["contract_status"] in ROSTER_CONTRACTS]
     farm = _farm(players)
@@ -405,6 +446,8 @@ def _summary(org: str, players: list[dict], war_next: dict) -> dict:
         "farm_surplus_m": _r1(sum(p["surplus_m"]["mean"] for p in farm)),
         "top_prospect": None if top is None else {
             "id": top["id"], "name": top["name"], "roc_war_mean": top["roc_war"]["mean"]},
+        "war_next_by_pos": _by_position(roster, war_next),
+        "payroll": _payroll(players, first),
     }
 
 
@@ -421,9 +464,9 @@ def teams(s: Session, snapshot_id: int) -> dict:
         by_org.setdefault(p["org"], []).append(p)
     roster_keys = [p["id"] for p in rows if p["contract_status"] in ROSTER_CONTRACTS]
     season, war_next = _next_season_means(s, snapshot_id, roster_keys)
-    items = [_summary(o, ps, war_next) for o, ps in by_org.items()]
+    items = [_summary(o, ps, war_next, season) for o, ps in by_org.items()]
     items.sort(key=lambda t: t["name"])
-    return {"next_season": season, "items": items}
+    return {"next_season": season, "cbt_thresholds_m": CBT_THRESHOLDS_M, "items": items}
 
 
 def _row(p: dict) -> dict:
@@ -439,10 +482,106 @@ def team(s: Session, snapshot_id: int, org: str) -> dict | None:
     roster.sort(key=lambda p: (-war_next.get(p["id"], 0.0), -p["roc_war"]["mean"], p["id"]))
     return {
         "next_season": season,
-        "summary": _summary(org, players, war_next),
+        "cbt_thresholds_m": CBT_THRESHOLDS_M,
+        "summary": _summary(org, players, war_next, season),
         "roster": [{**_row(p), "war_next": _round(war_next.get(p["id"], 0.0), 2)} for p in roster],
         "prospects": [_row(p) for p in _farm(players)],
+        "non_tender": _non_tender(roster, season),
+        "rule5": _rule5(players, season),
+        "payroll_rows": _payroll_rows(players, season),
     }
+
+
+def _first_row(p: dict, season: int | None) -> dict | None:
+    return next((b for b in _seasons(p) if b["season"] == season), None)
+
+
+def _non_tender(roster: list[dict], season: int | None) -> list[dict]:
+    """Arb-eligible players next season whose expected salary is close to or
+    above their expected value."""
+    out = []
+    for p in roster:
+        b = _first_row(p, season)
+        if b is None or b["status"] != "arb":
+            continue
+        thin = b["value_m"] <= 0 or b["cost_m"] >= NON_TENDER_COST_SHARE * b["value_m"]
+        if b["decision"] == "non-tendered" or thin:
+            out.append({**_row(p), "next": {k: b[k] for k in ("war", "value_m", "cost_m", "decision")}})
+    out.sort(key=lambda r: (r["next"]["value_m"] - r["next"]["cost_m"], r["id"]))
+    return out
+
+
+def _rule5(players: list[dict], season: int | None) -> list[dict]:
+    """Players off the 40-man roster who are Rule 5 eligible this December
+    (the one before ``season``), best first."""
+    if season is None:
+        return []
+    draft = season - 1
+    out = [p for p in players if p["contract_status"] == "minor_league" and not _on_40_man(p)
+           and p.get("rule5_eligible_season") is not None and p["rule5_eligible_season"] <= draft]
+    out.sort(key=lambda p: (-p["roc_war"]["mean"], p["id"]))
+    return [{**_row(p), "rule5_eligible_season": p["rule5_eligible_season"],
+             "newly_eligible": p["rule5_eligible_season"] == draft} for p in out[:RULE5_LIST]]
+
+
+def _on_40_man(p: dict) -> bool:
+    """Saved payroll pages list only part of a 40-man roster, so also treat
+    anyone with MLB service time, or whose latest move added him to the
+    40-man, as protected."""
+    if (p.get("service_time") or {}).get("decimal", 0) > 0 or p.get("level") == "MLB":
+        return True
+    move = ((p.get("latest_move") or {}).get("description") or "").lower()
+    return "selected the contract" in move or "40-man" in move
+
+
+def _payroll_rows(players: list[dict], season: int | None) -> list[dict]:
+    """Per-player expected cost by season for everyone with a paid season."""
+    if season is None:
+        return []
+    years = range(season, season + PAYROLL_YEARS)
+    rows = []
+    for p in players:
+        cells = {}
+        for b in _seasons(p):
+            if b["season"] in years and b["decision"] in PAID_DECISIONS:
+                cells[str(b["season"])] = {"cost_m": b["cost_m"], "cbt_m": b.get("cbt_m", b["cost_m"]),
+                                           "status": b["status"], "decision": b["decision"]}
+        if cells:
+            rows.append({"id": p["id"], "name": p["name"], "position": p["position"],
+                         "contract_status": p["contract_status"], "seasons": cells})
+    first = str(season)
+    rows.sort(key=lambda r: (-(r["seasons"].get(first) or {}).get("cost_m", 0.0), r["id"]))
+    return rows
+
+
+def free_agents(s: Session, snapshot_id: int) -> dict:
+    """MLB free agents with per-season mean WAR and fair contract values at
+    the flat $/WAR for each length (no market adjustment)."""
+    rate = WAR_RATE_M
+    rows = [json.loads(d) for (d,) in s.execute(select(PP.detail_json).where(
+        PP.snapshot_id == snapshot_id, PP.contract_status == "free_agent",
+        PP.status.in_(("mlb", "vet")))).all()]
+    T = PlayerTrajectoryPoint
+    first = s.execute(select(func.min(T.season)).where(
+        T.snapshot_id == snapshot_id, T.kind == "projected")).scalar()
+    means: dict[str, dict[int, float]] = {}
+    if rows and first is not None:
+        for k, season, m in s.execute(select(T.player_key, T.season, T.mean).where(
+                T.snapshot_id == snapshot_id, T.kind == "projected",
+                T.season < first + FA_CONTRACT_YEARS,
+                T.player_key.in_([r["id"] for r in rows]))).all():
+            means.setdefault(k, {})[season] = m or 0.0
+    items = []
+    for p in rows:
+        war = [_round(means.get(p["id"], {}).get(first + k, 0.0), 2) for k in range(FA_CONTRACT_YEARS)] \
+            if first is not None else []
+        fair, cum = [], 0.0
+        for n, w in enumerate(war, start=1):
+            cum += w
+            fair.append({"years": n, "war": _r1(cum), "aav_m": _r1(max(cum, 0.0) * rate / n)})
+        items.append({**_row(p), "war_by_season": war, "fair_contracts": fair})
+    items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
+    return {"first_season": first, "war_dollar_rate_m": rate, "items": items}
 
 
 def history(s: Session, player_key: str) -> dict:

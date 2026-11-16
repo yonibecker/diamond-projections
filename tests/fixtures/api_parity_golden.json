@@ -2653,6 +2653,12 @@
  },
  "teams": {
   "next_season": 2027,
+  "cbt_thresholds_m": [
+   244,
+   264,
+   284,
+   304
+  ],
   "items": [
    {
     "org": "ARI",
@@ -2669,7 +2675,39 @@
      "id": "fx-0091",
      "name": "Min-jun Kimbrough",
      "roc_war_mean": 15.8
-    }
+    },
+    "war_next_by_pos": {
+     "3B": 1.5,
+     "LF": 1.1,
+     "SP": 0.6
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "ATH",
@@ -2686,7 +2724,38 @@
      "id": "fx-0039",
      "name": "Brady Kessler",
      "roc_war_mean": 11.5
-    }
+    },
+    "war_next_by_pos": {
+     "C": 0.6,
+     "LF": 1.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "ATL",
@@ -2703,7 +2772,39 @@
      "id": "fx-0085",
      "name": "Adrián Bellamy",
      "roc_war_mean": 30.9
-    }
+    },
+    "war_next_by_pos": {
+     "RP": 1.9,
+     "SP": 3.3,
+     "SS": 0.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "BAL",
@@ -2720,7 +2821,39 @@
      "id": "fx-0080",
      "name": "Gavin Kessler",
      "roc_war_mean": 8.1
-    }
+    },
+    "war_next_by_pos": {
+     "C": 4.2,
+     "SP": 4.9,
+     "SS": 0.3
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "BOS",
@@ -2737,7 +2870,40 @@
      "id": "fx-0019",
      "name": "Tanner Hartwell",
      "roc_war_mean": 4.9
-    }
+    },
+    "war_next_by_pos": {
+     "LF": 1.7,
+     "RP": 1.1,
+     "SP": 2.7,
+     "SS": 7.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "CHC",
@@ -2754,7 +2920,35 @@
      "id": "fx-0146",
      "name": "Tomás Falk",
      "roc_war_mean": 24.5
-    }
+    },
+    "war_next_by_pos": {},
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "CHW",
@@ -2771,7 +2965,39 @@
      "id": "fx-0028",
      "name": "Luis Kowalczyk",
      "roc_war_mean": 32.3
-    }
+    },
+    "war_next_by_pos": {
+     "RF": 1.4,
+     "RP": 0.4,
+     "SP": 2.3
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "CIN",
@@ -2788,7 +3014,35 @@
      "id": "fx-0047",
      "name": "Min-jun Alder",
      "roc_war_mean": 34.3
-    }
+    },
+    "war_next_by_pos": {},
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "CLE",
@@ -2805,7 +3059,38 @@
      "id": "fx-0086",
      "name": "Xavier Galván",
      "roc_war_mean": 35.4
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.1,
+     "RP": 0.8
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "COL",
@@ -2822,7 +3107,40 @@
      "id": "fx-0009",
      "name": "Wes Navarro",
      "roc_war_mean": 16.5
-    }
+    },
+    "war_next_by_pos": {
+     "3B": 0.1,
+     "RP": 0.8,
+     "SP": 0.5,
+     "SS": 0.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "DET",
@@ -2839,7 +3157,39 @@
      "id": "fx-0060",
      "name": "Diego Núñez",
      "roc_war_mean": 16.9
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.3,
+     "RP": 0.2,
+     "SP": 0.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "HOU",
@@ -2856,7 +3206,39 @@
      "id": "fx-0030",
      "name": "Kai Yates",
      "roc_war_mean": 10.3
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 0.6,
+     "RP": 2.7,
+     "SP": 7.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "KCR",
@@ -2873,7 +3255,38 @@
      "id": "fx-0072",
      "name": "Owen Pruitt",
      "roc_war_mean": 32.9
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.4,
+     "RF": 0.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "LAA",
@@ -2890,7 +3303,39 @@
      "id": "fx-0064",
      "name": "Adrián Lindqvist",
      "roc_war_mean": 18.1
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 0.8,
+     "LF": 0.9,
+     "SP": 2.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "LAD",
@@ -2907,7 +3352,41 @@
      "id": "fx-0132",
      "name": "Adrián Delacroix",
      "roc_war_mean": 34.4
-    }
+    },
+    "war_next_by_pos": {
+     "2B": 1.2,
+     "C": 0.1,
+     "DH": 2.1,
+     "SP": 3.4,
+     "SS": 3.9
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "MIA",
@@ -2924,7 +3403,38 @@
      "id": "fx-0046",
      "name": "Luis Oakes",
      "roc_war_mean": 9.1
-    }
+    },
+    "war_next_by_pos": {
+     "C": 0.9,
+     "SP": 7.6
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "MIL",
@@ -2941,7 +3451,37 @@
      "id": "fx-0129",
      "name": "Rafael Kimbrough",
      "roc_war_mean": 15
-    }
+    },
+    "war_next_by_pos": {
+     "C": 0.8
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "MIN",
@@ -2958,7 +3498,38 @@
      "id": "fx-0133",
      "name": "Liam Peña",
      "roc_war_mean": 32.5
-    }
+    },
+    "war_next_by_pos": {
+     "RP": 2.2,
+     "SS": 1.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "NYM",
@@ -2975,7 +3546,39 @@
      "id": "fx-0054",
      "name": "Owen Ortega",
      "roc_war_mean": 27.1
-    }
+    },
+    "war_next_by_pos": {
+     "RF": 3.4,
+     "RP": 0.3,
+     "SP": 4.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "NYY",
@@ -2988,7 +3591,39 @@
     "surplus_m": 142.2,
     "farm_roc_war": 0,
     "farm_surplus_m": 0,
-    "top_prospect": null
+    "top_prospect": null,
+    "war_next_by_pos": {
+     "3B": 0.9,
+     "SP": 1.3,
+     "SS": 4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "PIT",
@@ -3005,7 +3640,39 @@
      "id": "fx-0071",
      "name": "Rafael Maddox",
      "roc_war_mean": 8.4
-    }
+    },
+    "war_next_by_pos": {
+     "LF": 1.7,
+     "RF": 2.5,
+     "SP": 1.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "SDP",
@@ -3022,7 +3689,40 @@
      "id": "fx-0065",
      "name": "Felipe Ellery",
      "roc_war_mean": 10.9
-    }
+    },
+    "war_next_by_pos": {
+     "C": 1.5,
+     "CF": 4.4,
+     "RF": 2.4,
+     "SP": 0.3
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "SFG",
@@ -3039,7 +3739,38 @@
      "id": "fx-0118",
      "name": "Liam Pruitt",
      "roc_war_mean": 14
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.4,
+     "RF": 1
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "SEA",
@@ -3056,7 +3787,41 @@
      "id": "fx-0110",
      "name": "Reid Valdés",
      "roc_war_mean": 15.6
-    }
+    },
+    "war_next_by_pos": {
+     "2B": 1.5,
+     "3B": 0.7,
+     "C": 0.7,
+     "RF": 0.6,
+     "RP": 0.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "TBR",
@@ -3069,7 +3834,38 @@
     "surplus_m": -43.3,
     "farm_roc_war": 0,
     "farm_surplus_m": 0,
-    "top_prospect": null
+    "top_prospect": null,
+    "war_next_by_pos": {
+     "2B": 0.4,
+     "CF": 0.9
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "TEX",
@@ -3086,7 +3882,38 @@
      "id": "fx-0079",
      "name": "Rafael Bellamy",
      "roc_war_mean": 25.9
-    }
+    },
+    "war_next_by_pos": {
+     "2B": 2.7,
+     "SP": 1.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "TOR",
@@ -3103,7 +3930,41 @@
      "id": "fx-0024",
      "name": "Landon Garrity",
      "roc_war_mean": 32.8
-    }
+    },
+    "war_next_by_pos": {
+     "1B": 5.4,
+     "CF": 0.5,
+     "LF": 3.4,
+     "RF": 1,
+     "RP": 0.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    {
     "org": "WSN",
@@ -3116,13 +3977,52 @@
     "surplus_m": 176.8,
     "farm_roc_war": 0,
     "farm_surplus_m": 0,
-    "top_prospect": null
+    "top_prospect": null,
+    "war_next_by_pos": {
+     "2B": 2.4,
+     "3B": 0.7,
+     "SP": 7.7,
+     "TWP": 6.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    }
   ]
  },
  "team": {
   "ARI": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "ARI",
     "name": "Arizona Diamondbacks",
@@ -3138,7 +4038,39 @@
      "id": "fx-0091",
      "name": "Min-jun Kimbrough",
      "roc_war_mean": 15.8
-    }
+    },
+    "war_next_by_pos": {
+     "3B": 1.5,
+     "LF": 1.1,
+     "SP": 0.6
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -3410,10 +4342,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/109.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "ATH": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "ATH",
     "name": "Athletics",
@@ -3429,7 +4370,38 @@
      "id": "fx-0039",
      "name": "Brady Kessler",
      "roc_war_mean": 11.5
-    }
+    },
+    "war_next_by_pos": {
+     "C": 0.6,
+     "LF": 1.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -3568,10 +4540,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/133.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "ATL": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "ATL",
     "name": "Atlanta Braves",
@@ -3587,7 +4568,39 @@
      "id": "fx-0085",
      "name": "Adrián Bellamy",
      "roc_war_mean": 30.9
-    }
+    },
+    "war_next_by_pos": {
+     "RP": 1.9,
+     "SP": 3.3,
+     "SS": 0.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -3904,10 +4917,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/144.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "BAL": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "BAL",
     "name": "Baltimore Orioles",
@@ -3923,7 +4945,39 @@
      "id": "fx-0080",
      "name": "Gavin Kessler",
      "roc_war_mean": 8.1
-    }
+    },
+    "war_next_by_pos": {
+     "C": 4.2,
+     "SP": 4.9,
+     "SS": 0.3
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -4195,10 +5249,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/110.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "BOS": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "BOS",
     "name": "Boston Red Sox",
@@ -4214,7 +5277,40 @@
      "id": "fx-0019",
      "name": "Tanner Hartwell",
      "roc_war_mean": 4.9
-    }
+    },
+    "war_next_by_pos": {
+     "LF": 1.7,
+     "RP": 1.1,
+     "SP": 2.7,
+     "SS": 7.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -4488,10 +5584,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/111.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "CHC": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "CHC",
     "name": "Chicago Cubs",
@@ -4507,7 +5612,35 @@
      "id": "fx-0146",
      "name": "Tomás Falk",
      "roc_war_mean": 24.5
-    }
+    },
+    "war_next_by_pos": {},
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [],
    "prospects": [
@@ -4599,10 +5732,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/112.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "CHW": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "CHW",
     "name": "Chicago White Sox",
@@ -4618,7 +5760,39 @@
      "id": "fx-0028",
      "name": "Luis Kowalczyk",
      "roc_war_mean": 32.3
-    }
+    },
+    "war_next_by_pos": {
+     "RF": 1.4,
+     "RP": 0.4,
+     "SP": 2.3
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -4935,10 +6109,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/145.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "CIN": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "CIN",
     "name": "Cincinnati Reds",
@@ -4954,7 +6137,35 @@
      "id": "fx-0047",
      "name": "Min-jun Alder",
      "roc_war_mean": 34.3
-    }
+    },
+    "war_next_by_pos": {},
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [],
    "prospects": [
@@ -5134,10 +6345,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/113.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "CLE": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "CLE",
     "name": "Cleveland Guardians",
@@ -5153,7 +6373,38 @@
      "id": "fx-0086",
      "name": "Xavier Galván",
      "roc_war_mean": 35.4
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.1,
+     "RP": 0.8
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -5336,10 +6587,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/114.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "COL": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "COL",
     "name": "Colorado Rockies",
@@ -5355,7 +6615,40 @@
      "id": "fx-0009",
      "name": "Wes Navarro",
      "roc_war_mean": 16.5
-    }
+    },
+    "war_next_by_pos": {
+     "3B": 0.1,
+     "RP": 0.8,
+     "SP": 0.5,
+     "SS": 0.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -5936,10 +7229,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/115.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "DET": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "DET",
     "name": "Detroit Tigers",
@@ -5955,7 +7257,39 @@
      "id": "fx-0060",
      "name": "Diego Núñez",
      "roc_war_mean": 16.9
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.3,
+     "RP": 0.2,
+     "SP": 0.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -6183,10 +7517,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/116.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "HOU": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "HOU",
     "name": "Houston Astros",
@@ -6202,7 +7545,39 @@
      "id": "fx-0030",
      "name": "Kai Yates",
      "roc_war_mean": 10.3
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 0.6,
+     "RP": 2.7,
+     "SP": 7.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -6520,10 +7895,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/117.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "KCR": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "KCR",
     "name": "Kansas City Royals",
@@ -6539,7 +7923,38 @@
      "id": "fx-0072",
      "name": "Owen Pruitt",
      "roc_war_mean": 32.9
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.4,
+     "RF": 0.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -6722,10 +8137,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/118.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "LAA": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "LAA",
     "name": "Los Angeles Angels",
@@ -6741,7 +8165,39 @@
      "id": "fx-0064",
      "name": "Adrián Lindqvist",
      "roc_war_mean": 18.1
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 0.8,
+     "LF": 0.9,
+     "SP": 2.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -7014,10 +8470,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/108.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "LAD": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "LAD",
     "name": "Los Angeles Dodgers",
@@ -7033,7 +8498,41 @@
      "id": "fx-0132",
      "name": "Adrián Delacroix",
      "roc_war_mean": 34.4
-    }
+    },
+    "war_next_by_pos": {
+     "2B": 1.2,
+     "C": 0.1,
+     "DH": 2.1,
+     "SP": 3.4,
+     "SS": 3.9
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -7441,10 +8940,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/119.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "MIA": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "MIA",
     "name": "Miami Marlins",
@@ -7460,7 +8968,38 @@
      "id": "fx-0046",
      "name": "Luis Oakes",
      "roc_war_mean": 9.1
-    }
+    },
+    "war_next_by_pos": {
+     "C": 0.9,
+     "SP": 7.6
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -7688,10 +9227,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/146.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "MIL": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "MIL",
     "name": "Milwaukee Brewers",
@@ -7707,7 +9255,37 @@
      "id": "fx-0129",
      "name": "Rafael Kimbrough",
      "roc_war_mean": 15
-    }
+    },
+    "war_next_by_pos": {
+     "C": 0.8
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -7801,10 +9379,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/158.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "MIN": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "MIN",
     "name": "Minnesota Twins",
@@ -7820,7 +9407,38 @@
      "id": "fx-0133",
      "name": "Liam Peña",
      "roc_war_mean": 32.5
-    }
+    },
+    "war_next_by_pos": {
+     "RP": 2.2,
+     "SS": 1.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -8092,10 +9710,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/142.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "NYM": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "NYM",
     "name": "New York Mets",
@@ -8111,7 +9738,39 @@
      "id": "fx-0054",
      "name": "Owen Ortega",
      "roc_war_mean": 27.1
-    }
+    },
+    "war_next_by_pos": {
+     "RF": 3.4,
+     "RP": 0.3,
+     "SP": 4.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -8473,10 +10132,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/121.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "NYY": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "NYY",
     "name": "New York Yankees",
@@ -8488,7 +10156,39 @@
     "surplus_m": 142.2,
     "farm_roc_war": 0,
     "farm_surplus_m": 0,
-    "top_prospect": null
+    "top_prospect": null,
+    "war_next_by_pos": {
+     "3B": 0.9,
+     "SP": 1.3,
+     "SS": 4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -8627,10 +10327,19 @@
      "war_next": 0.9
     }
    ],
-   "prospects": []
+   "prospects": [],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "PIT": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "PIT",
     "name": "Pittsburgh Pirates",
@@ -8646,7 +10355,39 @@
      "id": "fx-0071",
      "name": "Rafael Maddox",
      "roc_war_mean": 8.4
-    }
+    },
+    "war_next_by_pos": {
+     "LF": 1.7,
+     "RF": 2.5,
+     "SP": 1.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -8919,10 +10660,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/134.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "SDP": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "SDP",
     "name": "San Diego Padres",
@@ -8938,7 +10688,40 @@
      "id": "fx-0065",
      "name": "Felipe Ellery",
      "roc_war_mean": 10.9
-    }
+    },
+    "war_next_by_pos": {
+     "C": 1.5,
+     "CF": 4.4,
+     "RF": 2.4,
+     "SP": 0.3
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -9211,10 +10994,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/135.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "SFG": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "SFG",
     "name": "San Francisco Giants",
@@ -9230,7 +11022,38 @@
      "id": "fx-0118",
      "name": "Liam Pruitt",
      "roc_war_mean": 14
-    }
+    },
+    "war_next_by_pos": {
+     "CF": 1.4,
+     "RF": 1
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -9369,10 +11192,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/137.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "SEA": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "SEA",
     "name": "Seattle Mariners",
@@ -9388,7 +11220,41 @@
      "id": "fx-0110",
      "name": "Reid Valdés",
      "roc_war_mean": 15.6
-    }
+    },
+    "war_next_by_pos": {
+     "2B": 1.5,
+     "3B": 0.7,
+     "C": 0.7,
+     "RF": 0.6,
+     "RP": 0.7
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -9662,10 +11528,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/136.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "TBR": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "TBR",
     "name": "Tampa Bay Rays",
@@ -9677,7 +11552,38 @@
     "surplus_m": -43.3,
     "farm_roc_war": 0,
     "farm_surplus_m": 0,
-    "top_prospect": null
+    "top_prospect": null,
+    "war_next_by_pos": {
+     "2B": 0.4,
+     "CF": 0.9
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -9771,10 +11677,19 @@
      "war_next": 0.4
     }
    ],
-   "prospects": []
+   "prospects": [],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "TEX": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "TEX",
     "name": "Texas Rangers",
@@ -9790,7 +11705,38 @@
      "id": "fx-0079",
      "name": "Rafael Bellamy",
      "roc_war_mean": 25.9
-    }
+    },
+    "war_next_by_pos": {
+     "2B": 2.7,
+     "SP": 1.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -10018,10 +11964,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/140.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "TOR": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "TOR",
     "name": "Toronto Blue Jays",
@@ -10037,7 +11992,41 @@
      "id": "fx-0024",
      "name": "Landon Garrity",
      "roc_war_mean": 32.8
-    }
+    },
+    "war_next_by_pos": {
+     "1B": 5.4,
+     "CF": 0.5,
+     "LF": 3.4,
+     "RF": 1,
+     "RP": 0.5
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -10400,10 +12389,19 @@
      "headshot_url": null,
      "org_logo_url": "https://www.mlbstatic.com/team-logos/141.svg"
     }
-   ]
+   ],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   },
   "WSN": {
    "next_season": 2027,
+   "cbt_thresholds_m": [
+    244,
+    264,
+    284,
+    304
+   ],
    "summary": {
     "org": "WSN",
     "name": "Washington Nationals",
@@ -10415,7 +12413,40 @@
     "surplus_m": 176.8,
     "farm_roc_war": 0,
     "farm_surplus_m": 0,
-    "top_prospect": null
+    "top_prospect": null,
+    "war_next_by_pos": {
+     "2B": 2.4,
+     "3B": 0.7,
+     "SP": 7.7,
+     "TWP": 6.4
+    },
+    "payroll": [
+     {
+      "season": 2027,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2028,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2029,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2030,
+      "cost_m": 0,
+      "cbt_m": 0
+     },
+     {
+      "season": 2031,
+      "cost_m": 0,
+      "cbt_m": 0
+     }
+    ]
    },
    "roster": [
     {
@@ -10689,8 +12720,437 @@
      "war_next": 0.5
     }
    ],
-   "prospects": []
+   "prospects": [],
+   "non_tender": [],
+   "rule5": [],
+   "payroll_rows": []
   }
+ },
+ "free_agents": {
+  "first_season": 2027,
+  "war_dollar_rate_m": 8,
+  "items": [
+   {
+    "id": "fx-0144",
+    "name": "Javier Abreu",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 32.4,
+    "org": null,
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "free_agent",
+    "service_time": {
+     "years": 9,
+     "days": 83,
+     "decimal": 9.483,
+     "display": "9.083"
+    },
+    "ranks": {
+     "roc_war": 134,
+     "war_3yr": 84,
+     "surplus": 121
+    },
+    "rank_delta": -4,
+    "roc_war": {
+     "p10": 0.6,
+     "p50": 2.4,
+     "p90": 4.2,
+     "mean": 2.4
+    },
+    "war_3yr": {
+     "p10": 0.6,
+     "p50": 2,
+     "p90": 3.1,
+     "mean": 1.9
+    },
+    "surplus_m": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0,
+     "mean": 0
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": null,
+    "war_by_season": [
+     0.9,
+     0.6,
+     0.4,
+     0.3,
+     0.1,
+     0.1
+    ],
+    "fair_contracts": [
+     {
+      "years": 1,
+      "war": 0.9,
+      "aav_m": 7.2
+     },
+     {
+      "years": 2,
+      "war": 1.5,
+      "aav_m": 6
+     },
+     {
+      "years": 3,
+      "war": 1.9,
+      "aav_m": 5.1
+     },
+     {
+      "years": 4,
+      "war": 2.2,
+      "aav_m": 4.4
+     },
+     {
+      "years": 5,
+      "war": 2.3,
+      "aav_m": 3.7
+     },
+     {
+      "years": 6,
+      "war": 2.4,
+      "aav_m": 3.2
+     }
+    ]
+   },
+   {
+    "id": "fx-0001",
+    "name": "Aaron Winslow",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 32.1,
+    "org": null,
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "free_agent",
+    "service_time": {
+     "years": 10,
+     "days": 60,
+     "decimal": 10.349,
+     "display": "10.060"
+    },
+    "ranks": {
+     "roc_war": 141,
+     "war_3yr": 112,
+     "surplus": 122
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 0,
+     "p50": 1.3,
+     "p90": 2,
+     "mean": 1.2
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 1,
+     "p90": 1.6,
+     "mean": 1
+    },
+    "surplus_m": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0,
+     "mean": 0
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": null,
+    "war_by_season": [
+     0.5,
+     0.3,
+     0.2,
+     0.1,
+     0.1,
+     0
+    ],
+    "fair_contracts": [
+     {
+      "years": 1,
+      "war": 0.5,
+      "aav_m": 4
+     },
+     {
+      "years": 2,
+      "war": 0.8,
+      "aav_m": 3.2
+     },
+     {
+      "years": 3,
+      "war": 1,
+      "aav_m": 2.7
+     },
+     {
+      "years": 4,
+      "war": 1.1,
+      "aav_m": 2.2
+     },
+     {
+      "years": 5,
+      "war": 1.2,
+      "aav_m": 1.9
+     },
+     {
+      "years": 6,
+      "war": 1.2,
+      "aav_m": 1.6
+     }
+    ]
+   },
+   {
+    "id": "fx-0116",
+    "name": "Beau Reyna",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 35.8,
+    "org": null,
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "free_agent",
+    "service_time": {
+     "years": 10,
+     "days": 108,
+     "decimal": 10.628,
+     "display": "10.108"
+    },
+    "ranks": {
+     "roc_war": 146,
+     "war_3yr": 125,
+     "surplus": 123
+    },
+    "rank_delta": null,
+    "roc_war": {
+     "p10": 0.2,
+     "p50": 0.5,
+     "p90": 0.9,
+     "mean": 0.5
+    },
+    "war_3yr": {
+     "p10": 0.2,
+     "p50": 0.5,
+     "p90": 0.8,
+     "mean": 0.5
+    },
+    "surplus_m": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0,
+     "mean": 0
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": null,
+    "war_by_season": [
+     0.4,
+     0.1,
+     0,
+     0,
+     0,
+     0
+    ],
+    "fair_contracts": [
+     {
+      "years": 1,
+      "war": 0.4,
+      "aav_m": 3.2
+     },
+     {
+      "years": 2,
+      "war": 0.5,
+      "aav_m": 2
+     },
+     {
+      "years": 3,
+      "war": 0.5,
+      "aav_m": 1.3
+     },
+     {
+      "years": 4,
+      "war": 0.5,
+      "aav_m": 1
+     },
+     {
+      "years": 5,
+      "war": 0.5,
+      "aav_m": 0.8
+     },
+     {
+      "years": 6,
+      "war": 0.5,
+      "aav_m": 0.7
+     }
+    ]
+   },
+   {
+    "id": "fx-0063",
+    "name": "Owen Sinclair",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 38,
+    "org": null,
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "free_agent",
+    "service_time": {
+     "years": 15,
+     "days": 6,
+     "decimal": 15.035,
+     "display": "15.006"
+    },
+    "ranks": {
+     "roc_war": 148,
+     "war_3yr": 128,
+     "surplus": 125
+    },
+    "rank_delta": -6,
+    "roc_war": {
+     "p10": 0.2,
+     "p50": 0.4,
+     "p90": 0.7,
+     "mean": 0.4
+    },
+    "war_3yr": {
+     "p10": 0.2,
+     "p50": 0.4,
+     "p90": 0.7,
+     "mean": 0.4
+    },
+    "surplus_m": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0,
+     "mean": 0
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": null,
+    "war_by_season": [
+     0.3,
+     0.1,
+     0,
+     0,
+     0,
+     0
+    ],
+    "fair_contracts": [
+     {
+      "years": 1,
+      "war": 0.3,
+      "aav_m": 2.4
+     },
+     {
+      "years": 2,
+      "war": 0.4,
+      "aav_m": 1.6
+     },
+     {
+      "years": 3,
+      "war": 0.4,
+      "aav_m": 1.1
+     },
+     {
+      "years": 4,
+      "war": 0.4,
+      "aav_m": 0.8
+     },
+     {
+      "years": 5,
+      "war": 0.4,
+      "aav_m": 0.6
+     },
+     {
+      "years": 6,
+      "war": 0.4,
+      "aav_m": 0.5
+     }
+    ]
+   },
+   {
+    "id": "fx-0141",
+    "name": "Marco Abreu",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 36.3,
+    "org": null,
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "free_agent",
+    "service_time": {
+     "years": 10,
+     "days": 165,
+     "decimal": 10.959,
+     "display": "10.165"
+    },
+    "ranks": {
+     "roc_war": 147,
+     "war_3yr": 127,
+     "surplus": 124
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 1.4,
+     "mean": 0.5
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 1.3,
+     "mean": 0.4
+    },
+    "surplus_m": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0,
+     "mean": 0
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": null,
+    "war_by_season": [
+     0.3,
+     0.1,
+     0,
+     0,
+     0,
+     0
+    ],
+    "fair_contracts": [
+     {
+      "years": 1,
+      "war": 0.3,
+      "aav_m": 2.4
+     },
+     {
+      "years": 2,
+      "war": 0.4,
+      "aav_m": 1.6
+     },
+     {
+      "years": 3,
+      "war": 0.4,
+      "aav_m": 1.1
+     },
+     {
+      "years": 4,
+      "war": 0.4,
+      "aav_m": 0.8
+     },
+     {
+      "years": 5,
+      "war": 0.4,
+      "aav_m": 0.6
+     },
+     {
+      "years": 6,
+      "war": 0.4,
+      "aav_m": 0.5
+     }
+    ]
+   }
+  ]
  },
  "history": {
   "fx-0001": {

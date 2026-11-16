@@ -8,6 +8,7 @@
 import type {
   CompsResponse,
   FiltersResponse,
+  FreeAgentsResponse,
   HistoryResponse,
   MetaResponse,
   PlayerDetail,
@@ -15,6 +16,11 @@ import type {
   RankingsQuery,
   RankingsResponse,
   SortKey,
+  NonTenderRow,
+  PayrollRow,
+  PayrollSeason,
+  Rule5Row,
+  SeasonValue,
   TeamResponse,
   TeamSummary,
   TeamsResponse,
@@ -176,6 +182,40 @@ export function filters(data: FixtureData): FiltersResponse {
 /** Contract statuses on a club's projected MLB roster. */
 export const ROSTER_CONTRACTS = ["pre_arb", "arb", "guaranteed"];
 export const FARM_SIZE = 30;
+export const PAYROLL_YEARS = 5;
+const PAID_DECISIONS = ["guaranteed", "controlled", "exercised", "stays", "declined"];
+export const CBT_THRESHOLDS_M = [244, 264, 284, 304];
+const NON_TENDER_COST_SHARE = 0.8;
+const RULE5_LIST = 25;
+const FA_CONTRACT_YEARS = 6;
+const WAR_RATE_M = 8;
+
+const seasonsOf = (p: PlayerDetail): SeasonValue[] => p.surplus?.by_season ?? [];
+
+function payroll(players: PlayerDetail[], first: number | null): PayrollSeason[] {
+  if (first === null) return [];
+  const out: PayrollSeason[] = [];
+  for (let season = first; season < first + PAYROLL_YEARS; season++) {
+    let cost = 0;
+    let cbt = 0;
+    for (const p of players)
+      for (const b of seasonsOf(p))
+        if (b.season === season && PAID_DECISIONS.includes(b.decision)) {
+          cost += b.cost_m;
+          cbt += b.cbt_m ?? b.cost_m;
+        }
+    out.push({ season, cost_m: roundTo(cost), cbt_m: roundTo(cbt) });
+  }
+  return out;
+}
+
+function byPosition(roster: PlayerDetail[], w: (id: string) => number): Record<string, number> {
+  const acc: Record<string, number> = {};
+  for (const p of roster) acc[p.position] = (acc[p.position] ?? 0) + w(p.id);
+  const out: Record<string, number> = {};
+  for (const k of Object.keys(acc).sort()) out[k] = roundTo(acc[k]);
+  return out;
+}
 
 /** Half-up rounding (the Python API uses the same rule). */
 const roundTo = (x: number, nd = 1) => Math.floor(x * 10 ** nd + 0.5) / 10 ** nd;
@@ -217,6 +257,8 @@ function summary(data: FixtureData, org: string, orgPlayers: PlayerDetail[], sea
     farm_roc_war: roundTo(sum(f, (p) => p.roc_war.mean)),
     farm_surplus_m: roundTo(sum(f, (p) => p.surplus_m.mean)),
     top_prospect: f.length ? { id: f[0].id, name: f[0].name, roc_war_mean: f[0].roc_war.mean } : null,
+    war_next_by_pos: byPosition(roster, (id) => warNext(data, id, season)),
+    payroll: payroll(players, season),
   };
 }
 
@@ -226,7 +268,7 @@ export function teams(data: FixtureData): TeamsResponse {
   for (const p of data.players) if (p.org) byOrg.set(p.org, [...(byOrg.get(p.org) ?? []), p]);
   const items = [...byOrg.entries()].map(([org, ps]) => summary(data, org, ps, season));
   items.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  return { next_season: season, items };
+  return { next_season: season, cbt_thresholds_m: CBT_THRESHOLDS_M, items };
 }
 
 export function team(data: FixtureData, org: string): TeamResponse {
@@ -240,10 +282,84 @@ export function team(data: FixtureData, org: string): TeamResponse {
     .sort((a, b) => b.w - a.w || b.p.roc_war.mean - a.p.roc_war.mean || byId(a.p, b.p));
   return {
     next_season: season,
+    cbt_thresholds_m: CBT_THRESHOLDS_M,
     summary: summary(data, code, players, season),
     roster: roster.map(({ p, w }) => ({ ...toRow(p), war_next: roundTo(w, 2) })),
     prospects: farm(players).map(toRow),
+    non_tender: nonTender(roster.map(({ p }) => p), season),
+    rule5: rule5(players, season),
+    payroll_rows: payrollRows(players, season),
   };
+}
+
+function nonTender(roster: PlayerDetail[], season: number | null): NonTenderRow[] {
+  const out: NonTenderRow[] = [];
+  for (const p of roster) {
+    const b = seasonsOf(p).find((x) => x.season === season);
+    if (!b || b.status !== "arb") continue;
+    const thin = b.value_m <= 0 || b.cost_m >= NON_TENDER_COST_SHARE * b.value_m;
+    if (b.decision === "non-tendered" || thin)
+      out.push({ ...toRow(p), next: { war: b.war, value_m: b.value_m, cost_m: b.cost_m, decision: b.decision } });
+  }
+  return out.sort((a, b) => a.next.value_m - a.next.cost_m - (b.next.value_m - b.next.cost_m) || byId(a, b));
+}
+
+function rule5(players: PlayerDetail[], season: number | null): Rule5Row[] {
+  if (season === null) return [];
+  const draft = season - 1;
+  return players
+    .filter(
+      (p) =>
+        p.contract_status === "minor_league" &&
+        !on40Man(p) &&
+        p.rule5_eligible_season != null &&
+        p.rule5_eligible_season <= draft,
+    )
+    .sort((a, b) => b.roc_war.mean - a.roc_war.mean || byId(a, b))
+    .slice(0, RULE5_LIST)
+    .map((p) => ({ ...toRow(p), rule5_eligible_season: p.rule5_eligible_season!, newly_eligible: p.rule5_eligible_season === draft }));
+}
+
+/** Payroll pages list only part of a 40-man roster: MLB service or a 40-man add also counts. */
+function on40Man(p: PlayerDetail): boolean {
+  if (p.service_time.decimal > 0 || p.level === "MLB") return true;
+  const move = (p.latest_move?.description ?? "").toLowerCase();
+  return move.includes("selected the contract") || move.includes("40-man");
+}
+
+function payrollRows(players: PlayerDetail[], season: number | null): PayrollRow[] {
+  if (season === null) return [];
+  const rows: PayrollRow[] = [];
+  for (const p of players) {
+    const cells: PayrollRow["seasons"] = {};
+    for (const b of seasonsOf(p))
+      if (b.season >= season && b.season < season + PAYROLL_YEARS && PAID_DECISIONS.includes(b.decision))
+        cells[String(b.season)] = { cost_m: b.cost_m, cbt_m: b.cbt_m ?? b.cost_m, status: b.status, decision: b.decision };
+    if (Object.keys(cells).length)
+      rows.push({ id: p.id, name: p.name, position: p.position, contract_status: p.contract_status, seasons: cells });
+  }
+  const first = String(season);
+  return rows.sort((a, b) => (b.seasons[first]?.cost_m ?? 0) - (a.seasons[first]?.cost_m ?? 0) || byId(a, b));
+}
+
+export function freeAgents(data: FixtureData): FreeAgentsResponse {
+  const first = nextSeason(data);
+  const items = data.players
+    .filter((p) => p.contract_status === "free_agent" && (p.status === "mlb" || p.status === "vet"))
+    .map((p) => {
+      const war =
+        first === null
+          ? []
+          : Array.from({ length: FA_CONTRACT_YEARS }, (_, k) => roundTo(warNext(data, p.id, first + k), 2));
+      let cum = 0;
+      const fair = war.map((w, i) => {
+        cum += w;
+        return { years: i + 1, war: roundTo(cum), aav_m: roundTo((Math.max(cum, 0) * WAR_RATE_M) / (i + 1)) };
+      });
+      return { ...toRow(p), war_by_season: war, fair_contracts: fair };
+    })
+    .sort((a, b) => b.war_3yr.mean - a.war_3yr.mean || byId(a, b));
+  return { first_season: first, war_dollar_rate_m: WAR_RATE_M, items };
 }
 
 /** Fixtures have one snapshot, so each player's history is one point. */

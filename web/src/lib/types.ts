@@ -192,6 +192,8 @@ export interface SurplusBreakdown {
   /** Last season counted. */
   horizon_through: number;
   war_dollar_rate_m: number;
+  /** Per-season breakdown (contract players). Absent in older snapshots. */
+  by_season?: SeasonValue[];
 }
 
 export interface PlayerDetail extends RankingRow {
@@ -232,6 +234,10 @@ export interface PlayerDetail extends RankingRow {
    * a signing, trade, claim or release. null if none; absent in older snapshots.
    */
   latest_move?: { date: string; description: string } | null;
+  /** First December Rule 5 draft he is eligible for (approximate). Absent in older snapshots. */
+  rule5_eligible_season?: number | null;
+  /** Outcome distributions (trade win probability). Absent in older snapshots. */
+  dist?: Distribution;
 }
 
 export interface ModelView {
@@ -386,11 +392,23 @@ export interface TeamSummary {
   farm_roc_war: number;
   farm_surplus_m: number;
   top_prospect: { id: string; name: string; roc_war_mean: number } | null;
+  /** Projected roster: Σ mean WAR in `next_season` by position. */
+  war_next_by_pos: Partial<Record<Position, number>>;
+  /** Expected salary and luxury-tax charge, next 5 seasons, $M. */
+  payroll: PayrollSeason[];
+}
+
+export interface PayrollSeason {
+  season: number;
+  cost_m: number;
+  cbt_m: number;
 }
 
 export interface TeamsResponse {
   /** First projected season (the roster's "next season"). */
   next_season: number | null;
+  /** Luxury-tax thresholds, $M (2026 values carried forward). */
+  cbt_thresholds_m: number[];
   items: TeamSummary[];
 }
 
@@ -401,11 +419,71 @@ export interface RosterRow extends RankingRow {
 
 export interface TeamResponse {
   next_season: number | null;
+  cbt_thresholds_m: number[];
   summary: TeamSummary;
   /** Sorted by `war_next` desc. */
   roster: RosterRow[];
   /** Top 30 prospects by RoC mean. */
   prospects: RankingRow[];
+  /** Arb-eligible players whose expected salary next season is ≥80% of their expected value. */
+  non_tender: NonTenderRow[];
+  /** Off the 40-man roster and Rule 5 eligible this December, best first (up to 25). */
+  rule5: Rule5Row[];
+  /** Expected cost by season for every player with a paid season. */
+  payroll_rows: PayrollRow[];
+}
+
+export interface NonTenderRow extends RankingRow {
+  next: { war: number; value_m: number; cost_m: number; decision: string };
+}
+
+export interface Rule5Row extends RankingRow {
+  rule5_eligible_season: number;
+  /** First eligible this December. */
+  newly_eligible: boolean;
+}
+
+export interface PayrollRow {
+  id: string;
+  name: string;
+  position: Position;
+  contract_status: ContractStatus;
+  /** Keyed by season ("2027"). */
+  seasons: Record<string, { cost_m: number; cbt_m: number; status: string; decision: string }>;
+}
+
+/** One season of the surplus calculation (`surplus.by_season`). */
+export interface SeasonValue {
+  season: number;
+  status: string;
+  /** controlled / guaranteed / exercised / declined / non-tendered / opted-out / stays */
+  decision: string;
+  war: number;
+  value_m: number;
+  cost_m: number;
+  surplus_m: number;
+  /** Luxury-tax charge (FG's CBT hit when known, else the cost). */
+  cbt_m?: number;
+}
+
+/** 50 evenly spaced quantiles (1%..99%) of each metric's simulated outcomes. */
+export interface Distribution {
+  roc: number[];
+  war3: number[];
+  surplus_m: number[];
+}
+
+export interface FreeAgentRow extends RankingRow {
+  /** Mean WAR, first 6 projected seasons. */
+  war_by_season: number[];
+  /** For 1..6 years: summed mean WAR and the AAV at the flat $/WAR. */
+  fair_contracts: { years: number; war: number; aav_m: number }[];
+}
+
+export interface FreeAgentsResponse {
+  first_season: number | null;
+  war_dollar_rate_m: number;
+  items: FreeAgentRow[];
 }
 
 /* ---------------- History ---------------- */

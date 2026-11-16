@@ -472,3 +472,7 @@ def test_loader_refuses_to_replace_real_snapshot(fresh_db):
 def test_loader_requires_tables(tmp_path):
     with pytest.raises(RuntimeError, match="alembic upgrade head"):
         load_fixture_snapshot(create_engine(f"sqlite:///{tmp_path / 'empty.db'}"))
+
+
+def test_free_agents_parity(client):
+    assert client.get("/v1/free-agents").json() == GOLDEN["free_agents"]

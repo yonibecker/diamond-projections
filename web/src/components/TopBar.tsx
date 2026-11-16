@@ -50,10 +50,15 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         <Link href="/trade" className={path.startsWith("/trade") ? "active" : undefined}>
           Trade
         </Link>
-        <Link href="/methodology" className={path.startsWith("/methodology") ? "active" : undefined}>
-          Methodology
+        <Link href="/free-agents" className={path.startsWith("/free-agents") ? "active" : undefined}>
+          Free agents
+        </Link>
+        <Link href="/extension" className={path.startsWith("/extension") ? "active" : undefined}>
+          Extensions
         </Link>
       </nav>
+      {/* Pushes page-specific tools right, so the nav sits in the same place on every page. */}
+      <span className="topbar-spacer" aria-hidden="true" />
       {children}
       {meta && <DataUpdated meta={meta} />}
       <ThemeToggle />

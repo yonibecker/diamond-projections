@@ -8,6 +8,7 @@ import type {
   ApiError,
   CompsResponse,
   FiltersResponse,
+  FreeAgentsResponse,
   HistoryResponse,
   MetaResponse,
   PlayerDetail,
@@ -111,6 +112,10 @@ export const api = {
   team(org: string): Promise<TeamResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.team(data, org));
     return http(`/teams/${enc(org)}`);
+  },
+  freeAgents(): Promise<FreeAgentsResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.freeAgents(data));
+    return http(`/free-agents`);
   },
   filters(): Promise<FiltersResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.filters(data));
