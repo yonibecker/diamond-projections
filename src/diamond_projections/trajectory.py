@@ -298,11 +298,12 @@ MLB_TILT_WINDOW = 10   # validation's long-horizon summary window (draw-sum colu
 # the first seasons, which were already unbiased: next-3 bias −0.29 hitters.
 MLB_OFFSET_GROUPS = ((1, 1), (2, 2), (3, 3), (4, 5), (6, 7), (8, 10), (11, 20))
 MLB_CORRECTION_METHOD = "per_season"
-PROSPECT_CORRECTION_METHOD = "war_stack"
-# The prospect tilt keeps >= 5% of draws' worth of effective sample (50 of
-# 1,000). Without it, a prospect whose comps almost never reached MLB (all
-# 7-yr sums ~0) got every draw on his one outlier comp (p10 = p90 = 19.3).
-PROSPECT_MIN_ESS_SHARE = 0.05
+PROSPECT_CORRECTION_METHOD = "war_stack_scale"
+# The prospect level is set by scaling every draw (``prospect_scale``), at
+# most 4x. Until 2026-11-15 it was an exponential tilt (reweighting draws
+# toward the target), which thinned out the near-zero draws: 16% of the top
+# 5% of hitters realized below their 7-yr p10 (target 10%).
+PROSPECT_MAX_SCALE = 4.0
 # "Chance of a 2+ WAR career" (prospects): the old MLBer bar, read off the
 # draws instead of a tier classifier, then calibrated (``p_war2`` curve).
 P_WAR2_THRESHOLD = 2.0
@@ -341,48 +342,19 @@ def age_bucket_index(age) -> int:
     return len(MLB_AGE_BUCKETS) - 1
 
 
-def tilt_weights(v: np.ndarray, target: float, min_ess: float = 0.0) -> np.ndarray:
-    """Exponential tilt: weights ∝ exp(λ·z(v)) with Σw·v = target.
+def prospect_scale(mean7: float, target: float | None) -> float:
+    """Factor that moves a prospect's draws so their 7-yr mean is ``target``.
 
-    The target is clipped into the interior of [min v, max v], so every
-    resampled draw is still one of the player's own comp paths. With
-    ``min_ess`` > 0, λ is also capped so the effective sample size
-    (1 / Σw²) stays at least ``min_ess``: a target beyond nearly all the
-    draws then moves the mean as far as it can instead of collapsing every
-    draw onto the single most extreme path.
+    Scaling keeps each draw's shape, so a comp career that never reached MLB
+    stays a zero and the bust share survives. No change (1.0) when there is
+    no target, the target is <= 0, or the draws' mean is ~0 (nothing to
+    scale): leaving those as they are validated better than pulling them
+    toward the stack's slightly negative intercept. Capped at
+    ``PROSPECT_MAX_SCALE``.
     """
-    v = np.asarray(v, float)
-    n = len(v)
-    lo, hi = v.min(), v.max()
-    if hi - lo < 1e-9:
-        return np.full(n, 1.0 / n)
-    t = float(np.clip(target, lo + 0.01 * (hi - lo), hi - 0.01 * (hi - lo)))
-    z = (v - v.mean()) / v.std()
-
-    def weights(lam):
-        e = lam * z
-        w = np.exp(e - e.max())
-        return w / w.sum()
-
-    a, b = -40.0, 40.0
-    lam = 0.0
-    for _ in range(80):
-        lam = 0.5 * (a + b)
-        m = float((weights(lam) * v).sum())
-        if abs(m - t) < 1e-4:
-            break
-        a, b = (lam, b) if m < t else (a, lam)
-    w = weights(lam)
-    if min_ess > 0 and 1.0 / (w ** 2).sum() < min_ess:
-        a, b = 0.0, lam          # ESS shrinks as |λ| grows: largest |λ| with ESS >= min_ess
-        for _ in range(60):
-            mid = 0.5 * (a + b)
-            if 1.0 / (weights(mid) ** 2).sum() >= min_ess:
-                a = mid
-            else:
-                b = mid
-        w = weights(a)
-    return w
+    if target is None or target <= 0 or mean7 <= 0.05:
+        return 1.0
+    return float(min(target / mean7, PROSPECT_MAX_SCALE))
 
 
 def _prob_curve(c: dict) -> tuple[np.ndarray, np.ndarray]:
@@ -491,15 +463,13 @@ class Corrections:
             return None
         return c["intercept"] + c["comp"] * comp_mean + c["gbm"] * gbm_career
 
-    def apply_prospect(self, S: np.ndarray, PL: np.ndarray, rng: np.random.Generator,
+    def apply_prospect(self, S: np.ndarray, PL: np.ndarray,
                        gbm_career: float, player_type: str | None = None):
         v = S[:, :PROSPECT_TILT_WINDOW].sum(axis=1)
         target = self.prospect_target(float(v.mean()), float(gbm_career), player_type)
         if target is None:
             return S, PL
-        w = tilt_weights(v, target, min_ess=PROSPECT_MIN_ESS_SHARE * len(v))
-        idx = rng.choice(len(S), size=len(S), p=w)
-        return S[idx], PL[idx]
+        return S * prospect_scale(float(v.mean()), target), PL
 
     def for_type(self, player_type: str) -> "Corrections":
         return Corrections(self.prospect, self.mlb, player_type, self.p_war2, self.mlb_p_active)

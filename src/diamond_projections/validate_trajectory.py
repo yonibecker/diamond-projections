@@ -353,8 +353,8 @@ def fit_prospect_stack(evals: list[dict]) -> dict:
 
 
 def prospect_corrected(r: dict, stack: dict | None, col: int) -> np.ndarray:
-    """Per-row tilted mean of draw-sum column ``col`` (0 = next-3, 1 = 7-yr,
-    2 = full window); the tilt targets the stack's 7-yr level."""
+    """Per-row corrected mean of draw-sum column ``col`` (0 = next-3, 1 = 7-yr,
+    2 = full window); the draws are scaled to the stack's 7-yr level."""
     D = r["draws"]
     if stack is None:
         return D[:, col, :].mean(axis=1)
@@ -362,10 +362,8 @@ def prospect_corrected(r: dict, stack: dict | None, col: int) -> np.ndarray:
     gbm = r["frame"]["gbm_career"].to_numpy(float)
     out = np.empty(len(D))
     for i in range(len(D)):
-        v = D[i, 1].astype(float)
-        w = T.tilt_weights(v, c.prospect_target(float(v.mean()), gbm[i], "_"),
-                           min_ess=T.PROSPECT_MIN_ESS_SHARE * len(v))
-        out[i] = float((w * D[i, col]).sum())
+        m = float(D[i, 1].mean())
+        out[i] = T.prospect_scale(m, c.prospect_target(m, gbm[i], "_")) * float(D[i, col].mean())
     return out
 
 
@@ -373,17 +371,16 @@ P_CAL_QUANTILES = [0, .5, .7, .8, .85, .9, .93, .95, .97, .98, .99, .995, 1.0]
 
 
 def prospect_p_war2(r: dict, stack: dict) -> tuple[np.ndarray, np.ndarray]:
-    """(raw P(window fWAR >= threshold) per row after the level tilt,
+    """(raw P(window fWAR >= threshold) per row after the level scaling,
     realized indicator) over each cohort's observed window."""
     c = T.Corrections(prospect={"_": stack})
     gbm = r["frame"]["gbm_career"].to_numpy(float)
     D = r["draws"]
     p = np.empty(len(D))
     for i in range(len(D)):
-        v7, vw = D[i, 1].astype(float), D[i, 2].astype(float)
-        w = T.tilt_weights(v7, c.prospect_target(float(v7.mean()), gbm[i], "_"),
-                           min_ess=T.PROSPECT_MIN_ESS_SHARE * len(v7))
-        p[i] = float((w * (vw >= T.P_WAR2_THRESHOLD)).sum())
+        m = float(D[i, 1].mean())
+        k = T.prospect_scale(m, c.prospect_target(m, gbm[i], "_"))
+        p[i] = float((k * D[i, 2] >= T.P_WAR2_THRESHOLD).mean())
     real = prorate_short_seasons(r["real_paths"], r["first"])[:, :r["n_win"]].sum(1)
     return p, real >= T.P_WAR2_THRESHOLD
 
@@ -707,7 +704,7 @@ def write_report(summary: dict, out_path: Path) -> None:
               "## MLB model: bias before/after (each as-of year, curves fit ≥"
               f"{MLB_HOLDOUT_GAP} seasons away)", "",
               _md(pd.DataFrame(summary["mlb"])), "",
-              f"## Prospect paths: scale vs realized (tilt targets the stacked {W}-yr level)", "",
+              f"## Prospect paths: scale vs realized (draws scaled to the stacked {W}-yr level)", "",
               _md(pd.DataFrame(summary["scale"])), "",
               f"## Prospect level stack ({W}-yr)", ""]
     for pt, c in summary["curves"].items():

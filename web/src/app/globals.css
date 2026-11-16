@@ -389,7 +389,7 @@ table.rankings {
 .rankings .h-roc { width: 92px; }
 .rankings .h-3yr { width: 64px; }
 .rankings .h-surplus { width: 92px; }
-.rankings .h-band { width: 180px; }
+.rankings .h-band { width: 196px; }
 .rankings .h-age { width: 56px; }
 .rankings tbody td {
   height: 53px;
@@ -483,7 +483,7 @@ table.rankings {
 .metric-cell .sub { display: block; font-size: 10px; color: var(--fg-mute); font-weight: 400; }
 .band { display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-mute); }
 .band svg { display: block; }
-.band .range { min-width: 48px; text-align: right; }
+.band .range { min-width: 52px; text-align: right; }
 .surplus-pos { color: var(--pos); }
 .surplus-neg { color: var(--neg); }
 .empty { padding: 48px 0; text-align: center; color: var(--fg-mute); }
@@ -718,8 +718,13 @@ table.rankings {
 /* ---- Responsive ---- */
 @media (max-width: 1100px) {
   .main { grid-template-columns: minmax(0, 1fr) 360px; }
-  .rankings .h-band { width: 132px; }
+  .rankings .h-band { width: 84px; }
   .band svg { display: none; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  /* Next to the detail panel the fixed columns squeeze Player to ~40px: move status inline. */
+  .rankings .h-status { width: 0 !important; padding: 0 !important; visibility: hidden; font-size: 0; }
+  .player .sub .status-inline { display: inline; }
 }
 @media (max-width: 900px) {
   .main { grid-template-columns: minmax(0, 1fr); }

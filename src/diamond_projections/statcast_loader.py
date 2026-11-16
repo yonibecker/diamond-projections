@@ -247,15 +247,15 @@ def fetch_savant_batting_leaderboard(year: int, refresh: bool = False) -> int:
     return load_batting_csv(tmp_path, source=f"baseball_savant_{year}")
 
 
-def fetch_savant_pitching_leaderboard(year: int, min_threshold: int = 100,
+def fetch_savant_pitching_leaderboard(year: int, min_threshold: int = 25,
                                       refresh: bool = False) -> int:
     """Fetch one season of pitching Statcast (fastball velo / spin, xERA,
     xwOBA allowed) from Savant's custom leaderboard.
 
-    ``min_threshold`` controls Savant's batters-faced / pitches floor.
-    100 is the default, matching the rest of the catalog. The 2020
-    pandemic-shortened 60-game season needs a relaxed floor (~25) since
-    no pitcher faced 100 batters in such a short window.
+    ``min_threshold`` is Savant's batters-faced floor. It defaults to 25
+    so every pitcher in the MLB comp pool (>=20 IP, ~85 BF) has a row: at
+    the old 100 the leaderboard kept only ~130 pitchers a season (about a
+    quarter of the pool), dropping most relievers.
     """
     raw_dir = DATA_DIR / "statcast" / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)

@@ -67,8 +67,12 @@ PITCHER_WEIGHTS = {
 }
 GATED_WEIGHTS = {
     "hitter": {"oaa": 1.0, "injury": 0.5, "statcast": 0.8},
-    "pitcher": {"injury": 0.7, "statcast": 0.8},
+    "pitcher": {"injury": 0.7, "statcast": 2.0},
 }
+# Pitcher Statcast 0.8 -> 2.0 (2026-11-15), after the Savant pull's floor
+# dropped from 100 to 25 batters faced (pool coverage 25% -> 89%). Raw next-3
+# RMSE over as-of 2016-2022: 2.206 -> 2.198, better in 5 of 6 years; 4.0 cut
+# RMSE further only through bias (which the corrections remove) and lost rho.
 # MiLB level shift (hitters). The comp search sees only the MLB line, so a
 # 42-PA call-up after 588 strong AA PA projects like any 42-PA call-up.
 # Each played forward season of the query's paths is shifted by

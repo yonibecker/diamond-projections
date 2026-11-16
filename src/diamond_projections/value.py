@@ -312,14 +312,26 @@ class ContractYear:
             raise ValueError(f"unknown contract status {self.status!r}")
 
 
+# Super Two: the top 22% of the 2-3 year service class gets a 4th arb year.
+# The cutoff has sat between 2.115 and 2.140 since 2012; 2.130 is typical.
+SUPER_TWO_CUTOFF = 2 + 130 / SERVICE_DAYS_PER_YEAR
+
+
+def is_super_two(service_years: float) -> bool:
+    """Service (decimal years, measured after the season) in the Super Two
+    band. The 86-days-in-the-prior-season requirement isn't checked."""
+    return SUPER_TWO_CUTOFF <= float(service_years) < 3.0
+
+
 def default_control_schedule(start_season: int,
                              service_years: float = 0.0,
-                             super_two: bool = False) -> list[ContractYear]:
+                             super_two: bool | None = None) -> list[ContractYear]:
     """Modeled control years for a player with no contract on file.
 
     Assumes one full service year per season from ``start_season``:
     pre-arb while service < 3, arb while service < 6 (Super Two adds a
     4th arb year in place of the last pre-arb year), then free agency.
+    ``super_two=None`` infers it from ``service_years`` (``is_super_two``).
     For a prospect who hasn't debuted, pass the projected debut season
     as ``start_season``. Otherwise his minor-league years would burn
     control he doesn't actually lose.
@@ -328,6 +340,8 @@ def default_control_schedule(start_season: int,
     s = max(0.0, float(service_years))
     season = start_season
     arb_n = 0
+    if super_two is None:
+        super_two = is_super_two(s)
     pre_arb_cut = 2.0 if super_two else 3.0
     while s < 6.0:
         if s < pre_arb_cut:

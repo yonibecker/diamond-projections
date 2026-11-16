@@ -333,3 +333,15 @@ def test_deferred_deal_costs_present_value_in_surplus():
     cash = surplus_value(war, [ContractYear(2027, V.STATUS_GUARANTEED, salary=70_000_000)],
                          start_season=2027)
     assert pv.point == pytest.approx(cash.point + 24.0)   # $70M cash vs $46M present value
+
+
+def test_super_two_inferred_from_service():
+    # 2.140 of service after the season: Super Two, so four arb years.
+    s = V.default_control_schedule(2027, service_years=2 + 140 / V.SERVICE_DAYS_PER_YEAR)
+    assert [c.status for c in s] == [V.STATUS_ARB] * 4 + [V.STATUS_FREE_AGENT]
+    # 2.100: below the cutoff, one more pre-arb year then three arb years.
+    s = V.default_control_schedule(2027, service_years=2 + 100 / V.SERVICE_DAYS_PER_YEAR)
+    assert [c.status for c in s] == [V.STATUS_PRE_ARB] + [V.STATUS_ARB] * 3 + [V.STATUS_FREE_AGENT]
+    # Explicit flag still wins.
+    s = V.default_control_schedule(2027, service_years=2.9, super_two=False)
+    assert s[0].status == V.STATUS_PRE_ARB
