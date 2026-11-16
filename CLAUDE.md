@@ -28,7 +28,10 @@ front offices already think in comps.
 service time, contract, and status) and **Methodology**. Drop Welcome,
 Top 100, Organizations, and Draft. **Added 2026-11-16** (front-office
 features, see "Front-office pages" under Phase 4): Teams, team pages, Trade,
-CSV export and projection history. The approved visual mock is
+Free agents, Extensions, CSV export and projection history. **Methodology
+is off the site since 2026-11-16** (user request): its source is kept in
+`web/src/app/_methodology/` (Next.js doesn't route `_` folders); rename it
+back to restore. The approved visual mock is
 dark, dense, uses tabular numerics, has a right-hand player detail
 panel (trajectory + top comps), and is keyboard-first:
 https://claude.ai/artifact/52RYraw4YrpYcUb7NMd9CU
@@ -50,7 +53,7 @@ the headline number, the rank and the API sort key.
 - **Storage.** `roc_mean`, `war3_mean` and `surplus_mean` columns, plus
   `player_trajectory_points.mean`, added by Alembic `c5d8e2a4f6b1`. They
   are null in older snapshots.
-- **API.** `RESPONSE_REVISION` is 4 (3 added the means), and the chart line is the per-season
+- **API.** `RESPONSE_REVISION` is 5 (3 added the means), and the chart line is the per-season
   mean.
 
 **Model: unified comp paradigm, split feature pipelines.**
@@ -195,7 +198,40 @@ snapshot. Run instructions and env vars are in the README "API" section.
   moved ≥0.1 WAR / ≥$0.5M (`snapshot.history_rows`): one row per player per
   daily snapshot would be ~13k rows a day. No FK, so rows survive snapshot
   pruning; `scripts/build_api_db.py` copies the table whole.
-- **Parity.** `fixture-api.ts` implements `teams`, `team` and `history` as
+- **Second round (2026-11-16)**, from snapshot fields added then
+  (`surplus.by_season` with `cbt_m`, `rule5_eligible_season`, `dist`):
+  - Team page tabs: Roster (+ **non-tender candidates**: next season an arb
+    year the surplus model non-tenders, or expected salary ≥80% of expected
+    value), Farm (+ **Rule 5 list**), **Payroll** (expected cost and CBT
+    charge by player and season, against 2026's thresholds $244/264/284/304M
+    carried forward), **Needs & targets** (next-season WAR by position vs the
+    league median; for the three biggest gaps, controlled players elsewhere
+    by next-3 WAR, each linking into a trade).
+  - **Rule 5 eligibility** (`snapshot.rule5_first_eligible`): signing year
+    + 4 if signed at 18 or younger, + 3 if older (age at June 30). Signing
+    year = draft year, else the first pro season (a stand-in for IFA dates).
+    A player counts as protected when he has MLB service, an MLB level or a
+    40-man selection as his latest move, because payroll pages list only
+    part of a 40-man roster.
+  - `value.surplus_value`: a non-tendered row now carries the would-be salary
+    and value (informational; totals still stop there).
+  - **Free agents** (`/free-agents`): MLB FAs with fair AAV by length =
+    Σ mean WAR (floored at 0) × $8M / years. No market inflation, so these
+    run below real contracts for stars.
+  - **Extensions** (`/extension?player=`): break-even AAV by length =
+    (value − status-quo surplus) / years. On expected values it equals the
+    player's expected pay without a deal, so the page shows the discount vs
+    break-even rather than a "zone of agreement".
+  - **Trade**: chance each side comes out ahead (4,000 independent draws
+    from each player's `dist`, seeded) and the payroll / luxury-tax effect
+    for the next three seasons.
+  - **No more reload feel**: rankings keep the previous rows (dimmed) while
+    a new query loads; the detail panel keeps the previous player until the
+    next loads; the trade page fetches each player once (`usePlayers`);
+    filters and sorts use `replaceState` (no history entry per click).
+  - **Header**: nav links sit right after the brand (reserved width) with a
+    spacer before page-specific tools, so they don't move between pages.
+- **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
   exactly.

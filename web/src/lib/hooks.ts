@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { RankingRow, RankingsQuery } from "./types";
+import type { PlayerDetail, RankingRow, RankingsQuery } from "./types";
 import { serializeQuery } from "./query";
 
 /* ---------------- tiny keyed cache ---------------- */
 
 const cache = new Map<string, Promise<unknown>>();
 
-function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
+export function cached<T>(key: string, fn: () => Promise<T>): Promise<T> {
   let p = cache.get(key) as Promise<T> | undefined;
   if (!p) {
     p = fn();
@@ -56,6 +56,7 @@ export const useComps = (id: string | null, limit = 10) =>
 export const useHistory = (id: string | null) => useResource(id && `hist:${id}`, () => api.history(id!));
 export const useTeams = () => useResource("teams", () => api.teams());
 export const useTeam = (org: string | null) => useResource(org && `team:${org}`, () => api.team(org!));
+export const useFreeAgents = () => useResource("free-agents", () => api.freeAgents());
 export const useFilters = () => useResource("filters", () => api.filters());
 export const useMeta = () => useResource("meta", () => api.meta());
 
@@ -108,8 +109,14 @@ export function useRankings(query: RankingsQuery) {
   }, [key, fetchPage]);
 
   const fresh = state.key === key;
-  const rows = fresh ? state.rows : [];
-  const total = fresh ? state.total : null;
+  // Keep the last loaded rows on screen while a new query loads (marked
+  // `stale`), instead of blanking the table on every filter or sort change.
+  const last = useRef<{ rows: RankingRow[]; total: number | null }>({ rows: [], total: null });
+  if (fresh && state.rows.length) last.current = { rows: state.rows, total: state.total };
+  const waiting = !fresh || (state.loadingMore && state.rows.length === 0 && !state.error);
+  const stale = waiting && last.current.rows.length > 0;
+  const rows = stale ? last.current.rows : fresh ? state.rows : [];
+  const total = stale ? last.current.total : fresh ? state.total : null;
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -123,9 +130,34 @@ export function useRankings(query: RankingsQuery) {
   return {
     rows,
     total,
-    loading: !fresh || (state.loadingMore && rows.length === 0),
+    loading: waiting && !stale,
+    stale,
     error: fresh ? state.error : undefined,
     hasMore: total != null && rows.length < total,
     loadMore,
   };
+}
+
+/**
+ * Several players by id, each fetched once (shared cache with usePlayer) and
+ * kept while others load, so adding or removing one doesn't refetch or blank
+ * the rest.
+ */
+export function usePlayers(ids: string[]) {
+  const [got, setGot] = useState<Record<string, PlayerDetail>>({});
+  const [error, setError] = useState<Error | undefined>();
+  const key = ids.join(",");
+  useEffect(() => {
+    let live = true;
+    for (const id of key ? key.split(",") : []) {
+      cached(`player:${id}`, () => api.player(id)).then(
+        (p) => live && setGot((g) => (g[id] ? g : { ...g, [id]: p })),
+        (e: Error) => live && setError(e),
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return { byId: got, loading: ids.some((id) => !got[id]), error };
 }

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { useFilters, useResource } from "@/lib/hooks";
+import { useFilters, usePlayers, useTeams } from "@/lib/hooks";
+import { seasonCost, winProbability } from "@/lib/trade";
 import type { PlayerDetail, RankingRow } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { fmtMoney, fmtWar } from "@/lib/format";
@@ -265,10 +266,8 @@ export function TradeView() {
   const teamName = (s: Side) => teams.find((o) => o.value === state.team[s])?.label ?? state.team[s] ?? "";
 
   const all = [...state.sends.a, ...state.sends.b];
-  const key = all.length ? `trade:${[...all].sort().join(",")}` : null;
-  const { data, loading, error } = useResource(key, () => Promise.all(all.map((id) => api.player(id))));
-  const byId = useMemo(() => new Map((data ?? []).map((p) => [p.id, p])), [data]);
-  const players = (s: Side) => state.sends[s].map((id) => byId.get(id)).filter((p): p is PlayerDetail => !!p);
+  const { byId, loading, error } = usePlayers(all);
+  const players = (s: Side) => state.sends[s].map((id) => byId[id]).filter((p): p is PlayerDetail => !!p);
   const exclude = new Set(all);
 
   const update = (patch: Partial<TradeState>) => writeUrl({ ...state, ...patch });
@@ -279,8 +278,23 @@ export function TradeView() {
   const sendA = totals(players("a"));
   const sendB = totals(players("b"));
   const net = { surplus: sendB.surplus - sendA.surplus, war3: sendB.war3 - sendA.war3, roc: sendB.roc - sendA.roc };
-  const ready = !!state.team.a && !!state.team.b && state.sends.a.length > 0 && state.sends.b.length > 0 && !!data;
+  const ready = !!state.team.a && !!state.team.b && state.sends.a.length > 0 && state.sends.b.length > 0 && !loading;
   const winner = (x: number) => teamName(x >= 0 ? "a" : "b");
+  const { data: league } = useTeams();
+  const pa = players("a");
+  const pb = players("b");
+  // Team 1 receives pb and sends pa.
+  const odds = ready
+    ? {
+        surplus: winProbability(pb, pa, "surplus_m"),
+        war3: winProbability(pb, pa, "war3"),
+        roc: winProbability(pb, pa, "roc"),
+      }
+    : null;
+  const seasons = league?.next_season ? [0, 1, 2].map((k) => league.next_season! + k) : [];
+  const teamPayroll = (s: Side, season: number) =>
+    league?.items.find((t) => t.org === state.team[s])?.payroll.find((x) => x.season === season)?.cbt_m;
+  const lux = league?.cbt_thresholds_m[0];
 
   return (
     <>
@@ -308,6 +322,88 @@ export function TradeView() {
               Next 3 years: {winner(net.war3)} +{fmtWar(Math.abs(net.war3))} WAR · Rest of career: {winner(net.roc)} +
               {fmtWar(Math.abs(net.roc))} WAR
             </span>
+          </div>
+        )}
+        {ready && odds && (
+          <div className="trade-extra">
+            <section>
+              <h2 className="section-title">
+                Chance {teamName("a")} come out ahead <span className="aside">independent draws per player</span>
+              </h2>
+              <dl className="d-facts ext-facts">
+                {(
+                  [
+                    ["Surplus value", odds.surplus],
+                    ["Next 3 years WAR", odds.war3],
+                    ["Rest-of-career WAR", odds.roc],
+                  ] as const
+                ).map(([label, v]) => (
+                  <div key={label} style={{ display: "contents" }}>
+                    <dt>{label}</dt>
+                    <dd>
+                      {v == null ? (
+                        "—"
+                      ) : (
+                        <>
+                          <span className="strong">{Math.round(v * 100)}%</span>
+                          <span className="dim"> · {teamName("b")} {Math.round((1 - v) * 100)}%</span>
+                        </>
+                      )}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="note">
+                Each player&rsquo;s outcome is drawn from his own projected range, independently of the others, 4,000
+                times.
+              </p>
+            </section>
+            {seasons.length > 0 && (
+              <section>
+                <h2 className="section-title">
+                  Payroll effect <span className="aside">expected salary change, $M · luxury-tax payroll after</span>
+                </h2>
+                <table className="grid">
+                  <thead>
+                    <tr>
+                      <th scope="col">Season</th>
+                      {SIDES.map((s) => (
+                        <th key={s} scope="col" className="num">{state.team[s]}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {seasons.map((season) => (
+                      <tr key={season}>
+                        <td className="strong">{season}</td>
+                        {SIDES.map((s) => {
+                          const inn = seasonCost(s === "a" ? pb : pa, season);
+                          const out = seasonCost(s === "a" ? pa : pb, season);
+                          const d = inn.cost - out.cost;
+                          const before = teamPayroll(s, season);
+                          const after = before == null ? null : before + inn.cbt - out.cbt;
+                          return (
+                            <td key={s} className="num">
+                              <span className={d > 0.05 ? "surplus-neg" : d < -0.05 ? "surplus-pos" : "dim"}>
+                                {d > 0.05 ? "+" : d < -0.05 ? "−" : "±"}${fmtWar(Math.abs(d))}M
+                              </span>
+                              {after != null && (
+                                <span className={`sub${lux != null && after > lux ? " surplus-neg" : ""}`}>
+                                  tax payroll ${fmtWar(after, 0)}M{lux != null && after > lux ? " · over" : ""}
+                                </span>
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {lux != null && (
+                  <p className="note">First luxury-tax threshold: ${lux}M (2026&rsquo;s, carried forward).</p>
+                )}
+              </section>
+            )}
           </div>
         )}
         <div className="trade-cols">

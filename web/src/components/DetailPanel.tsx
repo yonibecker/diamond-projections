@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useRef } from "react";
 import type { HistoryResponse, PlayerDetail } from "@/lib/types";
 import { useComps, useHistory, usePlayer, useTrajectory } from "@/lib/hooks";
 import { fmtEra, fmtMoney, fmtWar } from "@/lib/format";
@@ -197,7 +199,16 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
   const traj = useTrajectory(id);
   const comps = useComps(id, 10);
   const hist = useHistory(id);
-  const p = player.data;
+  // While the next player loads, keep the previous one on screen (dimmed)
+  // rather than flashing the skeleton on every row change.
+  const last = useRef<PlayerDetail | undefined>(undefined);
+  if (player.data) last.current = player.data;
+  const switching = !!id && !player.data && !player.error && !!last.current;
+  const p = player.data ?? (switching ? last.current : undefined);
+  // The sections below belong to the new id: hold them until its player loads.
+  const trajData = switching ? undefined : traj.data;
+  const compsData = switching ? undefined : comps.data;
+  const histData = switching ? undefined : hist.data;
 
   return (
     <>
@@ -212,7 +223,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
         {id && player.error && <div className="error-box">Couldn’t load player: {player.error.message}</div>}
         {id && !p && !player.error && <Skeleton />}
         {p && (
-          <>
+          <div className={switching ? "stale" : undefined}>
             <div className="d-head">
               <Avatar src={p.headshot_url} name={p.name} className="d-avatar" />
               <div style={{ minWidth: 0 }}>
@@ -292,8 +303,8 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
             <div className="section-title">
               WAR trajectory <span className="aside">past · projected · p10–p90</span>
             </div>
-            {traj.data ? (
-              <TrajectoryChart series={[{ trajectory: traj.data, color: "var(--accent)", label: p.name }]} />
+            {trajData ? (
+              <TrajectoryChart series={[{ trajectory: trajData, color: "var(--accent)", label: p.name }]} />
             ) : (
               <div className="skeleton" style={{ height: 180 }} />
             )}
@@ -312,24 +323,24 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
               </span>
             </div>
 
-            {hist.data && hist.data.points.length > 0 && (
+            {histData && histData.points.length > 0 && (
               <>
                 <div className="section-title">
                   Projection history <span className="aside">means · when they moved</span>
                 </div>
-                <History h={hist.data} />
+                <History h={histData} />
               </>
             )}
 
             <div className="section-title">
               Top comps{" "}
               <span className="aside">
-                kNN · {comps.data?.comps.length ?? "…"} of {comps.data?.k ?? 30}
+                kNN · {compsData?.comps.length ?? "…"} of {compsData?.k ?? 30}
               </span>
             </div>
-            {comps.data ? (
+            {compsData ? (
               <ul className="comps">
-                {comps.data.comps.map((c, i) => (
+                {compsData.comps.map((c, i) => (
                   <li key={`${c.comp_id}-${c.match_season}`} title={`Matched at age ${c.match_age} (${c.match_season}); weight ${(c.weight * 100).toFixed(1)}%`}>
                     <span className="cr">{i + 1}</span>
                     <span className="cn">
@@ -354,6 +365,11 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
             <div className="foot-note">Outcome = fWAR after the matched age. + = still active (lower bound).</div>
 
             <div className="detail-actions">
+              {(p.contract_status === "pre_arb" || p.contract_status === "arb") && (
+                <Link className="btn" href={`/extension?player=${p.id}`}>
+                  Extension calculator
+                </Link>
+              )}
               <button
                 className={`btn${inCompare ? " primary" : ""}`}
                 onClick={() => onToggleCompare(p.id)}
@@ -362,7 +378,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
                 {inCompare ? "✓ In compare" : "+ Compare"} <kbd>C</kbd>
               </button>
             </div>
-          </>
+          </div>
         )}
       </aside>
     </>

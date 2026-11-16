@@ -262,14 +262,19 @@ def contract_fields(rows: list[V.ContractYear], first_season: int) -> dict:
 def _empty_surplus(first_season: int) -> dict:
     z = {"p10": 0.0, "p50": 0.0, "p90": 0.0, "mean": 0.0}
     return {"horizon_war": dict(z), "value_m": dict(z), "cost_m": 0.0, "surplus_m": dict(z),
-            "horizon_through": first_season - 1, "war_dollar_rate_m": WAR_RATE_M}
+            "horizon_through": first_season - 1, "war_dollar_rate_m": WAR_RATE_M,
+            "by_season": []}
 
 
 def _surplus_group(S: np.ndarray, first_season: int, contract, start: int,
-                   service: float) -> tuple[np.ndarray, np.ndarray, int | None, int | None]:
-    """→ (surplus $M per draw, horizon WAR per draw, horizon_through, fa season)."""
+                   service: float, by_season: list | None = None
+                   ) -> tuple[np.ndarray, np.ndarray, int | None, int | None]:
+    """→ (surplus $M per draw, horizon WAR per draw, horizon_through, fa season).
+    ``by_season``, when given, receives the per-season breakdown."""
     war = {first_season + k: S[:, k] for k in range(S.shape[1])}
     res = V.surplus_value(war, contract or None, start_season=start, service_years=service)
+    if by_season is not None:
+        by_season.extend(res.by_season)
     counted = sorted(b.season for b in res.by_season if b.decision in COUNTED)
     idx = [s - first_season for s in counted if 0 <= s - first_season < S.shape[1]]
     hw = S[:, idx].sum(axis=1) if idx else np.zeros(len(S))
@@ -301,7 +306,8 @@ def surplus_for(S: np.ndarray, PL: np.ndarray, first_season: int,
         fut = [c for c in contract if c.season >= first_season]
         if not fut:
             return _empty_surplus(first_season), None
-        sur, hw, through, _ = _surplus_group(S, first_season, fut, first_season, service)
+        seasons: list = []
+        sur, hw, through, _ = _surplus_group(S, first_season, fut, first_season, service, seasons)
         fa_season = None
     elif modeled_control:
         debut = np.where(PL.any(axis=1), PL.argmax(axis=1), -1)
@@ -322,10 +328,41 @@ def surplus_for(S: np.ndarray, PL: np.ndarray, first_season: int,
         return _empty_surplus(first_season), None
     value = hw * WAR_RATE_M
     cost = float(value.mean() - sur.mean())
-    return {"horizon_war": T.band(hw), "value_m": T.band(value, 2),
-            "cost_m": round(cost, 2), "surplus_m": T.band(sur, 2),
-            "horizon_through": int(through) if through is not None else first_season - 1,
-            "war_dollar_rate_m": WAR_RATE_M}, fa_season
+    out = {"horizon_war": T.band(hw), "value_m": T.band(value, 2),
+           "cost_m": round(cost, 2), "surplus_m": T.band(sur, 2),
+           "horizon_through": int(through) if through is not None else first_season - 1,
+           "war_dollar_rate_m": WAR_RATE_M,
+           "by_season": [season_row(b) for b in seasons] if contract else [],
+           "_samples": sur}
+    return out, fa_season
+
+
+def season_row(b) -> dict:
+    """A ``value.SeasonSurplus`` as served (``surplus.by_season``), $M."""
+    return {"season": int(b.season), "status": b.status, "decision": b.decision,
+            "war": round(b.war_mean, 2), "value_m": round(b.value_mean_usd / 1e6, 2),
+            "cost_m": round(b.cost_mean_usd / 1e6, 2),
+            "surplus_m": round(b.surplus_mean_usd / 1e6, 2)}
+
+
+# Distribution summary served in ``detail_json.dist``: 50 evenly spaced
+# quantiles (1%..99%) of RoC, next-3 and surplus. Enough for the trade
+# page's win probability (players are drawn independently), ~1 KB a player.
+DIST_QUANTILES = np.linspace(0.01, 0.99, 50)
+
+
+def dist_summary(roc: np.ndarray, war3: np.ndarray, surplus: np.ndarray) -> dict:
+    q = lambda x: [round(float(v), 1) for v in np.quantile(x, DIST_QUANTILES)]  # noqa: E731
+    return {"roc": q(roc), "war3": q(war3), "surplus_m": q(surplus)}
+
+
+def rule5_first_eligible(signed_year: int | None, age_at_signing: float | None) -> int | None:
+    """First December Rule 5 draft a player is eligible for: four drafts
+    after signing if he signed at 18 or younger, three if 19 or older."""
+    if signed_year is None:
+        return None
+    young = age_at_signing is None or age_at_signing < 19
+    return int(signed_year) + (4 if young else 3)
 
 
 # ---------------------------------------------------------------------------
@@ -366,6 +403,10 @@ class Inputs:
             "select s.player_id, sum(b.ab) ab from seasons s join batting_stats b "
             "on b.season_id = s.id where s.level = 'MLB' group by s.player_id",
             engine).values)
+        # First pro season per player: the signing-year stand-in for
+        # international signees (Rule 5 eligibility).
+        self.first_pro = dict(pd.read_sql(
+            "select player_id, min(year) y from seasons group by player_id", engine).values)
         self.fg_class = classify_players(self.bat, self.pit)
         self.hist = T.FGHistory(self.bat, self.pit, data_through)
         self.bat_by = {k: g for k, g in self.bat.dropna(subset=["mlbam_id"]).groupby("mlbam_id")}
@@ -888,6 +929,20 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
                                   modeled_control=modeled, service=service)
     if modeled:
         cf["fa_eligible_season"] = fa_mod
+    sur_samples = surplus.pop("_samples", None)
+    if sur_samples is None or len(sur_samples) != len(S):
+        sur_samples = np.zeros(len(S))
+    # Luxury-tax charge per season: FG's TotalCBTHit where the payroll page
+    # has one, otherwise the season's (expected) cost.
+    cbt = {}
+    if contract and mlbam is not None:
+        crow = inp.contracts[inp.contracts["mlb_id"] == mlbam]
+        for season, g in crow.groupby("season"):
+            v = g["cbt_hit"].dropna() if "cbt_hit" in g else pd.Series(dtype=float)
+            if len(v):
+                cbt[int(season)] = float(v.sum()) / 1e6
+    for b in surplus.get("by_season", []):
+        b["cbt_m"] = round(cbt.get(b["season"], b["cost_m"]), 2)
 
     w = rec["w"]
     source = T.model_source(w)
@@ -926,6 +981,16 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
             keep = k + 1
     projected = projected[:max(keep, min(3, len(projected)))]
 
+    # Rule 5: signed in the draft year (draftees) or, for others, the first
+    # pro season; age at signing as of June 5 of that year.
+    signed = None
+    if prow is not None and not pd.isna(prow["draft_year"]):
+        signed = int(prow["draft_year"])
+    elif pid is not None and inp.first_pro.get(pid) is not None:
+        signed = int(inp.first_pro[pid])
+    sign_age = (season_age(bd, signed, None) if bd and signed else None)
+    rule5 = rule5_first_eligible(signed, sign_age)
+
     draft = None
     if prow is not None and not pd.isna(prow["draft_year"]):
         draft = {"year": int(prow["draft_year"]),
@@ -957,6 +1022,10 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         # Prospects only: calibrated chance of a 2+ WAR career, read off the draws.
         "p_war2": (round(float(rec["p_war2"]), 3)
                    if status == "prospect" and rec.get("p_war2") is not None else None),
+        # First December Rule 5 draft he is eligible for (approximate; see
+        # rule5_first_eligible). Matters only off the 40-man roster.
+        "rule5_eligible_season": rule5,
+        "dist": dist_summary(S.sum(axis=1), S[:, :3].sum(axis=1), sur_samples),
     }
     return {"row": row, "detail_extra": detail_extra, "past": past, "projected": projected,
             "comps": comps, "comps_k": comps_k, "player_id": pid, "mlbam": mlbam,

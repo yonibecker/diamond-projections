@@ -482,8 +482,11 @@ def surplus_value(war_by_season: Mapping[int, float | Sequence[float]],
                 share = ARB_SHARE_OF_VALUE.get(c.arb_year or 1, ARB_SHARE_OF_VALUE[3])
                 cost = np.maximum(floor, share * np.maximum(war, 0.0) * dollars_per_war)
             if value_mean < float(cost.mean()):
+                # Informational: what tendering would have cost. Control ends
+                # here, so nothing is added to the totals.
                 by_season.append(SeasonSurplus(c.season, c.status, "non-tendered",
-                                               float(war.mean()), 0.0, 0.0, 0.0))
+                                               float(war.mean()), value_mean, float(cost.mean()),
+                                               value_mean - float(cost.mean())))
                 break
             _add(c, "controlled", cost, True)
 

@@ -45,7 +45,7 @@ export function RankingsView() {
   );
   const compareOpen = sp.get("view") === "compare" && compareIds.length >= 2;
 
-  const { rows, total, loading, error, hasMore, loadMore } = useRankings(query);
+  const { rows, total, loading, stale, error, hasMore, loadMore } = useRankings(query);
   const { data: options } = useFilters();
   const selectedId = playerParam ?? rows[0]?.id ?? null;
   const selectedIndex = useMemo(() => rows.findIndex((r) => r.id === selectedId), [rows, selectedId]);
@@ -78,14 +78,14 @@ export function RankingsView() {
       for (const [k, v] of ui) if (v != null) next.set(k, v);
       [...cur.keys()].forEach((k) => cur.delete(k));
       next.forEach((v, k) => cur.set(k, v));
-    }, "push");
+    }, "replace");
     window.scrollTo({ top: 0 });
   }, []);
 
   const clearFilters = useCallback(() => {
     writeUrl((cur) => {
       for (const k of [...cur.keys()]) if (!(UI_KEYS as readonly string[]).includes(k) && k !== "sort" && k !== "order") cur.delete(k);
-    }, "push");
+    }, "replace");
   }, []);
 
   const select = useCallback((id: string, opts?: { open?: boolean }) => {
@@ -239,7 +239,7 @@ export function RankingsView() {
         exporting={exporting}
       />
       <div className="main">
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0 }} className={stale ? "stale" : undefined} aria-busy={stale}>
           {error && <div className="error-box">Couldn’t load rankings: {error.message}</div>}
           <RankingsTable
             ref={tableRef}

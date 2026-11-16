@@ -74,6 +74,7 @@ const out = {
   comps_limit_3: Object.fromEntries(data.players.slice(0, 5).map((p) => [p.id, fx.comps(data, p.id, 3)])),
   teams: fx.teams(data),
   team: Object.fromEntries(fx.teams(data).items.map((t) => [t.org, fx.team(data, t.org)])),
+  free_agents: fx.freeAgents(data),
   history: Object.fromEntries(data.players.slice(0, 5).map((p) => [p.id, fx.history(data, p.id)])),
 };
 const dest = resolve(__dirname, "../../tests/fixtures/api_parity_golden.json");
