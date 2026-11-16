@@ -345,3 +345,21 @@ def test_super_two_inferred_from_service():
     # Explicit flag still wins.
     s = V.default_control_schedule(2027, service_years=2.9, super_two=False)
     assert s[0].status == V.STATUS_PRE_ARB
+
+
+def test_history_rows_written_only_on_moves():
+    from datetime import date
+    from diamond_projections.snapshot import history_rows
+
+    def row(k, roc, war3=1.0, sur=5.0):
+        return {"player_key": k, "roc_mean": roc, "war3_mean": war3, "surplus_mean": sur,
+                "rank_roc": 1, "rank_war3": 1, "rank_surplus": 1, "org": "NYY",
+                "contract_status": "arb"}
+
+    last = {"a": (10.0, 1.0, 5.0, "4.1.0"), "b": (10.0, 1.0, 5.0, "4.1.0"),
+            "c": (10.0, 1.0, 5.0, "4.0.0"), "d": (10.0, 1.0, 5.0, "4.1.0")}
+    rows = history_rows(9, date(2026, 11, 16), "4.1.0",
+                        [row("a", 10.05), row("b", 10.2), row("c", 10.0), row("d", 10.0, sur=5.6),
+                         row("new", 3.0)], last)
+    # a: noise; b: RoC moved; c: new model version; d: surplus moved; new: first row
+    assert [r["player_key"] for r in rows] == ["b", "c", "d", "new"]

@@ -1,7 +1,7 @@
 "use client";
 
-import type { PlayerDetail } from "@/lib/types";
-import { useComps, usePlayer, useTrajectory } from "@/lib/hooks";
+import type { HistoryResponse, PlayerDetail } from "@/lib/types";
+import { useComps, useHistory, usePlayer, useTrajectory } from "@/lib/hooks";
 import { fmtEra, fmtMoney, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { Avatar, OrgLabel, StatusChip } from "./bits";
@@ -113,6 +113,69 @@ export function MetricTiles({ p }: { p: PlayerDetail }) {
   );
 }
 
+const fmtDate = (iso: string) =>
+  new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+
+const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmtWar(Math.abs(n))}`;
+
+/** How the headline numbers moved across snapshots (newest first), with what changed. */
+export function History({ h }: { h: HistoryResponse }) {
+  const pts = h.points;
+  if (pts.length <= 1) {
+    return pts.length ? (
+      <div className="foot-note">Tracked since {fmtDate(pts[0].as_of_date)}; no change since.</div>
+    ) : null;
+  }
+  const rows = pts
+    .map((pt, i) => {
+      const prev = i > 0 ? pts[i - 1] : null;
+      const why = [
+        prev && prev.model_version !== pt.model_version ? `model ${pt.model_version}` : null,
+        prev && prev.org !== pt.org ? `→ ${pt.org ?? "FA"}` : null,
+        prev && prev.contract_status !== pt.contract_status ? CONTRACT_LABEL[pt.contract_status] : null,
+      ].filter(Boolean);
+      return { pt, prev, why: why.join(" · ") || (prev ? "new data" : "first tracked") };
+    })
+    .reverse()
+    .slice(0, 6);
+  return (
+    <table className="history">
+      <thead>
+        <tr>
+          <th scope="col">Date</th>
+          <th scope="col" className="num">RoC</th>
+          <th scope="col" className="num">3-yr</th>
+          <th scope="col" className="num">Surplus</th>
+          <th scope="col" className="num">Rank</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(({ pt, prev, why }) => (
+          <tr key={pt.as_of_date + pt.model_version} title={why}>
+            <td>
+              {fmtDate(pt.as_of_date)}
+              <span className="sub">{why}</span>
+            </td>
+            <td className="num">
+              {fmtWar(pt.roc_war)}
+              {prev && <span className="sub">{signed(pt.roc_war - prev.roc_war)}</span>}
+            </td>
+            <td className="num">
+              {fmtWar(pt.war_3yr)}
+              {prev && <span className="sub">{signed(pt.war_3yr - prev.war_3yr)}</span>}
+            </td>
+            <td className="num">
+              {fmtMoney(pt.surplus_m)}
+              {prev && <span className="sub">{fmtMoney(pt.surplus_m - prev.surplus_m)}</span>}
+            </td>
+            <td className="num">#{pt.ranks.roc_war}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
 function Skeleton() {
   return (
     <div aria-busy="true">
@@ -133,6 +196,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
   const player = usePlayer(id);
   const traj = useTrajectory(id);
   const comps = useComps(id, 10);
+  const hist = useHistory(id);
   const p = player.data;
 
   return (
@@ -247,6 +311,15 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
                 p10–p90
               </span>
             </div>
+
+            {hist.data && hist.data.points.length > 0 && (
+              <>
+                <div className="section-title">
+                  Projection history <span className="aside">means · when they moved</span>
+                </div>
+                <History h={hist.data} />
+              </>
+            )}
 
             <div className="section-title">
               Top comps{" "}

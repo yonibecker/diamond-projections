@@ -53,6 +53,9 @@ export const usePlayer = (id: string | null) => useResource(id && `player:${id}`
 export const useTrajectory = (id: string | null) => useResource(id && `traj:${id}`, () => api.trajectory(id!));
 export const useComps = (id: string | null, limit = 10) =>
   useResource(id && `comps:${id}:${limit}`, () => api.comps(id!, limit));
+export const useHistory = (id: string | null) => useResource(id && `hist:${id}`, () => api.history(id!));
+export const useTeams = () => useResource("teams", () => api.teams());
+export const useTeam = (org: string | null) => useResource(org && `team:${org}`, () => api.team(org!));
 export const useFilters = () => useResource("filters", () => api.filters());
 export const useMeta = () => useResource("meta", () => api.meta());
 

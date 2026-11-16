@@ -667,6 +667,34 @@ class PlayerProjection(Base):
     detail_json = Column(Text, nullable=False)
 
 
+class PlayerProjectionHistory(Base):
+    """A player's headline numbers at each snapshot where they moved.
+
+    Unlike the snapshot tables, rows survive snapshot pruning, so the detail
+    panel can show how a projection changed over months. ``build-snapshot``
+    writes a row only when a player is new, the model version changed, or a
+    mean moved (0.1 WAR / $0.5M): daily snapshots would otherwise add ~13k
+    rows a day. No FK to ``projection_snapshots`` (those rows get pruned).
+    """
+
+    __tablename__ = "player_projection_history"
+    __table_args__ = (Index("ix_history_player", "player_key", "snapshot_id"),)
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    snapshot_id = Column(Integer, nullable=False)
+    player_key = Column(String, nullable=False)
+    as_of_date = Column(Date, nullable=False)
+    model_version = Column(String, nullable=False)
+    roc_mean = Column(Float, nullable=False)
+    war3_mean = Column(Float, nullable=False)
+    surplus_mean = Column(Float, nullable=False)
+    rank_roc = Column(Integer, nullable=False)
+    rank_war3 = Column(Integer, nullable=False)
+    rank_surplus = Column(Integer, nullable=False)
+    org = Column(String)
+    contract_status = Column(String, nullable=False)
+
+
 class PlayerTrajectoryPoint(Base):
     __tablename__ = "player_trajectory_points"
     __table_args__ = (

@@ -26,7 +26,9 @@ front offices already think in comps.
 
 **Scope.** Keep only **Rankings** (with filters for position, age, org,
 service time, contract, and status) and **Methodology**. Drop Welcome,
-Top 100, Organizations, and Draft. The approved visual mock is
+Top 100, Organizations, and Draft. **Added 2026-11-16** (front-office
+features, see "Front-office pages" under Phase 4): Teams, team pages, Trade,
+CSV export and projection history. The approved visual mock is
 dark, dense, uses tabular numerics, has a right-hand player detail
 panel (trajectory + top comps), and is keyboard-first:
 https://claude.ai/artifact/52RYraw4YrpYcUb7NMd9CU
@@ -48,7 +50,7 @@ the headline number, the rank and the API sort key.
 - **Storage.** `roc_mean`, `war3_mean` and `surplus_mean` columns, plus
   `player_trajectory_points.mean`, added by Alembic `c5d8e2a4f6b1`. They
   are null in older snapshots.
-- **API.** `RESPONSE_REVISION` is 3, and the chart line is the per-season
+- **API.** `RESPONSE_REVISION` is 4 (3 added the means), and the chart line is the per-season
   mean.
 
 **Model: unified comp paradigm, split feature pipelines.**
@@ -163,6 +165,37 @@ snapshot. Run instructions and env vars are in the README "API" section.
   cached Savant CSVs. Without it, a season stays frozen at its first
   fetch; until 2026-11-12, 2026 sat at May (batting) and Aug (pitching).
   `refresh.sh` passes `--refresh` for the current season.
+
+### Front-office pages (built 2026-11-16)
+
+- **`/teams`** (`TeamsView`, `GET /teams`): one row per club, sortable,
+  with each column's rank. Projected roster = `contract_status` pre-arb,
+  arb or guaranteed (`store.ROSTER_CONTRACTS`); its next-season WAR (the
+  first projected season's mean, from `player_trajectory_points`) and
+  next-3 WAR; org surplus (every org player); farm = the 30 best prospects
+  by RoC mean (`FARM_SIZE`), summed RoC and surplus. Free agents signed to
+  MLB deals but without terms count on the roster at $0 surplus.
+- **`/teams/<ORG>`** (`TeamView`, `GET /teams/{org}`): summary tiles, the
+  projected roster grouped Lineup / Rotation / Bullpen by position, and the
+  top 30 prospects.
+- **`/trade?a=…&b=…`** (`TradeView`): players each side receives (up to 12),
+  from `/players/{id}`. Totals add means (expectations add; quantiles
+  don't, so ranges stay per player). The verdict is the net surplus, with
+  next-3 and RoC WAR edges. Surplus is club-agnostic: controlled seasons at
+  $8M/WAR, so a free agent's is $0.
+- **Export CSV** (Rankings filter bar, `lib/csv.ts`): pages `/rankings`
+  1,000 rows at a time with the current filters and sort.
+- **Projection history** (`GET /players/{id}/history`, the detail panel's
+  "Projection history" table): `player_projection_history` (Alembic
+  `f6b8d0e2a4c7`, backfilled from the snapshots in the DB). `write_snapshot`
+  adds a row only when a player is new, the model version changed, or a mean
+  moved ≥0.1 WAR / ≥$0.5M (`snapshot.history_rows`): one row per player per
+  daily snapshot would be ~13k rows a day. No FK, so rows survive snapshot
+  pruning; `scripts/build_api_db.py` copies the table whole.
+- **Parity.** `fixture-api.ts` implements `teams`, `team` and `history` as
+  the reference; `tests/test_api_contract.py` checks the API against the
+  golden output. Sums are in `id` order with half-up rounding so both match
+  exactly.
 
 ### Phase 3: contracts + surplus value (built 2026-11-12)
 

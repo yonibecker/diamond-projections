@@ -93,6 +93,25 @@ def test_comps_limit_parity(client):
         assert client.get(f"/v1/players/{pid}/comps", params={"limit": 3}).json() == expected
 
 
+def test_teams_parity(client):
+    assert client.get("/v1/teams").json() == GOLDEN["teams"]
+
+
+def test_team_parity(client):
+    for org, expected in GOLDEN["team"].items():
+        assert client.get(f"/v1/teams/{org.lower()}").json() == expected, org
+
+
+def test_history_parity(client):
+    for pid, expected in GOLDEN["history"].items():
+        assert client.get(f"/v1/players/{pid}/history").json() == expected
+
+
+def test_team_and_history_not_found(client):
+    _err(client.get("/v1/teams/ZZZ"), 404, "not_found")
+    _err(client.get("/v1/players/nope/history"), 404, "not_found")
+
+
 # ---------------------------------------------------------------------------
 # /rankings
 # ---------------------------------------------------------------------------

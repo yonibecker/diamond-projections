@@ -365,3 +365,65 @@ export interface DataSource {
 export interface ApiError {
   error: { code: "not_found" | "invalid_param" | "internal"; message: string; param?: string };
 }
+
+/* ---------------- Teams ---------------- */
+
+export interface TeamSummary {
+  org: string;
+  name: string;
+  logo_url: string | null;
+  /** Every ranked player in the org (MLB and minors). */
+  players: number;
+  /** Projected MLB roster: pre-arb, arb and guaranteed contracts. */
+  roster_count: number;
+  /** Sum of roster players' mean WAR in `next_season`. */
+  roster_war_next: number;
+  /** Sum of roster players' mean next-3-year WAR. */
+  roster_war_3yr: number;
+  /** Sum of every org player's mean surplus, $M. */
+  surplus_m: number;
+  /** Top 30 prospects (by RoC mean): summed RoC mean and surplus. */
+  farm_roc_war: number;
+  farm_surplus_m: number;
+  top_prospect: { id: string; name: string; roc_war_mean: number } | null;
+}
+
+export interface TeamsResponse {
+  /** First projected season (the roster's "next season"). */
+  next_season: number | null;
+  items: TeamSummary[];
+}
+
+export interface RosterRow extends RankingRow {
+  /** Mean projected WAR in `next_season`. */
+  war_next: number;
+}
+
+export interface TeamResponse {
+  next_season: number | null;
+  summary: TeamSummary;
+  /** Sorted by `war_next` desc. */
+  roster: RosterRow[];
+  /** Top 30 prospects by RoC mean. */
+  prospects: RankingRow[];
+}
+
+/* ---------------- History ---------------- */
+
+export interface HistoryPoint {
+  as_of_date: string;
+  model_version: string;
+  /** Means at that snapshot. */
+  roc_war: number;
+  war_3yr: number;
+  surplus_m: number;
+  ranks: Ranks;
+  org: string | null;
+  contract_status: ContractStatus;
+}
+
+export interface HistoryResponse {
+  player_id: string;
+  /** Oldest first; one point per snapshot where the projection moved. */
+  points: HistoryPoint[];
+}

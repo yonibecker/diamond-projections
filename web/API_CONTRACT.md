@@ -229,6 +229,86 @@ The player's nearest historical neighbours. Returns `404` for an unknown id.
 
 ---
 
+## `GET /players/{id}/history`
+
+How the player's headline numbers moved across snapshots, oldest first.
+A point is stored only when the player is new, the model version changed,
+or a mean moved by at least 0.1 WAR (RoC or next-3) or $0.5M (surplus), so
+consecutive points always differ. Fixture snapshots have one point.
+
+```jsonc
+{
+  "player_id": "m592450",
+  "points": [
+    {
+      "as_of_date": "2026-11-15",
+      "model_version": "4.1.0",
+      "roc_war": 18.7,          // means at that snapshot
+      "war_3yr": 12.0,
+      "surplus_m": -69.0,
+      "ranks": { "roc_war": 32, "war_3yr": 20, "surplus": 13010 },
+      "org": "NYY",
+      "contract_status": "guaranteed"
+    }
+  ]
+}
+```
+
+404 `not_found` when the player is not in the current snapshot.
+
+---
+
+## `GET /teams`
+
+Organization totals, one item per org in the current snapshot (free agents
+excluded), sorted by `name`. Totals add means, so they are expected values.
+
+```jsonc
+{
+  "next_season": 2027,                // first projected season
+  "items": [
+    {
+      "org": "NYY",
+      "name": "New York Yankees",
+      "logo_url": "https://www.mlbstatic.com/team-logos/147.svg",
+      "players": 350,                 // every ranked player in the org
+      "roster_count": 22,             // contract_status pre_arb / arb / guaranteed
+      "roster_war_next": 33.8,        // Σ roster players' mean WAR in next_season
+      "roster_war_3yr": 84.8,         // Σ roster players' war_3yr.mean
+      "surplus_m": 121.0,             // Σ every org player's surplus_m.mean
+      "farm_roc_war": 64.8,           // top 30 prospects (status prospect, by roc_war.mean)
+      "farm_surplus_m": 168.0,        //   … their summed surplus_m.mean
+      "top_prospect": { "id": "m…", "name": "Dax Kilby", "roc_war_mean": 7.8 }   // or null
+    }
+  ]
+}
+```
+
+Sums are rounded half-up to 1 decimal. Summation is in `id` order, so the
+reference fixture backend and the API agree exactly.
+
+---
+
+## `GET /teams/{org}`
+
+One club's page: its `/teams` summary, projected roster and top prospects.
+`org` is case-insensitive; 404 `not_found` when no player has that org.
+
+```jsonc
+{
+  "next_season": 2027,
+  "summary": { /* TeamSummary, as in /teams */ },
+  "roster": [ { /* RankingRow */, "war_next": 4.3 }, ... ],   // war_next desc, then roc_war.mean desc, then id
+  "prospects": [ { /* RankingRow */ }, ... ]                   // top 30 by roc_war.mean desc, then id
+}
+```
+
+`war_next` is the player's mean WAR in `next_season` (0 when not projected),
+rounded half-up to 2 decimals. Rows carry `headshot_url` / `org_logo_url`
+like `/rankings`.
+
+---
+
 ## `GET /filters`
 
 Option lists for the filter UI. Counts are over the full population.
@@ -285,3 +365,8 @@ the same names, so a shared URL reproduces the view:
 `/?position=SS,2B&age_max=25&status=prospect&sort=surplus`. The UI also adds
 `player=<id>` (selected row) and `compare=<id>,<id>[,…]` (2–4 ids). The
 backend never sees those two.
+
+Other pages: `/teams` (org totals), `/teams/<ORG>` (team page) and
+`/trade?a=<id>,…&b=<id>,…` (players each side receives, up to 12 a side).
+The Rankings "Export CSV" button pages through `/rankings` with the current
+filters and sort, 1,000 rows at a time.

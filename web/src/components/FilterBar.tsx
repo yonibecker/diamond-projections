@@ -18,6 +18,9 @@ interface Props {
   order: SortOrder;
   onSort(key: SortKey): void;
   total: number | null;
+  /** Download the current view as CSV (omit to hide the button). */
+  onExport?: () => void;
+  exporting?: boolean;
   open: FilterKey | null;
   setOpen(k: FilterKey | null): void;
 }
@@ -112,7 +115,20 @@ function NumRange({
   );
 }
 
-export function FilterBar({ query, options, onChange, onClear, sort, order, onSort, total, open, setOpen }: Props) {
+export function FilterBar({
+  query,
+  options,
+  onChange,
+  onClear,
+  sort,
+  order,
+  onSort,
+  total,
+  open,
+  setOpen,
+  onExport,
+  exporting,
+}: Props) {
   const barRef = useRef<HTMLDivElement>(null);
   const [orgText, setOrgText] = useState("");
 
@@ -314,6 +330,11 @@ export function FilterBar({ query, options, onChange, onClear, sort, order, onSo
         <span className="result-count" aria-live="polite">
           {total.toLocaleString()} players
         </span>
+      )}
+      {onExport && (
+        <button className="clear-btn" onClick={onExport} disabled={exporting} title="Download every matching row as CSV">
+          {exporting ? "Exporting…" : "Export CSV"}
+        </button>
       )}
       <div className="sort-group" role="group" aria-label="Sort by">
         {SORTS.map((s) => (

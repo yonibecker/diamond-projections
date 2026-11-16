@@ -777,3 +777,89 @@ table.rankings {
   .doc h1 { font-size: 28px; }
   .pipeline { grid-template-columns: 1fr; }
 }
+
+/* ---- Teams, team page, trade (2026-11-16) ---- */
+.page { padding: 24px 0 48px; max-width: 1280px; margin: 0 auto; }
+.page-head { margin-bottom: 20px; max-width: 760px; }
+.page-head h1, .team-head h1 {
+  font-family: var(--font-display); font-size: 30px; line-height: 1.1; letter-spacing: -0.02em;
+  color: var(--fg); margin: 0 0 6px;
+}
+.page-head .lede { font-size: 13.5px; color: var(--fg-dim); margin: 0; line-height: 1.55; }
+.crumb { font-size: 11.5px; color: var(--fg-mute); margin: 0 0 12px; }
+.crumb a, .page a { color: inherit; }
+.grid-wrap { overflow-x: auto; }
+table.grid { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+table.grid th {
+  text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--fg-mute); font-weight: 600; padding: 8px 10px;
+  border-bottom: 1px solid var(--border-strong); white-space: nowrap;
+}
+table.grid th.num, table.grid td.num { text-align: right; }
+table.grid th button { background: none; border: 0; padding: 0; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+table.grid th.sorted, table.grid th button:hover { color: var(--fg); }
+table.grid td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+table.grid td.num { font-family: var(--font-mono); font-size: 12px; white-space: nowrap; }
+table.grid tbody tr:hover td { background: var(--bg-elev); }
+table.grid tfoot th, table.grid tfoot td { border-top: 1px solid var(--border-strong); border-bottom: 0; font-weight: 600; color: var(--fg); padding-top: 9px; }
+table.grid .rk { display: inline-block; min-width: 22px; margin-left: 6px; color: var(--fg-mute); font-size: 10px; text-align: right; }
+table.grid .sub, table.history .sub { display: block; font-size: 10.5px; color: var(--fg-mute); font-family: var(--font-sans); }
+table.grid td.num .sub { font-family: var(--font-mono); }
+.sub-range { display: block; font-size: 10px; color: var(--fg-mute); }
+.strong { color: var(--fg); font-weight: 600; }
+.team-link, .player-link { display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none; }
+.team-link:hover span, .player-link:hover > span { text-decoration: underline; }
+.avatar.sm { width: 24px; height: 24px; font-size: 9.5px; }
+.team-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+.team-head p { margin: 0; font-size: 12px; }
+.d-metrics.team-metrics { grid-template-columns: repeat(5, 1fr); margin: 16px 0 8px; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.team-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+.group-title {
+  font-size: 12px; font-weight: 600; color: var(--fg); margin: 14px 0 2px;
+  display: flex; justify-content: space-between; gap: 8px;
+}
+.group-title .aside { font-weight: 400; color: var(--fg-mute); font-size: 11px; }
+.note { font-size: 11px; color: var(--fg-mute); margin-top: 8px; }
+.trade-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; }
+.trade-side .section-title { margin-top: 0; }
+.trade-search { position: relative; margin-bottom: 8px; }
+.search.wide { width: 100%; box-sizing: border-box; height: 32px; }
+.trade-hits {
+  position: absolute; z-index: 10; left: 0; right: 0; top: 36px; margin: 0; padding: 4px; list-style: none;
+  background: var(--bg-elev); border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: var(--shadow);
+}
+.trade-hits button {
+  width: 100%; display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: baseline;
+  background: none; border: 0; padding: 7px 8px; border-radius: 4px; text-align: left; font-size: 12.5px;
+}
+.trade-hits button:hover, .trade-hits button:focus-visible { background: var(--bg-elev-2); }
+.trade-hits .dim { font-size: 11px; }
+.trade-verdict {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; margin: 0 0 20px; padding: 12px 16px;
+  background: var(--bg-elev); border: 1px solid var(--border); border-left: 2px solid var(--accent); border-radius: 0 6px 6px 0;
+}
+.trade-verdict strong { font-size: 15px; }
+.trade-verdict .dim { font-size: 12px; }
+table.history { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+table.history th { text-align: left; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-mute); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border); }
+table.history th.num, table.history td.num { text-align: right; }
+table.history td { padding: 5px 6px; border-bottom: 1px solid var(--border); color: var(--fg-dim); vertical-align: top; }
+table.history td.num { font-family: var(--font-mono); font-size: 11px; color: var(--fg); }
+table.history td.num .sub { font-family: var(--font-mono); }
+
+@media (max-width: 1100px) {
+  .team-cols, .trade-cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .d-metrics.team-metrics { grid-template-columns: repeat(2, 1fr); }
+  .d-metrics.team-metrics .d-metric:last-child { grid-column: span 2; }
+  table.grid th, table.grid td { padding: 7px 6px; }
+  table.grid.roster th:nth-child(4), table.grid.roster td:nth-child(4),
+  table.grid.roster th:nth-child(7), table.grid.roster td:nth-child(7),
+  table.grid.prospects th:nth-child(5), table.grid.prospects td:nth-child(5),
+  table.grid.prospects th:nth-child(8), table.grid.prospects td:nth-child(8),
+  table.grid.teams th:nth-child(3), table.grid.teams td:nth-child(3),
+  table.grid.teams th:nth-child(7), table.grid.teams td:nth-child(7),
+  table.grid.trade th:nth-child(2), table.grid.trade td:nth-child(2) { display: none; }
+  .nav a { padding: 6px 6px; }
+}
