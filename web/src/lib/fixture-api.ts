@@ -7,6 +7,7 @@
  */
 import type {
   CompsResponse,
+  AvailableResponse,
   FiltersResponse,
   FreeAgentsResponse,
   HistoryResponse,
@@ -21,6 +22,8 @@ import type {
   PayrollSeason,
   Rule5Row,
   SeasonValue,
+  SignalRow,
+  SignalsResponse,
   TeamResponse,
   TeamSummary,
   TeamsResponse,
@@ -356,7 +359,13 @@ export function freeAgents(data: FixtureData): FreeAgentsResponse {
         cum += w;
         return { years: i + 1, war: roundTo(cum), aav_m: roundTo((Math.max(cum, 0) * WAR_RATE_M) / (i + 1)) };
       });
-      return { ...toRow(p), war_by_season: war, fair_contracts: fair };
+      return {
+        ...toRow(p),
+        war_by_season: war,
+        fair_contracts: fair,
+        last_org: p.last_org ?? null,
+        qo_eligible: p.qo_eligible ?? null,
+      };
     })
     .sort((a, b) => b.war_3yr.mean - a.war_3yr.mean || byId(a, b));
   return { first_season: first, war_dollar_rate_m: WAR_RATE_M, items };
@@ -381,6 +390,48 @@ export function history(data: FixtureData, id: string): HistoryResponse {
       },
     ],
   };
+}
+
+/* ---------------- Signals + waiver watch (mirrors api/store.py) ---------------- */
+
+const SIGNAL_MIN_PA = 300;
+const SIGNAL_MIN_IP = 60;
+const SIGNAL_LIST = 25;
+const AVAILABLE_DAYS = 30;
+
+export function signals(data: FixtureData): SignalsResponse {
+  const first = nextSeason(data);
+  if (first === null) return { last_season: null, next_season: null, buy_low: [], sell_high: [] };
+  const last = first - 1;
+  const rows: SignalRow[] = [];
+  for (const p of data.players) {
+    if (!p.org || (p.status !== "mlb" && p.status !== "vet")) continue;
+    const t = data.trajectories[p.id];
+    const past = t?.past.find((x) => x.season === last);
+    if (!past) continue;
+    if ((past.pa ?? 0) < SIGNAL_MIN_PA && (past.ip ?? 0) < SIGNAL_MIN_IP) continue;
+    const nw = t.projected.find((x) => x.season === first)?.mean ?? 0;
+    rows.push({ ...toRow(p), last_war: past.war, next_war: nw, delta: roundTo(nw - past.war, 2), last_pa: past.pa, last_ip: past.ip });
+  }
+  const buy = [...rows].sort((a, b) => b.delta - a.delta || byId(a, b));
+  const sell = [...rows].sort((a, b) => a.delta - b.delta || byId(a, b));
+  return {
+    last_season: last,
+    next_season: first,
+    buy_low: buy.filter((r) => r.delta > 0).slice(0, SIGNAL_LIST),
+    sell_high: sell.filter((r) => r.delta < 0).slice(0, SIGNAL_LIST),
+  };
+}
+
+export function available(data: FixtureData): AvailableResponse {
+  const d = new Date(`${data.meta.as_of_date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - AVAILABLE_DAYS);
+  const since = d.toISOString().slice(0, 10);
+  const items = data.players
+    .filter((p) => p.availability && p.availability.date >= since)
+    .map((p) => ({ ...toRow(p), availability: p.availability! }))
+    .sort((a, b) => b.war_3yr.mean - a.war_3yr.mean || byId(a, b));
+  return { since, items };
 }
 
 /**

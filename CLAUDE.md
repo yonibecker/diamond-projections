@@ -53,7 +53,7 @@ the headline number, the rank and the API sort key.
 - **Storage.** `roc_mean`, `war3_mean` and `surplus_mean` columns, plus
   `player_trajectory_points.mean`, added by Alembic `c5d8e2a4f6b1`. They
   are null in older snapshots.
-- **API.** `RESPONSE_REVISION` is 5 (3 added the means), and the chart line is the per-season
+- **API.** `RESPONSE_REVISION` is 6 (3 added the means), and the chart line is the per-season
   mean.
 
 **Model: unified comp paradigm, split feature pipelines.**
@@ -236,7 +236,36 @@ snapshot. Run instructions and env vars are in the README "API" section.
     optional `extra` slot and an optional compare handler.
   - **Header**: nav links sit right after the brand (reserved width) with a
     spacer before page-specific tools, so they don't move between pages.
-- **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents` and `history` as
+- **Third round (2026-11-16)** (`RESPONSE_REVISION` 6; snapshot fields
+  `availability`, `last_org`, `qo_eligible`):
+  - **Planner** (`/planner`): a club's roster with moves (remove, acquire by
+    trade, sign free agents at an editable years/AAV, default fair 3-yr AAV),
+    and the effect on next-season WAR by position vs the league median,
+    3-yr WAR and luxury-tax payroll for three seasons. Client-side only;
+    the plan lives in the URL.
+  - **Market** (`/market`, `GET /signals`, `GET /available`): buy low / sell
+    high (300+ PA or 60+ IP regulars on a club, next-season mean minus last
+    season's WAR) and the waiver watch (DES / REL in the last 30 days, not
+    resolved since; free-agency elections hidden by default).
+    `transaction_ingest.availability` tracks it: StatsAPI's "DFA" code is a
+    free-agency *election*; designations are "DES".
+  - **Qualifying offers** (Free agents, "Qualifying offers" view): free agents
+    with one club all season (`qo_eligible`: no "N Tms" FG line) and a
+    `last_org`; one projected season's value vs an editable QO amount
+    (default $22.0M). Offer if value ≥ QO, borderline at 85-100%. Prior QOs
+    aren't tracked.
+  - **Free-agent fits** (team page, Needs & targets): for the three biggest
+    gaps, the best free agents at that position and whether a fair 3-yr AAV
+    fits under the club's tax room.
+  - **Contracts** (`/extension`, nav label "Contracts"): the extension tab
+    now opens with a plain-English summary, then length → season-by-season
+    breakdown with bars → offer, with the verdict in sentences; a
+    **call-up timing** tab (`lib/service.ts`): 172 days a service year,
+    186-day season assumed; day ≤14 banks a full year, 15-56 likely Super Two
+    (2.130), later neither.
+  - Top bar: eight links; below 1320px the data date hides, below 1100px the
+    brand shortens, below 900px the links scroll sideways.
+- **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
   exactly.

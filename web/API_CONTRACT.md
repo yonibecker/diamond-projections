@@ -362,6 +362,40 @@ like `/rankings`.
 
 ---
 
+## `GET /signals`
+
+Buy-low / sell-high lists: players on a club (`status` mlb or vet) with
+300+ PA or 60+ IP last season, by next-season mean WAR minus last season's
+WAR. Top 25 each, biggest gap first.
+
+```jsonc
+{
+  "last_season": 2026, "next_season": 2027,
+  "buy_low":  [ { /* RankingRow */, "last_war": 1.9, "next_war": 4.0, "delta": 2.1, "last_pa": 512, "last_ip": null } ],
+  "sell_high": [ ... ]   // delta < 0, most negative first
+}
+```
+
+## `GET /available`
+
+Waiver / DFA watch: players whose latest roster move since Sept 1 is a
+designation for assignment, a release or a free-agency election, not
+resolved since (claim, outright, signing, trade, selection), dated within
+30 days of `as_of_date`. By `war_3yr.mean` desc.
+
+```jsonc
+{
+  "since": "2026-10-17",
+  "items": [ { /* RankingRow */, "availability": { "kind": "released", "date": "2026-11-02",
+                                                    "description": "…", "from_org": "DET" } } ]
+}
+```
+
+`/free-agents` rows also carry `last_org` (the club he left, from that
+move) and `qo_eligible` (one club all last season; null when unknown).
+
+---
+
 ## `GET /filters`
 
 Option lists for the filter UI. Counts are over the full population.
@@ -421,7 +455,9 @@ backend never sees those two.
 
 Other pages: `/teams` (org totals), `/teams/<ORG>` (team page),
 `/trade?t1=<ORG>&t2=<ORG>&a=<id>,…&b=<id>,…` (two teams and the players
-each sends, up to 12 a side), `/free-agents` and `/extension?player=<id>`.
+each sends, up to 12 a side), `/free-agents`, `/market?tab=buy|sell|waivers`,
+`/planner?team=<ORG>&out=…&in=…&sign=<id>~<years>~<aav>,…` and
+`/extension?player=<id>[&tab=callup]` (the "Contracts" page).
 URL updates use `history.replaceState`, so filtering, sorting and editing
 a trade don't add browser-history entries.
 The Rankings "Export CSV" button pages through `/rankings` with the current

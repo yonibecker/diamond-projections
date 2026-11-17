@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { useResource, useTeam, useTeams } from "@/lib/hooks";
+import { useFreeAgents, useResource, useTeam, useTeams } from "@/lib/hooks";
 import type { Position, RankingRow, RosterRow, TeamResponse, TeamsResponse } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { fmtMoney, fmtWar } from "@/lib/format";
@@ -330,6 +330,9 @@ function NeedsTab({ data, league }: { data: TeamResponse; league: TeamsResponse 
       ),
     ),
   );
+  const fas = useFreeAgents();
+  const lux = data.cbt_thresholds_m[0];
+  const room = lux != null && data.summary.payroll[0] ? lux - data.summary.payroll[0].cbt_m : null;
   if (!league) return <p className="dim">Loading league comparison…</p>;
   return (
     <div className="team-cols">
@@ -420,6 +423,68 @@ function NeedsTab({ data, league }: { data: TeamResponse; league: TeamsResponse 
             </div>
           );
         })}
+        {top.length > 0 && (
+          <>
+            <h2 className="section-title" style={{ marginTop: 24 }}>
+              Free-agent fits{" "}
+              <span className="aside">
+                {room != null
+                  ? room >= 0
+                    ? `${fmtMoney(room).replace("+", "")} under the ${data.next_season} tax line`
+                    : `${fmtMoney(-room).replace("+", "")} over the ${data.next_season} tax line`
+                  : ""}
+              </span>
+            </h2>
+            {top.map((pos, i) => {
+              const rows = (fas.data?.items ?? [])
+                .filter((r) => r.position === pos)
+                .sort((a, b) => (b.war_by_season[0] ?? 0) - (a.war_by_season[0] ?? 0))
+                .slice(0, 4);
+              return (
+                <div key={pos} className="grid-wrap">
+                  <h3 className="group-title">
+                    {pos}
+                    <span className="aside">{fmtWar(Math.abs(needs[i].gap))} WAR below median</span>
+                  </h3>
+                  {fas.loading ? (
+                    <p className="dim">Loading…</p>
+                  ) : rows.length ? (
+                    <table className="grid">
+                      <thead>
+                        <tr>
+                          <th scope="col">Player</th>
+                          <th scope="col" className="num">Age</th>
+                          <th scope="col" className="num">{data.next_season} WAR</th>
+                          <th scope="col" className="num" title="Fair AAV, 1-year deal">1y AAV</th>
+                          <th scope="col" className="num" title="Fair AAV, 3-year deal">3y AAV</th>
+                          <th scope="col" title="Does a 3-year fair AAV fit under the tax line?">Fits</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((r) => {
+                          const aav3 = r.fair_contracts[2]?.aav_m ?? 0;
+                          const fits = room != null && aav3 <= room;
+                          return (
+                            <tr key={r.id}>
+                              <td><PlayerCell r={r} /></td>
+                              <td className="num">{fmtWar(r.age)}</td>
+                              <td className="num strong">{fmtWar(r.war_by_season[0] ?? 0)}</td>
+                              <td className="num">{money(r.fair_contracts[0]?.aav_m ?? 0)}</td>
+                              <td className="num">{money(aav3)}</td>
+                              <td className={fits ? "surplus-pos" : "surplus-neg"}>{fits ? "Yes" : "Over tax"}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <p className="dim">No free agents at {pos}.</p>
+                  )}
+                </div>
+              );
+            })}
+          </>
+        )}
       </section>
     </div>
   );

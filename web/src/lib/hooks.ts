@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
-import type { PlayerDetail, RankingRow, RankingsQuery } from "./types";
+import type { PlayerDetail, RankingRow, RankingsQuery, TrajectoryResponse } from "./types";
 import { serializeQuery } from "./query";
 
 /* ---------------- tiny keyed cache ---------------- */
@@ -56,6 +56,8 @@ export const useComps = (id: string | null, limit = 10) =>
 export const useHistory = (id: string | null) => useResource(id && `hist:${id}`, () => api.history(id!));
 export const useTeams = () => useResource("teams", () => api.teams());
 export const useTeam = (org: string | null) => useResource(org && `team:${org}`, () => api.team(org!));
+export const useSignals = () => useResource("signals", () => api.signals());
+export const useAvailable = () => useResource("available", () => api.available());
 export const useFreeAgents = () => useResource("free-agents", () => api.freeAgents());
 export const useFilters = () => useResource("filters", () => api.filters());
 export const useMeta = () => useResource("meta", () => api.meta());
@@ -160,4 +162,23 @@ export function usePlayers(ids: string[]) {
     };
   }, [key]);
   return { byId: got, loading: ids.some((id) => !got[id]), error };
+}
+
+/** Trajectories by id, each fetched once and kept while others load. */
+export function useTrajectories(ids: string[]) {
+  const [got, setGot] = useState<Record<string, TrajectoryResponse>>({});
+  const key = ids.join(",");
+  useEffect(() => {
+    let live = true;
+    for (const id of key ? key.split(",") : []) {
+      cached(`traj:${id}`, () => api.trajectory(id)).then(
+        (t) => live && setGot((g) => (g[id] ? g : { ...g, [id]: t })),
+        () => undefined,
+      );
+    }
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return got;
 }

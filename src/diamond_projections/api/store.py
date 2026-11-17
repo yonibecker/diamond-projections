@@ -579,7 +579,8 @@ def free_agents(s: Session, snapshot_id: int) -> dict:
         for n, w in enumerate(war, start=1):
             cum += w
             fair.append({"years": n, "war": _r1(cum), "aav_m": _r1(max(cum, 0.0) * rate / n)})
-        items.append({**_row(p), "war_by_season": war, "fair_contracts": fair})
+        items.append({**_row(p), "war_by_season": war, "fair_contracts": fair,
+                      "last_org": p.get("last_org"), "qo_eligible": p.get("qo_eligible")})
     items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
     return {"first_season": first, "war_dollar_rate_m": rate, "items": items}
 
@@ -593,3 +594,62 @@ def history(s: Session, player_key: str) -> dict:
          "roc_war": h.roc_mean, "war_3yr": h.war3_mean, "surplus_m": h.surplus_mean,
          "ranks": {"roc_war": h.rank_roc, "war_3yr": h.rank_war3, "surplus": h.rank_surplus},
          "org": h.org, "contract_status": h.contract_status} for h in rows]}
+
+
+# ---------------------------------------------------------------------------
+# Market signals and the waiver / DFA watch
+# ---------------------------------------------------------------------------
+
+SIGNAL_MIN_PA = 300
+SIGNAL_MIN_IP = 60.0
+SIGNAL_LIST = 25
+AVAILABLE_DAYS = 30
+
+
+def signals(s: Session, snapshot_id: int) -> dict:
+    """Buy-low / sell-high: regulars on a club whose next-season mean WAR is
+    furthest above / below last season's WAR."""
+    T = PlayerTrajectoryPoint
+    first = s.execute(select(func.min(T.season)).where(
+        T.snapshot_id == snapshot_id, T.kind == "projected")).scalar()
+    if first is None:
+        return {"last_season": None, "next_season": None, "buy_low": [], "sell_high": []}
+    last = first - 1
+    past = {k: (w, pa, ip) for k, w, pa, ip in s.execute(select(T.player_key, T.war, T.pa, T.ip).where(
+        T.snapshot_id == snapshot_id, T.kind == "past", T.season == last)).all()}
+    nxt = dict(s.execute(select(T.player_key, T.mean).where(
+        T.snapshot_id == snapshot_id, T.kind == "projected", T.season == first)).all())
+    rows = []
+    for (d,) in s.execute(select(PP.detail_json).where(
+            PP.snapshot_id == snapshot_id, PP.org.is_not(None), PP.status.in_(("mlb", "vet")),
+            PP.player_key.in_(list(past)))).all():
+        p = json.loads(d)
+        war, pa, ip = past[p["id"]]
+        if (pa or 0) < SIGNAL_MIN_PA and (ip or 0) < SIGNAL_MIN_IP:
+            continue
+        nw = nxt.get(p["id"]) or 0.0
+        rows.append({**_row(p), "last_war": war, "next_war": nw, "delta": _round(nw - war, 2),
+                     "last_pa": pa, "last_ip": ip})
+    rows.sort(key=lambda r: (-r["delta"], r["id"]))
+    sell = sorted(rows, key=lambda r: (r["delta"], r["id"]))
+    return {"last_season": last, "next_season": first,
+            "buy_low": [r for r in rows if r["delta"] > 0][:SIGNAL_LIST],
+            "sell_high": [r for r in sell if r["delta"] < 0][:SIGNAL_LIST]}
+
+
+def available(s: Session, snap: "Snapshot") -> dict:
+    """Players designated, released or elected free agency within the last
+    ``AVAILABLE_DAYS`` days of the snapshot and not resolved since."""
+    from datetime import date, timedelta
+
+    cutoff = (date.fromisoformat(snap.as_of_date) - timedelta(days=AVAILABLE_DAYS)).isoformat()
+    items = []
+    for (d,) in s.execute(select(PP.detail_json).where(
+            PP.snapshot_id == snap.id, PP.detail_json.contains('"availability": {'))).all():
+        p = json.loads(d)
+        a = p.get("availability")
+        if not a or a["date"] < cutoff:
+            continue
+        items.append({**_row(p), "availability": a})
+    items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
+    return {"since": cutoff, "items": items}

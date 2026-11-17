@@ -6,6 +6,7 @@
  */
 import type {
   ApiError,
+  AvailableResponse,
   CompsResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -14,6 +15,7 @@ import type {
   PlayerDetail,
   RankingsQuery,
   RankingsResponse,
+  SignalsResponse,
   TeamResponse,
   TeamsResponse,
   TrajectoryResponse,
@@ -112,6 +114,14 @@ export const api = {
   team(org: string): Promise<TeamResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.team(data, org));
     return http(`/teams/${enc(org)}`);
+  },
+  signals(): Promise<SignalsResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.signals(data));
+    return http(`/signals`);
+  },
+  available(): Promise<AvailableResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.available(data));
+    return http(`/available`);
   },
   freeAgents(): Promise<FreeAgentsResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.freeAgents(data));

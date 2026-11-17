@@ -74,3 +74,39 @@ export function extensionTable(
 export function extensionGain(row: ExtensionRow, aav: number): number {
   return row.value_m - row.years * aav - row.status_quo_surplus_m;
 }
+
+export interface ExtensionSeason {
+  season: number;
+  /** What the season is without a deal. */
+  status: "pre_arb" | "arb" | "guaranteed" | "free_agent";
+  war: number;
+  /** Market value of the season's WAR, $M. */
+  value_m: number;
+  /** Club's expected salary without a deal ($M), or null once he'd be a free agent. */
+  cost_m: number | null;
+}
+
+/** Season-by-season view of an extension window, for the explanation table. */
+export function extensionSeasons(
+  war: number[],
+  bySeason: SeasonValue[],
+  first: number,
+  years: number,
+  rate = 8,
+): ExtensionSeason[] {
+  const out: ExtensionSeason[] = [];
+  let controlled = true;
+  for (let k = 0; k < years; k++) {
+    const season = first + k;
+    const w = war[k] ?? 0;
+    const b = bySeason.find((x) => x.season === season);
+    if (controlled && b && PAID.includes(b.decision)) {
+      const status = b.status === "arb" || b.status === "pre_arb" || b.status === "guaranteed" ? b.status : "arb";
+      out.push({ season, status, war: w, value_m: w * rate, cost_m: b.cost_m });
+    } else {
+      controlled = false;
+      out.push({ season, status: "free_agent", war: w, value_m: Math.max(w, 0) * rate, cost_m: null });
+    }
+  }
+  return out;
+}

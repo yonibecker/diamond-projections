@@ -50,10 +50,82 @@ function FairContracts({ r, rate }: { r: FreeAgentRow; rate: number }) {
   );
 }
 
+const QO_DEFAULT_M = 22.0;
+
+function qoCall(value: number, qo: number): { label: string; cls: string } {
+  if (value >= qo) return { label: "Offer", cls: "surplus-pos" };
+  if (value >= 0.85 * qo) return { label: "Borderline", cls: "" };
+  return { label: "Don't offer", cls: "surplus-neg" };
+}
+
+/** Qualifying-offer screen: one projected season's value vs the QO salary. */
+function QOTable({
+  rows,
+  qo,
+  rate,
+  first,
+  sel,
+  pick,
+}: {
+  rows: FreeAgentRow[];
+  qo: number;
+  rate: number;
+  first: number | null | undefined;
+  sel: string | null;
+  pick: (id: string) => void;
+}) {
+  return (
+    <table className="grid compact fa">
+      <thead>
+        <tr>
+          <th scope="col">Player</th>
+          <th scope="col">Left</th>
+          <th scope="col" className="num" title="Mean projected fWAR next season">{first ?? "Next"} WAR</th>
+          <th scope="col" className="num" title="That WAR at the flat $/WAR">1-yr value</th>
+          <th scope="col" className="num" title="Value minus the QO salary">vs QO</th>
+          <th scope="col">Call</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => {
+          const w = r.war_by_season[0] ?? 0;
+          const v = Math.max(w, 0) * rate;
+          const c = qoCall(v, qo);
+          return (
+            <tr key={r.id} className={`data${r.id === sel ? " sel" : ""}`} onClick={() => pick(r.id)}>
+              <td>
+                <span className="player-link">
+                  <Avatar src={r.headshot_url} name={r.name} className="avatar sm" />
+                  <span>
+                    {r.name}
+                    <span className="sub">
+                      {r.position} · {fmtWar(r.age)}
+                    </span>
+                  </span>
+                </span>
+              </td>
+              <td className="dim">{r.last_org}</td>
+              <td className="num">{fmtWar(w)}</td>
+              <td className="num">{money(v)}</td>
+              <td className={`num ${v - qo >= 0 ? "surplus-pos" : "surplus-neg"}`}>
+                {v - qo >= 0 ? "+" : "−"}
+                {money(Math.abs(v - qo))}
+              </td>
+              <td className={c.cls}>{c.label}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 /** This offseason's MLB free agents, in the Rankings layout: compact table + detail panel. */
 export function FreeAgentsView() {
   const { data, error, loading } = useFreeAgents();
   const [kind, setKind] = useState<(typeof KINDS)[number]>("All");
+  const [view, setView] = useState<"board" | "qo">("board");
+  const [qo, setQo] = useState(QO_DEFAULT_M);
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   useEffect(() => {
@@ -72,7 +144,15 @@ export function FreeAgentsView() {
       ),
     [data, kind],
   );
-  const id = selected ?? items[0]?.id ?? null;
+  const qoRows = useMemo(
+    () =>
+      items
+        .filter((r) => r.qo_eligible && r.last_org)
+        .sort((a, b) => (b.war_by_season[0] ?? 0) - (a.war_by_season[0] ?? 0) || (a.id < b.id ? -1 : 1))
+        .slice(0, 60),
+    [items],
+  );
+  const id = selected ?? (view === "qo" ? qoRows[0]?.id : items[0]?.id) ?? null;
   const row = data?.items.find((r) => r.id === id);
   const first = data?.first_season;
   const pick = (rid: string) => {
@@ -86,6 +166,27 @@ export function FreeAgentsView() {
       <TopBar />
       <div className="filters">
         <span className="filter-label">Free agents</span>
+        <div className="sort-group" role="tablist" aria-label="View" style={{ marginLeft: 0 }}>
+          {(
+            [
+              ["board", "Board"],
+              ["qo", "Qualifying offers"],
+            ] as const
+          ).map(([v, label]) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={view === v}
+              className={`sort-btn${view === v ? " active" : ""}`}
+              onClick={() => {
+                setView(v);
+                setSelected(null);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
         <div className="sort-group" role="tablist" aria-label="Player type" style={{ marginLeft: 0 }}>
           {KINDS.map((k) => (
             <button
@@ -99,16 +200,36 @@ export function FreeAgentsView() {
             </button>
           ))}
         </div>
-        {data && <span className="result-count">{items.length.toLocaleString()} players</span>}
-        <span className="filter-note">
-          Fair AAV = Σ mean WAR × ${data?.war_dollar_rate_m ?? 8}M ÷ years. No market inflation.
-        </span>
+        {data && (
+          <span className="result-count">{(view === "qo" ? qoRows.length : items.length).toLocaleString()} players</span>
+        )}
+        {view === "qo" ? (
+          <label className="qo-input">
+            QO $M
+            <input type="number" step={0.1} min={0} value={qo} onChange={(e) => setQo(Number(e.target.value) || 0)} />
+          </label>
+        ) : (
+          <span className="filter-note">
+            Fair AAV = Σ mean WAR × ${data?.war_dollar_rate_m ?? 8}M ÷ years. No market inflation.
+          </span>
+        )}
       </div>
       <div className="main">
-        <div style={{ minWidth: 0 }}>
+        <div style={{ minWidth: 0 }} className="grid-wrap">
           {error && <div className="error-box">Couldn’t load free agents: {error.message}</div>}
           {loading && <p className="dim">Loading…</p>}
-          {data && (
+          {data && view === "qo" && (
+            <>
+              <QOTable rows={qoRows} qo={qo} rate={data.war_dollar_rate_m} first={first} sel={id} pick={pick} />
+              <p className="note">
+                Free agents who spent all of last season with one club, best first. A club offers when one projected
+                season is worth at least the QO salary, so an acceptance is still a fair one-year deal; a decline
+                returns draft-pick compensation (not valued here). Set the QO amount for this offseason above.
+                Players who already received a QO once can&rsquo;t get another, and that history isn&rsquo;t tracked.
+              </p>
+            </>
+          )}
+          {data && view === "board" && (
             <table className="grid compact fa">
               <thead>
                 <tr>
@@ -168,7 +289,7 @@ export function FreeAgentsView() {
               </tbody>
             </table>
           )}
-          {data && !items.length && <p className="dim">No free agents in this group.</p>}
+          {data && view === "board" && !items.length && <p className="dim">No free agents in this group.</p>}
         </div>
         <DetailPanel
           id={id}

@@ -12812,7 +12812,9 @@
       "war": 2.4,
       "aav_m": 3.2
      }
-    ]
+    ],
+    "last_org": null,
+    "qo_eligible": null
    },
    {
     "id": "fx-0001",
@@ -12896,7 +12898,9 @@
       "war": 1.2,
       "aav_m": 1.6
      }
-    ]
+    ],
+    "last_org": null,
+    "qo_eligible": null
    },
    {
     "id": "fx-0116",
@@ -12980,7 +12984,9 @@
       "war": 0.5,
       "aav_m": 0.7
      }
-    ]
+    ],
+    "last_org": null,
+    "qo_eligible": null
    },
    {
     "id": "fx-0063",
@@ -13064,7 +13070,9 @@
       "war": 0.4,
       "aav_m": 0.5
      }
-    ]
+    ],
+    "last_org": null,
+    "qo_eligible": null
    },
    {
     "id": "fx-0141",
@@ -13148,9 +13156,2473 @@
       "war": 0.4,
       "aav_m": 0.5
      }
-    ]
+    ],
+    "last_org": null,
+    "qo_eligible": null
    }
   ]
+ },
+ "signals": {
+  "last_season": 2026,
+  "next_season": 2027,
+  "buy_low": [
+   {
+    "id": "fx-0027",
+    "name": "Bennett Ueda",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 24.6,
+    "org": "MIA",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 1,
+     "days": 79,
+     "decimal": 1.459,
+     "display": "1.079"
+    },
+    "ranks": {
+     "roc_war": 2,
+     "war_3yr": 4,
+     "surplus": 6
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 25.1,
+     "p50": 39.2,
+     "p90": 66.3,
+     "mean": 43.2
+    },
+    "war_3yr": {
+     "p10": 7.6,
+     "p50": 13,
+     "p90": 22.6,
+     "mean": 14.4
+    },
+    "surplus_m": {
+     "p10": 62.6,
+     "p50": 129,
+     "p90": 255.8,
+     "mean": 148.9
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/146.svg",
+    "last_war": 0.8,
+    "next_war": 4.2,
+    "delta": 3.4,
+    "last_pa": null,
+    "last_ip": 165.1
+   },
+   {
+    "id": "fx-0095",
+    "name": "Mason Lowery",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 23.7,
+    "org": "WSN",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 0,
+     "days": 103,
+     "decimal": 0.599,
+     "display": "0.103"
+    },
+    "ranks": {
+     "roc_war": 3,
+     "war_3yr": 8,
+     "surplus": 3
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 23.4,
+     "p50": 38.8,
+     "p90": 62.1,
+     "mean": 41.4
+    },
+    "war_3yr": {
+     "p10": 5.7,
+     "p50": 10.5,
+     "p90": 17.3,
+     "mean": 11.2
+    },
+    "surplus_m": {
+     "p10": 67.5,
+     "p50": 139.4,
+     "p90": 264.1,
+     "mean": 154.8
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/120.svg",
+    "last_war": 0.2,
+    "next_war": 3.1,
+    "delta": 2.9,
+    "last_pa": null,
+    "last_ip": 70.1
+   },
+   {
+    "id": "fx-0017",
+    "name": "Bennett Báez",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 27.5,
+    "org": "HOU",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 4,
+     "days": 147,
+     "decimal": 4.855,
+     "display": "4.147"
+    },
+    "ranks": {
+     "roc_war": 4,
+     "war_3yr": 1,
+     "surplus": 33
+    },
+    "rank_delta": 5,
+    "roc_war": {
+     "p10": 24.7,
+     "p50": 36.9,
+     "p90": 54.9,
+     "mean": 38.3
+    },
+    "war_3yr": {
+     "p10": 11.4,
+     "p50": 18.4,
+     "p90": 29.5,
+     "mean": 19.3
+    },
+    "surplus_m": {
+     "p10": 7.6,
+     "p50": 50,
+     "p90": 117.6,
+     "mean": 56
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/117.svg",
+    "last_war": 4.6,
+    "next_war": 6.9,
+    "delta": 2.3,
+    "last_pa": null,
+    "last_ip": 162
+   },
+   {
+    "id": "fx-0097",
+    "name": "Bennett Núñez",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 33.4,
+    "org": "LAA",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 11,
+     "days": 153,
+     "decimal": 11.89,
+     "display": "11.153"
+    },
+    "ranks": {
+     "roc_war": 98,
+     "war_3yr": 35,
+     "surplus": 138
+    },
+    "rank_delta": -4,
+    "roc_war": {
+     "p10": 1.9,
+     "p50": 6.1,
+     "p90": 10,
+     "mean": 6.2
+    },
+    "war_3yr": {
+     "p10": 1.9,
+     "p50": 5.1,
+     "p90": 8.3,
+     "mean": 5.2
+    },
+    "surplus_m": {
+     "p10": -39.6,
+     "p50": -20.2,
+     "p90": 0.5,
+     "mean": -19.6
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/108.svg",
+    "last_war": 0.2,
+    "next_war": 2.5,
+    "delta": 2.3,
+    "last_pa": null,
+    "last_ip": 176.3
+   },
+   {
+    "id": "fx-0007",
+    "name": "Haruto Valdés",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 27.8,
+    "org": "BAL",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 3,
+     "days": 92,
+     "decimal": 3.535,
+     "display": "3.092"
+    },
+    "ranks": {
+     "roc_war": 20,
+     "war_3yr": 6,
+     "surplus": 26
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 18,
+     "p50": 26.6,
+     "p90": 37.3,
+     "mean": 27.2
+    },
+    "war_3yr": {
+     "p10": 8.4,
+     "p50": 13.3,
+     "p90": 19.9,
+     "mean": 14
+    },
+    "surplus_m": {
+     "p10": 23.7,
+     "p50": 62.9,
+     "p90": 116,
+     "mean": 68.1
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/110.svg",
+    "last_war": 3,
+    "next_war": 4.9,
+    "delta": 1.9,
+    "last_pa": null,
+    "last_ip": 165.1
+   },
+   {
+    "id": "fx-0138",
+    "name": "Julián Brandt",
+    "position": "SS",
+    "player_type": "hitter",
+    "age": 24.8,
+    "org": "BOS",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 0,
+     "days": 103,
+     "decimal": 0.599,
+     "display": "0.103"
+    },
+    "ranks": {
+     "roc_war": 1,
+     "war_3yr": 3,
+     "surplus": 1
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 25.3,
+     "p50": 40.6,
+     "p90": 66.4,
+     "mean": 43.9
+    },
+    "war_3yr": {
+     "p10": 7.4,
+     "p50": 13.4,
+     "p90": 23.2,
+     "mean": 14.7
+    },
+    "surplus_m": {
+     "p10": 80.8,
+     "p50": 166.4,
+     "p90": 302.2,
+     "mean": 186.4
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/111.svg",
+    "last_war": 2.7,
+    "next_war": 4.6,
+    "delta": 1.9,
+    "last_pa": 383,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0035",
+    "name": "Mateo Moreau",
+    "position": "SS",
+    "player_type": "hitter",
+    "age": 30.2,
+    "org": "NYY",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 40,
+     "war_3yr": 10,
+     "surplus": 92
+    },
+    "rank_delta": -8,
+    "roc_war": {
+     "p10": 8.7,
+     "p50": 14.6,
+     "p90": 22.3,
+     "mean": 15.4
+    },
+    "war_3yr": {
+     "p10": 5.7,
+     "p50": 9.5,
+     "p90": 14.3,
+     "mean": 9.8
+    },
+    "surplus_m": {
+     "p10": -18.9,
+     "p50": 10.9,
+     "p90": 49.9,
+     "mean": 13.8
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/147.svg",
+    "last_war": 2.6,
+    "next_war": 4,
+    "delta": 1.4,
+    "last_pa": 530,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0048",
+    "name": "Zane Tatum",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 32.4,
+    "org": "BOS",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 9,
+     "days": 12,
+     "decimal": 9.07,
+     "display": "9.012"
+    },
+    "ranks": {
+     "roc_war": 130,
+     "war_3yr": 69,
+     "surplus": 117
+    },
+    "rank_delta": 1,
+    "roc_war": {
+     "p10": 0.4,
+     "p50": 2.8,
+     "p90": 4.9,
+     "mean": 2.8
+    },
+    "war_3yr": {
+     "p10": 0.4,
+     "p50": 2.4,
+     "p90": 4.1,
+     "mean": 2.4
+    },
+    "surplus_m": {
+     "p10": -10.6,
+     "p50": 1.5,
+     "p90": 12.4,
+     "mean": 1.5
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/111.svg",
+    "last_war": -0.1,
+    "next_war": 1.1,
+    "delta": 1.2,
+    "last_pa": null,
+    "last_ip": 62.6
+   },
+   {
+    "id": "fx-0126",
+    "name": "Felipe Reyna",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 24.7,
+    "org": "NYM",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 0,
+     "days": 103,
+     "decimal": 0.599,
+     "display": "0.103"
+    },
+    "ranks": {
+     "roc_war": 27,
+     "war_3yr": 19,
+     "surplus": 15
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 12.4,
+     "p50": 20.4,
+     "p90": 32.1,
+     "mean": 21.7
+    },
+    "war_3yr": {
+     "p10": 4.1,
+     "p50": 6.8,
+     "p90": 11.3,
+     "mean": 7.4
+    },
+    "surplus_m": {
+     "p10": 44.7,
+     "p50": 86.6,
+     "p90": 151.2,
+     "mean": 93.3
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/121.svg",
+    "last_war": 1.2,
+    "next_war": 2.3,
+    "delta": 1.1,
+    "last_pa": 357,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0131",
+    "name": "Owen Brennan",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 22,
+    "org": "NYY",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 0,
+     "days": 151,
+     "decimal": 0.878,
+     "display": "0.151"
+    },
+    "ranks": {
+     "roc_war": 6,
+     "war_3yr": 29,
+     "surplus": 16
+    },
+    "rank_delta": null,
+    "roc_war": {
+     "p10": 20.5,
+     "p50": 33.4,
+     "p90": 52.8,
+     "mean": 34.8
+    },
+    "war_3yr": {
+     "p10": 3.1,
+     "p50": 5.3,
+     "p90": 8.4,
+     "mean": 5.6
+    },
+    "surplus_m": {
+     "p10": 39.6,
+     "p50": 81.8,
+     "p90": 151.4,
+     "mean": 90.6
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/147.svg",
+    "last_war": 0.3,
+    "next_war": 1.3,
+    "delta": 1,
+    "last_pa": null,
+    "last_ip": 60.3
+   },
+   {
+    "id": "fx-0073",
+    "name": "Beau Delacroix",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 25.1,
+    "org": "MIN",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 1,
+     "days": 117,
+     "decimal": 1.68,
+     "display": "1.117"
+    },
+    "ranks": {
+     "roc_war": 49,
+     "war_3yr": 31,
+     "surplus": 62
+    },
+    "rank_delta": 1,
+    "roc_war": {
+     "p10": 7.6,
+     "p50": 12.8,
+     "p90": 21.1,
+     "mean": 13.7
+    },
+    "war_3yr": {
+     "p10": 2.8,
+     "p50": 5.1,
+     "p90": 8.5,
+     "mean": 5.5
+    },
+    "surplus_m": {
+     "p10": -3.9,
+     "p50": 26.1,
+     "p90": 76.3,
+     "mean": 32.6
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/142.svg",
+    "last_war": 0.9,
+    "next_war": 1.8,
+    "delta": 0.9,
+    "last_pa": null,
+    "last_ip": 61.2
+   },
+   {
+    "id": "fx-0049",
+    "name": "Cristian Báez",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 30.4,
+    "org": "KCR",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 112,
+     "war_3yr": 52,
+     "surplus": 106
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 2.3,
+     "p50": 4.8,
+     "p90": 7.7,
+     "mean": 4.9
+    },
+    "war_3yr": {
+     "p10": 1.7,
+     "p50": 3.2,
+     "p90": 5.4,
+     "mean": 3.4
+    },
+    "surplus_m": {
+     "p10": -1.8,
+     "p50": 4,
+     "p90": 12.3,
+     "mean": 4.8
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/118.svg",
+    "last_war": 0.6,
+    "next_war": 1.4,
+    "delta": 0.8,
+    "last_pa": 586,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0029",
+    "name": "Darius Duarte",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 27.7,
+    "org": "NYM",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 3,
+     "days": 85,
+     "decimal": 3.494,
+     "display": "3.085"
+    },
+    "ranks": {
+     "roc_war": 54,
+     "war_3yr": 23,
+     "surplus": 56
+    },
+    "rank_delta": null,
+    "roc_war": {
+     "p10": 7.5,
+     "p50": 12.6,
+     "p90": 19,
+     "mean": 13.1
+    },
+    "war_3yr": {
+     "p10": 3.9,
+     "p50": 6.8,
+     "p90": 10.5,
+     "mean": 7
+    },
+    "surplus_m": {
+     "p10": 9.4,
+     "p50": 32.9,
+     "p90": 62.4,
+     "mean": 34.7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/121.svg",
+    "last_war": 1.8,
+    "next_war": 2.5,
+    "delta": 0.7,
+    "last_pa": null,
+    "last_ip": 157.5
+   },
+   {
+    "id": "fx-0070",
+    "name": "Darius Reyna",
+    "position": "C",
+    "player_type": "hitter",
+    "age": 26.2,
+    "org": "SDP",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 3,
+     "days": 71,
+     "decimal": 3.413,
+     "display": "3.071"
+    },
+    "ranks": {
+     "roc_war": 77,
+     "war_3yr": 42,
+     "surplus": 79
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 5.1,
+     "p50": 8.6,
+     "p90": 14,
+     "mean": 9.3
+    },
+    "war_3yr": {
+     "p10": 2.3,
+     "p50": 3.9,
+     "p90": 6.4,
+     "mean": 4.2
+    },
+    "surplus_m": {
+     "p10": 5.8,
+     "p50": 18.7,
+     "p90": 38.9,
+     "mean": 21.6
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/135.svg",
+    "last_war": 0.8,
+    "next_war": 1.5,
+    "delta": 0.7,
+    "last_pa": 623,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0111",
+    "name": "Darius Sandoval",
+    "position": "LF",
+    "player_type": "hitter",
+    "age": 22.6,
+    "org": "PIT",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 0,
+     "days": 108,
+     "decimal": 0.628,
+     "display": "0.108"
+    },
+    "ranks": {
+     "roc_war": 25,
+     "war_3yr": 30,
+     "surplus": 23
+    },
+    "rank_delta": null,
+    "roc_war": {
+     "p10": 13.3,
+     "p50": 22.7,
+     "p90": 36.5,
+     "mean": 24.1
+    },
+    "war_3yr": {
+     "p10": 2.7,
+     "p50": 5.1,
+     "p90": 8.8,
+     "mean": 5.5
+    },
+    "surplus_m": {
+     "p10": 30,
+     "p50": 72.5,
+     "p90": 131,
+     "mean": 77.5
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/134.svg",
+    "last_war": 0.9,
+    "next_war": 1.5,
+    "delta": 0.6,
+    "last_pa": 419,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0003",
+    "name": "Kenji Cordero",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 24.3,
+    "org": "SFG",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 0,
+     "days": 103,
+     "decimal": 0.599,
+     "display": "0.103"
+    },
+    "ranks": {
+     "roc_war": 75,
+     "war_3yr": 55,
+     "surplus": 50
+    },
+    "rank_delta": -3,
+    "roc_war": {
+     "p10": 5.1,
+     "p50": 8.7,
+     "p90": 14.7,
+     "mean": 9.4
+    },
+    "war_3yr": {
+     "p10": 1.7,
+     "p50": 3,
+     "p90": 5.3,
+     "mean": 3.3
+    },
+    "surplus_m": {
+     "p10": 15.7,
+     "p50": 35.5,
+     "p90": 69,
+     "mean": 39.5
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/137.svg",
+    "last_war": 0.5,
+    "next_war": 1,
+    "delta": 0.5,
+    "last_pa": 359,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0082",
+    "name": "Aaron Halvorsen",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 30.7,
+    "org": "HOU",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 108,
+     "war_3yr": 46,
+     "surplus": 114
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 2.8,
+     "p50": 5.1,
+     "p90": 8.4,
+     "mean": 5.3
+    },
+    "war_3yr": {
+     "p10": 2.1,
+     "p50": 3.7,
+     "p90": 5.9,
+     "mean": 3.9
+    },
+    "surplus_m": {
+     "p10": -15.9,
+     "p50": 1.1,
+     "p90": 23.6,
+     "mean": 2.4
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/117.svg",
+    "last_war": 1.2,
+    "next_war": 1.7,
+    "delta": 0.5,
+    "last_pa": null,
+    "last_ip": 60
+   },
+   {
+    "id": "fx-0020",
+    "name": "Cole Mejía",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 23.7,
+    "org": "SEA",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 1,
+     "days": 150,
+     "decimal": 1.872,
+     "display": "1.150"
+    },
+    "ranks": {
+     "roc_war": 74,
+     "war_3yr": 64,
+     "surplus": 105
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 5.5,
+     "p50": 8.8,
+     "p90": 14.5,
+     "mean": 9.6
+    },
+    "war_3yr": {
+     "p10": 1.4,
+     "p50": 2.5,
+     "p90": 4,
+     "mean": 2.7
+    },
+    "surplus_m": {
+     "p10": -15.4,
+     "p50": 2.4,
+     "p90": 30.3,
+     "mean": 5.4
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/136.svg",
+    "last_war": 0.3,
+    "next_war": 0.7,
+    "delta": 0.4,
+    "last_pa": null,
+    "last_ip": 61.1
+   },
+   {
+    "id": "fx-0022",
+    "name": "Tyson Tatum",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 32.7,
+    "org": "TBR",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 9,
+     "days": 63,
+     "decimal": 9.366,
+     "display": "9.063"
+    },
+    "ranks": {
+     "roc_war": 135,
+     "war_3yr": 90,
+     "surplus": 145
+    },
+    "rank_delta": 2,
+    "roc_war": {
+     "p10": 1,
+     "p50": 2.1,
+     "p90": 3.5,
+     "mean": 2.2
+    },
+    "war_3yr": {
+     "p10": 0.9,
+     "p50": 1.6,
+     "p90": 2.9,
+     "mean": 1.8
+    },
+    "surplus_m": {
+     "p10": -43.2,
+     "p50": -34.1,
+     "p90": -23.6,
+     "mean": -33.7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/139.svg",
+    "last_war": 0.5,
+    "next_war": 0.9,
+    "delta": 0.4,
+    "last_pa": 587,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0061",
+    "name": "Landon Quintero",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 28.9,
+    "org": "NYM",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 81,
+     "war_3yr": 37,
+     "surplus": 103
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 5.3,
+     "p50": 8.5,
+     "p90": 12.3,
+     "mean": 8.7
+    },
+    "war_3yr": {
+     "p10": 3,
+     "p50": 4.9,
+     "p90": 7.4,
+     "mean": 5.1
+    },
+    "surplus_m": {
+     "p10": -1.7,
+     "p50": 6.1,
+     "p90": 16,
+     "mean": 6.5
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/121.svg",
+    "last_war": 1.5,
+    "next_war": 1.9,
+    "delta": 0.4,
+    "last_pa": null,
+    "last_ip": 176.1
+   },
+   {
+    "id": "fx-0040",
+    "name": "Cristian Kessler",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 31.5,
+    "org": "ATL",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 9,
+     "days": 2,
+     "decimal": 9.012,
+     "display": "9.002"
+    },
+    "ranks": {
+     "roc_war": 115,
+     "war_3yr": 57,
+     "surplus": 147
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 2,
+     "p50": 4.2,
+     "p90": 6.3,
+     "mean": 4.2
+    },
+    "war_3yr": {
+     "p10": 1.8,
+     "p50": 3.3,
+     "p90": 5.1,
+     "mean": 3.3
+    },
+    "surplus_m": {
+     "p10": -63.8,
+     "p50": -46.6,
+     "p90": -29.4,
+     "mean": -46.9
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/144.svg",
+    "last_war": 1.1,
+    "next_war": 1.4,
+    "delta": 0.3,
+    "last_pa": null,
+    "last_ip": 67.7
+   },
+   {
+    "id": "fx-0041",
+    "name": "Reid Lindqvist",
+    "position": "2B",
+    "player_type": "hitter",
+    "age": 27.9,
+    "org": "WSN",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 50,
+     "war_3yr": 24,
+     "surplus": 131
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 8.2,
+     "p50": 13,
+     "p90": 20,
+     "mean": 13.5
+    },
+    "war_3yr": {
+     "p10": 4,
+     "p50": 6.6,
+     "p90": 10,
+     "mean": 6.9
+    },
+    "surplus_m": {
+     "p10": -45.3,
+     "p50": -9.4,
+     "p90": 40.2,
+     "mean": -5.9
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/120.svg",
+    "last_war": 2.1,
+    "next_war": 2.4,
+    "delta": 0.3,
+    "last_pa": 492,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0044",
+    "name": "Cristian Núñez",
+    "position": "3B",
+    "player_type": "hitter",
+    "age": 22.9,
+    "org": "NYY",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 1,
+     "days": 81,
+     "decimal": 1.471,
+     "display": "1.081"
+    },
+    "ranks": {
+     "roc_war": 41,
+     "war_3yr": 50,
+     "surplus": 51
+    },
+    "rank_delta": -4,
+    "roc_war": {
+     "p10": 9.2,
+     "p50": 14.3,
+     "p90": 22.1,
+     "mean": 15.1
+    },
+    "war_3yr": {
+     "p10": 1.9,
+     "p50": 3.2,
+     "p90": 5.6,
+     "mean": 3.5
+    },
+    "surplus_m": {
+     "p10": 16,
+     "p50": 33.6,
+     "p90": 64.8,
+     "mean": 37.8
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/147.svg",
+    "last_war": 0.6,
+    "next_war": 0.9,
+    "delta": 0.3,
+    "last_pa": 540,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0078",
+    "name": "Min-jun Cordero",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 24,
+    "org": "HOU",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 0,
+     "days": 129,
+     "decimal": 0.75,
+     "display": "0.129"
+    },
+    "ranks": {
+     "roc_war": 97,
+     "war_3yr": 78,
+     "surplus": 116
+    },
+    "rank_delta": -3,
+    "roc_war": {
+     "p10": 3.6,
+     "p50": 5.7,
+     "p90": 9.7,
+     "mean": 6.2
+    },
+    "war_3yr": {
+     "p10": 1.1,
+     "p50": 2,
+     "p90": 3.4,
+     "mean": 2.1
+    },
+    "surplus_m": {
+     "p10": -16.1,
+     "p50": -2,
+     "p90": 24.6,
+     "mean": 1.6
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/117.svg",
+    "last_war": 0.3,
+    "next_war": 0.6,
+    "delta": 0.3,
+    "last_pa": 360,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0092",
+    "name": "Hayden Stroud",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 29.3,
+    "org": "CHW",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 4,
+     "days": 154,
+     "decimal": 4.895,
+     "display": "4.154"
+    },
+    "ranks": {
+     "roc_war": 99,
+     "war_3yr": 47,
+     "surplus": 96
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 3.6,
+     "p50": 5.7,
+     "p90": 9.6,
+     "mean": 6.1
+    },
+    "war_3yr": {
+     "p10": 2.2,
+     "p50": 3.6,
+     "p90": 5.8,
+     "mean": 3.8
+    },
+    "surplus_m": {
+     "p10": 2,
+     "p50": 10.1,
+     "p90": 23.8,
+     "mean": 11.6
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/145.svg",
+    "last_war": 1.1,
+    "next_war": 1.4,
+    "delta": 0.3,
+    "last_pa": 480,
+    "last_ip": null
+   }
+  ],
+  "sell_high": [
+   {
+    "id": "fx-0023",
+    "name": "Diego Delacroix",
+    "position": "C",
+    "player_type": "hitter",
+    "age": 25,
+    "org": "BAL",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 2,
+     "days": 135,
+     "decimal": 2.785,
+     "display": "2.135"
+    },
+    "ranks": {
+     "roc_war": 9,
+     "war_3yr": 7,
+     "surplus": 13
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 19.1,
+     "p50": 31.1,
+     "p90": 50.1,
+     "mean": 33.3
+    },
+    "war_3yr": {
+     "p10": 6.8,
+     "p50": 11.9,
+     "p90": 20.4,
+     "mean": 12.9
+    },
+    "surplus_m": {
+     "p10": 33.6,
+     "p50": 86.1,
+     "p90": 163.7,
+     "mean": 96.7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/110.svg",
+    "last_war": 6,
+    "next_war": 4.2,
+    "delta": -1.8,
+    "last_pa": 543,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0036",
+    "name": "Emilio Navarro",
+    "position": "2B",
+    "player_type": "hitter",
+    "age": 26.5,
+    "org": "TEX",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 4,
+     "days": 125,
+     "decimal": 4.727,
+     "display": "4.125"
+    },
+    "ranks": {
+     "roc_war": 44,
+     "war_3yr": 25,
+     "surplus": 100
+    },
+    "rank_delta": 8,
+    "roc_war": {
+     "p10": 7.9,
+     "p50": 13.8,
+     "p90": 22.8,
+     "mean": 14.8
+    },
+    "war_3yr": {
+     "p10": 3.5,
+     "p50": 6.4,
+     "p90": 10.8,
+     "mean": 6.7
+    },
+    "surplus_m": {
+     "p10": -36.3,
+     "p50": 3,
+     "p90": 59.3,
+     "mean": 7.8
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/140.svg",
+    "last_war": 3.9,
+    "next_war": 2.3,
+    "delta": -1.6,
+    "last_pa": 528,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0031",
+    "name": "Miles Lindqvist",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 36.4,
+    "org": "KCR",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 14,
+     "days": 104,
+     "decimal": 14.605,
+     "display": "14.104"
+    },
+    "ranks": {
+     "roc_war": 139,
+     "war_3yr": 106,
+     "surplus": 139
+    },
+    "rank_delta": 1,
+    "roc_war": {
+     "p10": 0,
+     "p50": 1.4,
+     "p90": 3,
+     "mean": 1.4
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 1.3,
+     "p90": 2.7,
+     "mean": 1.2
+    },
+    "surplus_m": {
+     "p10": -34.2,
+     "p50": -23.1,
+     "p90": -10.3,
+     "mean": -23.4
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/118.svg",
+    "last_war": 2.2,
+    "next_war": 0.7,
+    "delta": -1.5,
+    "last_pa": 594,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0075",
+    "name": "Rhys Lachance",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 30.5,
+    "org": "PIT",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 4,
+     "days": 171,
+     "decimal": 4.994,
+     "display": "4.171"
+    },
+    "ranks": {
+     "roc_war": 104,
+     "war_3yr": 43,
+     "surplus": 143
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 3.2,
+     "p50": 5.3,
+     "p90": 8.3,
+     "mean": 5.5
+    },
+    "war_3yr": {
+     "p10": 2.3,
+     "p50": 3.7,
+     "p90": 6,
+     "mean": 4
+    },
+    "surplus_m": {
+     "p10": -50.6,
+     "p50": -34.6,
+     "p90": -10.9,
+     "mean": -32.7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/134.svg",
+    "last_war": 3.2,
+    "next_war": 1.7,
+    "delta": -1.5,
+    "last_pa": null,
+    "last_ip": 167.7
+   },
+   {
+    "id": "fx-0074",
+    "name": "Óscar Espinal",
+    "position": "DH",
+    "player_type": "hitter",
+    "age": 29.7,
+    "org": "LAD",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 82,
+     "war_3yr": 32,
+     "surplus": 102
+    },
+    "rank_delta": -13,
+    "roc_war": {
+     "p10": 4.9,
+     "p50": 8.4,
+     "p90": 12.8,
+     "mean": 8.7
+    },
+    "war_3yr": {
+     "p10": 3.1,
+     "p50": 5.3,
+     "p90": 7.8,
+     "mean": 5.5
+    },
+    "surplus_m": {
+     "p10": -1.9,
+     "p50": 6.3,
+     "p90": 16.6,
+     "mean": 7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/119.svg",
+    "last_war": 3.4,
+    "next_war": 2.1,
+    "delta": -1.3,
+    "last_pa": 586,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0148",
+    "name": "Andrés Crane",
+    "position": "SS",
+    "player_type": "hitter",
+    "age": 30.6,
+    "org": "LAD",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 42,
+     "war_3yr": 12,
+     "surplus": 95
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 8.8,
+     "p50": 14.8,
+     "p90": 21.8,
+     "mean": 15.1
+    },
+    "war_3yr": {
+     "p10": 5.6,
+     "p50": 9.4,
+     "p90": 13.8,
+     "mean": 9.7
+    },
+    "surplus_m": {
+     "p10": -4.8,
+     "p50": 12,
+     "p90": 32,
+     "mean": 13.1
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/119.svg",
+    "last_war": 5.1,
+    "next_war": 3.9,
+    "delta": -1.2,
+    "last_pa": 472,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0094",
+    "name": "Kenji Núñez",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 33.1,
+    "org": "DET",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 9,
+     "days": 148,
+     "decimal": 9.86,
+     "display": "9.148"
+    },
+    "ranks": {
+     "roc_war": 127,
+     "war_3yr": 65,
+     "surplus": 144
+    },
+    "rank_delta": 4,
+    "roc_war": {
+     "p10": 0,
+     "p50": 3.3,
+     "p90": 5.7,
+     "mean": 3.2
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 2.8,
+     "p90": 4.8,
+     "mean": 2.7
+    },
+    "surplus_m": {
+     "p10": -57.2,
+     "p50": -32.4,
+     "p90": -15.2,
+     "mean": -33.2
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/116.svg",
+    "last_war": 2.2,
+    "next_war": 1.3,
+    "delta": -0.9,
+    "last_pa": 497,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0006",
+    "name": "Jace Kessler",
+    "position": "2B",
+    "player_type": "hitter",
+    "age": 37.1,
+    "org": "TEX",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 15,
+     "days": 109,
+     "decimal": 15.634,
+     "display": "15.109"
+    },
+    "ranks": {
+     "roc_war": 144,
+     "war_3yr": 122,
+     "surplus": 141
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 1.9,
+     "mean": 0.7
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 1.9,
+     "mean": 0.7
+    },
+    "surplus_m": {
+     "p10": -32,
+     "p50": -32,
+     "p90": -16.6,
+     "mean": -26.3
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/140.svg",
+    "last_war": 1.2,
+    "next_war": 0.4,
+    "delta": -0.8,
+    "last_pa": 547,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0012",
+    "name": "Javier Lachance",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 31.7,
+    "org": "BOS",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 9,
+     "days": 146,
+     "decimal": 9.849,
+     "display": "9.146"
+    },
+    "ranks": {
+     "roc_war": 84,
+     "war_3yr": 27,
+     "surplus": 150
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 4.9,
+     "p50": 8.1,
+     "p90": 11.8,
+     "mean": 8.3
+    },
+    "war_3yr": {
+     "p10": 3.7,
+     "p50": 5.8,
+     "p90": 8.9,
+     "mean": 6.1
+    },
+    "surplus_m": {
+     "p10": -102.1,
+     "p50": -79.2,
+     "p90": -48.3,
+     "mean": -76.8
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/111.svg",
+    "last_war": 3.5,
+    "next_war": 2.7,
+    "delta": -0.8,
+    "last_pa": null,
+    "last_ip": 136.4
+   },
+   {
+    "id": "fx-0066",
+    "name": "Eli Delacroix",
+    "position": "LF",
+    "player_type": "hitter",
+    "age": 28.5,
+    "org": "BOS",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 4,
+     "days": 68,
+     "decimal": 4.395,
+     "display": "4.068"
+    },
+    "ranks": {
+     "roc_war": 85,
+     "war_3yr": 39,
+     "surplus": 88
+    },
+    "rank_delta": 0,
+    "roc_war": {
+     "p10": 4.7,
+     "p50": 7.8,
+     "p90": 12,
+     "mean": 8.2
+    },
+    "war_3yr": {
+     "p10": 2.8,
+     "p50": 4.4,
+     "p90": 6.7,
+     "mean": 4.7
+    },
+    "surplus_m": {
+     "p10": -1.5,
+     "p50": 14,
+     "p90": 35.9,
+     "mean": 16
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/111.svg",
+    "last_war": 2.4,
+    "next_war": 1.7,
+    "delta": -0.7,
+    "last_pa": 534,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0140",
+    "name": "Bennett Yates",
+    "position": "1B",
+    "player_type": "hitter",
+    "age": 29.8,
+    "org": "TOR",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 24,
+     "war_3yr": 5,
+     "surplus": 71
+    },
+    "rank_delta": -4,
+    "roc_war": {
+     "p10": 14.3,
+     "p50": 23.6,
+     "p90": 36.1,
+     "mean": 24.4
+    },
+    "war_3yr": {
+     "p10": 8.2,
+     "p50": 13.3,
+     "p90": 21.5,
+     "mean": 14.2
+    },
+    "surplus_m": {
+     "p10": -50.3,
+     "p50": 19.8,
+     "p90": 108.1,
+     "mean": 25.6
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/141.svg",
+    "last_war": 6.1,
+    "next_war": 5.4,
+    "delta": -0.7,
+    "last_pa": 650,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0150",
+    "name": "Adrián Sato",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 31.3,
+    "org": "WSN",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 6,
+     "days": 146,
+     "decimal": 6.849,
+     "display": "6.146"
+    },
+    "ranks": {
+     "roc_war": 53,
+     "war_3yr": 11,
+     "surplus": 148
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 7.6,
+     "p50": 12.8,
+     "p90": 19.2,
+     "mean": 13.2
+    },
+    "war_3yr": {
+     "p10": 5.6,
+     "p50": 9.6,
+     "p90": 13.9,
+     "mean": 9.8
+    },
+    "surplus_m": {
+     "p10": -115.1,
+     "p50": -75.1,
+     "p90": -27,
+     "mean": -71.7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/120.svg",
+    "last_war": 4.8,
+    "next_war": 4.1,
+    "delta": -0.7,
+    "last_pa": null,
+    "last_ip": 166.9
+   },
+   {
+    "id": "fx-0102",
+    "name": "Dalton Alder",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 29.2,
+    "org": "MIA",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 4,
+     "days": 16,
+     "decimal": 4.093,
+     "display": "4.016"
+    },
+    "ranks": {
+     "roc_war": 57,
+     "war_3yr": 17,
+     "surplus": 68
+    },
+    "rank_delta": -4,
+    "roc_war": {
+     "p10": 7.1,
+     "p50": 12.2,
+     "p90": 19.1,
+     "mean": 12.8
+    },
+    "war_3yr": {
+     "p10": 5,
+     "p50": 8.3,
+     "p90": 12.6,
+     "mean": 8.6
+    },
+    "surplus_m": {
+     "p10": 3.1,
+     "p50": 24,
+     "p90": 53.5,
+     "mean": 26.3
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/146.svg",
+    "last_war": 4,
+    "next_war": 3.4,
+    "delta": -0.6,
+    "last_pa": null,
+    "last_ip": 178.1
+   },
+   {
+    "id": "fx-0026",
+    "name": "Santiago Halvorsen",
+    "position": "3B",
+    "player_type": "hitter",
+    "age": 32,
+    "org": "ARI",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 7,
+     "days": 45,
+     "decimal": 7.262,
+     "display": "7.045"
+    },
+    "ranks": {
+     "roc_war": 114,
+     "war_3yr": 53,
+     "surplus": 132
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 1.9,
+     "p50": 4.5,
+     "p90": 7.1,
+     "mean": 4.6
+    },
+    "war_3yr": {
+     "p10": 1.6,
+     "p50": 3.4,
+     "p90": 5.1,
+     "mean": 3.4
+    },
+    "surplus_m": {
+     "p10": -21.3,
+     "p50": -7.5,
+     "p90": 6.2,
+     "mean": -6.9
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/109.svg",
+    "last_war": 2,
+    "next_war": 1.5,
+    "delta": -0.5,
+    "last_pa": 488,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0051",
+    "name": "Cole Delacroix",
+    "position": "C",
+    "player_type": "hitter",
+    "age": 37.1,
+    "org": "LAD",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 15,
+     "days": 82,
+     "decimal": 15.477,
+     "display": "15.082"
+    },
+    "ranks": {
+     "roc_war": 149,
+     "war_3yr": 137,
+     "surplus": 136
+    },
+    "rank_delta": 5,
+    "roc_war": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0.7,
+     "mean": 0.2
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0.7,
+     "mean": 0.2
+    },
+    "surplus_m": {
+     "p10": -16.8,
+     "p50": -16.8,
+     "p90": -10.9,
+     "mean": -15.2
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/119.svg",
+    "last_war": 0.5,
+    "next_war": 0.1,
+    "delta": -0.4,
+    "last_pa": 596,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0076",
+    "name": "Diego Lachance",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 26.7,
+    "org": "NYM",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 2,
+     "days": 110,
+     "decimal": 2.64,
+     "display": "2.110"
+    },
+    "ranks": {
+     "roc_war": 89,
+     "war_3yr": 56,
+     "surplus": 73
+    },
+    "rank_delta": -3,
+    "roc_war": {
+     "p10": 4.8,
+     "p50": 6.9,
+     "p90": 10.6,
+     "mean": 7.3
+    },
+    "war_3yr": {
+     "p10": 1.9,
+     "p50": 3.1,
+     "p90": 4.8,
+     "mean": 3.3
+    },
+    "surplus_m": {
+     "p10": 10.4,
+     "p50": 22.1,
+     "p90": 37.6,
+     "mean": 23.3
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/121.svg",
+    "last_war": 1.4,
+    "next_war": 1.1,
+    "delta": -0.3,
+    "last_pa": 476,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0108",
+    "name": "Tanner Quintero",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 26.5,
+    "org": "SDP",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 1,
+     "days": 31,
+     "decimal": 1.18,
+     "display": "1.031"
+    },
+    "ranks": {
+     "roc_war": 37,
+     "war_3yr": 22,
+     "surplus": 27
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 9.6,
+     "p50": 15.5,
+     "p90": 22,
+     "mean": 15.6
+    },
+    "war_3yr": {
+     "p10": 4.2,
+     "p50": 6.9,
+     "p90": 10.3,
+     "mean": 7.1
+    },
+    "surplus_m": {
+     "p10": 33.1,
+     "p50": 65.7,
+     "p90": 105,
+     "mean": 67.5
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/135.svg",
+    "last_war": 2.7,
+    "next_war": 2.4,
+    "delta": -0.3,
+    "last_pa": 479,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0034",
+    "name": "Dalton Calloway",
+    "position": "RF",
+    "player_type": "hitter",
+    "age": 24.7,
+    "org": "SEA",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "pre_arb",
+    "service_time": {
+     "years": 2,
+     "days": 79,
+     "decimal": 2.459,
+     "display": "2.079"
+    },
+    "ranks": {
+     "roc_war": 101,
+     "war_3yr": 80,
+     "surplus": 90
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 3.2,
+     "p50": 5.6,
+     "p90": 8.9,
+     "mean": 5.8
+    },
+    "war_3yr": {
+     "p10": 1.1,
+     "p50": 1.9,
+     "p90": 3.1,
+     "mean": 2
+    },
+    "surplus_m": {
+     "p10": 5,
+     "p50": 13.1,
+     "p90": 26,
+     "mean": 14.3
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/136.svg",
+    "last_war": 0.8,
+    "next_war": 0.6,
+    "delta": -0.2,
+    "last_pa": 583,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0038",
+    "name": "Ignacio Reyna",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 32.9,
+    "org": "TEX",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 9,
+     "days": 147,
+     "decimal": 9.855,
+     "display": "9.147"
+    },
+    "ranks": {
+     "roc_war": 120,
+     "war_3yr": 58,
+     "surplus": 128
+    },
+    "rank_delta": 2,
+    "roc_war": {
+     "p10": 1.4,
+     "p50": 3.5,
+     "p90": 6,
+     "mean": 3.7
+    },
+    "war_3yr": {
+     "p10": 1.4,
+     "p50": 2.9,
+     "p90": 4.9,
+     "mean": 3.1
+    },
+    "surplus_m": {
+     "p10": -10.6,
+     "p50": -4.3,
+     "p90": 3.9,
+     "mean": -3.7
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/140.svg",
+    "last_war": 1.7,
+    "next_war": 1.5,
+    "delta": -0.2,
+    "last_pa": null,
+    "last_ip": 143.2
+   },
+   {
+    "id": "fx-0055",
+    "name": "Ethan Holloway",
+    "position": "LF",
+    "player_type": "hitter",
+    "age": 30.8,
+    "org": "ARI",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 117,
+     "war_3yr": 62,
+     "surplus": 110
+    },
+    "rank_delta": -6,
+    "roc_war": {
+     "p10": 1.9,
+     "p50": 3.9,
+     "p90": 6.1,
+     "mean": 4
+    },
+    "war_3yr": {
+     "p10": 1.6,
+     "p50": 2.7,
+     "p90": 4.1,
+     "mean": 2.8
+    },
+    "surplus_m": {
+     "p10": -1.1,
+     "p50": 3.7,
+     "p90": 9.3,
+     "mean": 3.8
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/109.svg",
+    "last_war": 1.3,
+    "next_war": 1.1,
+    "delta": -0.2,
+    "last_pa": 613,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0122",
+    "name": "Min-jun Ibáñez",
+    "position": "3B",
+    "player_type": "hitter",
+    "age": 34.9,
+    "org": "SEA",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 10,
+     "days": 123,
+     "decimal": 10.715,
+     "display": "10.123"
+    },
+    "ranks": {
+     "roc_war": 140,
+     "war_3yr": 107,
+     "surplus": 137
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 0.5,
+     "p50": 1.2,
+     "p90": 2.3,
+     "mean": 1.4
+    },
+    "war_3yr": {
+     "p10": 0.5,
+     "p50": 1.2,
+     "p90": 2,
+     "mean": 1.2
+    },
+    "surplus_m": {
+     "p10": -24,
+     "p50": -18.3,
+     "p90": -9.5,
+     "mean": -17.4
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/136.svg",
+    "last_war": 0.9,
+    "next_war": 0.7,
+    "delta": -0.2,
+    "last_pa": 483,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0137",
+    "name": "Yeison Lindqvist",
+    "position": "2B",
+    "player_type": "hitter",
+    "age": 37.3,
+    "org": "LAD",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 12,
+     "days": 37,
+     "decimal": 12.215,
+     "display": "12.037"
+    },
+    "ranks": {
+     "roc_war": 150,
+     "war_3yr": 143,
+     "surplus": 130
+    },
+    "rank_delta": -6,
+    "roc_war": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0.3,
+     "mean": 0.1
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0.3,
+     "mean": 0.1
+    },
+    "surplus_m": {
+     "p10": -5.7,
+     "p50": -5.7,
+     "p90": -3.8,
+     "mean": -5.2
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/119.svg",
+    "last_war": 0.3,
+    "next_war": 0.1,
+    "delta": -0.2,
+    "last_pa": 587,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0033",
+    "name": "Tyson Sandoval",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 26,
+    "org": "ATL",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "arb",
+    "service_time": {
+     "years": 4,
+     "days": 107,
+     "decimal": 4.622,
+     "display": "4.107"
+    },
+    "ranks": {
+     "roc_war": 116,
+     "war_3yr": 94,
+     "surplus": 108
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 2.3,
+     "p50": 3.7,
+     "p90": 5.8,
+     "mean": 4
+    },
+    "war_3yr": {
+     "p10": 0.9,
+     "p50": 1.5,
+     "p90": 2.4,
+     "mean": 1.6
+    },
+    "surplus_m": {
+     "p10": 0.4,
+     "p50": 3.9,
+     "p90": 9.6,
+     "mean": 4.6
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/144.svg",
+    "last_war": 0.6,
+    "next_war": 0.5,
+    "delta": -0.1,
+    "last_pa": null,
+    "last_ip": 67.7
+   },
+   {
+    "id": "fx-0045",
+    "name": "Haruto Lachance",
+    "position": "C",
+    "player_type": "hitter",
+    "age": 36.6,
+    "org": "MIA",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 13,
+     "days": 128,
+     "decimal": 13.744,
+     "display": "13.128"
+    },
+    "ranks": {
+     "roc_war": 137,
+     "war_3yr": 99,
+     "surplus": 127
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 0.6,
+     "p50": 1.3,
+     "p90": 2.5,
+     "mean": 1.5
+    },
+    "war_3yr": {
+     "p10": 0.6,
+     "p50": 1.3,
+     "p90": 2.2,
+     "mean": 1.4
+    },
+    "surplus_m": {
+     "p10": -6.8,
+     "p50": -2.8,
+     "p90": 2,
+     "mean": -2.5
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/146.svg",
+    "last_war": 1,
+    "next_war": 0.9,
+    "delta": -0.1,
+    "last_pa": 543,
+    "last_ip": null
+   },
+   {
+    "id": "fx-0101",
+    "name": "Eli Quintero",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 31.5,
+    "org": "MIN",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 7,
+     "days": 62,
+     "decimal": 7.36,
+     "display": "7.062"
+    },
+    "ranks": {
+     "roc_war": 142,
+     "war_3yr": 117,
+     "surplus": 135
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 0.4,
+     "p50": 1,
+     "p90": 1.6,
+     "mean": 1
+    },
+    "war_3yr": {
+     "p10": 0.3,
+     "p50": 0.8,
+     "p90": 1.3,
+     "mean": 0.8
+    },
+    "surplus_m": {
+     "p10": -17.4,
+     "p50": -13.2,
+     "p90": -9,
+     "mean": -13.3
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/142.svg",
+    "last_war": 0.5,
+    "next_war": 0.4,
+    "delta": -0.1,
+    "last_pa": null,
+    "last_ip": 60.1
+   }
+  ]
+ },
+ "available": {
+  "since": "2026-10-13",
+  "items": []
  },
  "history": {
   "fx-0001": {

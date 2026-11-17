@@ -47,14 +47,20 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         <Link href="/teams" className={path.startsWith("/teams") ? "active" : undefined}>
           Teams
         </Link>
+        <Link href="/planner" className={path.startsWith("/planner") ? "active" : undefined}>
+          Planner
+        </Link>
         <Link href="/trade" className={path.startsWith("/trade") ? "active" : undefined}>
           Trade
+        </Link>
+        <Link href="/market" className={path.startsWith("/market") ? "active" : undefined}>
+          Market
         </Link>
         <Link href="/free-agents" className={path.startsWith("/free-agents") ? "active" : undefined}>
           Free agents
         </Link>
         <Link href="/extension" className={path.startsWith("/extension") ? "active" : undefined}>
-          Extensions
+          Contracts
         </Link>
       </nav>
       {/* Pushes page-specific tools right, so the nav sits in the same place on every page. */}
