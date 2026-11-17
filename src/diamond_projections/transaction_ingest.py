@@ -148,6 +148,34 @@ def latest_moves(tx: pd.DataFrame) -> dict[int, dict]:
     return out
 
 
+# Waiver / DFA watch. A player is "available" when his latest roster move is
+# one of these and nothing has resolved it since (claim, outright, signing,
+# trade, selection). StatsAPI's "DFA" code is a free-agency *election*;
+# designations for assignment are "DES".
+AVAILABLE_KINDS = {"DES": "designated", "REL": "released", "DFA": "elected_fa"}
+RESOLVING_CODES = {"CLW", "OUT", "SFA", "TR", "SE", "CP", "RET"}
+
+
+def availability(tx: pd.DataFrame) -> dict[int, dict]:
+    """{mlbam: {kind, date, description, from_org}} for players whose latest
+    availability-relevant move left them designated, released or a free agent."""
+    if tx is None or tx.empty:
+        return {}
+    d = tx[tx["type_code"].isin(set(AVAILABLE_KINDS) | RESOLVING_CODES)]
+    d = d[d["to_org"].notna() | d["from_org"].notna()].sort_values(["date", "tx_id"])
+    out: dict[int, dict] = {}
+    for r in d.itertuples(index=False):
+        mid = int(r.mlbam_id)
+        if r.type_code in AVAILABLE_KINDS:
+            out[mid] = {"kind": AVAILABLE_KINDS[r.type_code], "date": str(r.date)[:10],
+                        "description": r.description or "",
+                        "from_org": r.from_org if isinstance(r.from_org, str) else
+                        (r.to_org if isinstance(r.to_org, str) else None)}
+        else:
+            out.pop(mid, None)
+    return out
+
+
 def stale_contract_orgs(tx: pd.DataFrame, contracts: pd.DataFrame) -> dict[str, list[str]]:
     """Clubs whose payroll page has changed since it was saved: MLB-contract
     signings, trades, claims, 40-man adds, releases and retirements dated

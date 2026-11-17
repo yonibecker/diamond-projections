@@ -476,3 +476,11 @@ def test_loader_requires_tables(tmp_path):
 
 def test_free_agents_parity(client):
     assert client.get("/v1/free-agents").json() == GOLDEN["free_agents"]
+
+
+def test_signals_parity(client):
+    assert client.get("/v1/signals").json() == GOLDEN["signals"]
+
+
+def test_available_parity(client):
+    assert client.get("/v1/available").json() == GOLDEN["available"]

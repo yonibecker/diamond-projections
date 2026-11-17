@@ -238,6 +238,10 @@ export interface PlayerDetail extends RankingRow {
   rule5_eligible_season?: number | null;
   /** Outcome distributions (trade win probability). Absent in older snapshots. */
   dist?: Distribution;
+  /** Latest unresolved designation / release / FA election. Absent in older snapshots. */
+  availability?: Availability | null;
+  last_org?: string | null;
+  qo_eligible?: boolean | null;
 }
 
 export interface ModelView {
@@ -476,6 +480,10 @@ export interface Distribution {
 export interface FreeAgentRow extends RankingRow {
   /** Mean WAR, first 6 projected seasons. */
   war_by_season: number[];
+  /** Club he left (from his release / free-agency election), or null. */
+  last_org?: string | null;
+  /** One club all last season (a QO requirement); null if unknown. */
+  qo_eligible?: boolean | null;
   /** For 1..6 years: summed mean WAR and the AAV at the flat $/WAR. */
   fair_contracts: { years: number; war: number; aav_m: number }[];
 }
@@ -504,4 +512,41 @@ export interface HistoryResponse {
   player_id: string;
   /** Oldest first; one point per snapshot where the projection moved. */
   points: HistoryPoint[];
+}
+
+/* ---------------- Market signals / waiver watch ---------------- */
+
+export interface SignalRow extends RankingRow {
+  last_war: number;
+  /** Mean projected WAR next season. */
+  next_war: number;
+  /** next_war − last_war. */
+  delta: number;
+  last_pa: number | null;
+  last_ip: number | null;
+}
+
+export interface SignalsResponse {
+  last_season: number | null;
+  next_season: number | null;
+  /** Projection well above last season (bounce-back candidates), biggest gap first. */
+  buy_low: SignalRow[];
+  /** Projection well below last season (regression candidates). */
+  sell_high: SignalRow[];
+}
+
+export interface Availability {
+  kind: "designated" | "released" | "elected_fa";
+  date: string;
+  description: string;
+  from_org: string | null;
+}
+
+export interface AvailableRow extends RankingRow {
+  availability: Availability;
+}
+
+export interface AvailableResponse {
+  since: string;
+  items: AvailableRow[];
 }

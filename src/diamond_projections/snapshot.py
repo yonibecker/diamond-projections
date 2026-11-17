@@ -356,6 +356,17 @@ def dist_summary(roc: np.ndarray, war3: np.ndarray, surplus: np.ndarray) -> dict
     return {"roc": q(roc), "war3": q(war3), "surplus_m": q(surplus)}
 
 
+def qo_one_club(inp: "Inputs", mlbam) -> bool | None:
+    """True if his latest-season MLB line is with a single club (QO rule)."""
+    if mlbam is None:
+        return None
+    rows = pd.concat([inp.bat[inp.bat["mlbam_id"] == mlbam], inp.pit[inp.pit["mlbam_id"] == mlbam]])
+    rows = rows[rows["year"] == inp.data_through]
+    if rows.empty:
+        return None
+    return not rows["team"].astype(str).str.contains("Tms").any()
+
+
 def rule5_first_eligible(signed_year: int | None, age_at_signing: float | None) -> int | None:
     """First December Rule 5 draft a player is eligible for: four drafts
     after signing if he signed at 18 or younger, three if 19 or older."""
@@ -396,6 +407,8 @@ class Inputs:
         except Exception:  # noqa: BLE001 — table absent before the migration
             tx = pd.DataFrame()
         self.moves = latest_moves(tx)
+        from diamond_projections.transaction_ingest import availability
+        self.available = availability(tx)
         self.seasons = pd.read_sql(
             "select id, player_id, year, level, league, team, org, position, updated_at from seasons "
             f"where year >= {data_through - 6}", engine)
@@ -1025,6 +1038,16 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         # First December Rule 5 draft he is eligible for (approximate; see
         # rule5_first_eligible). Matters only off the 40-man roster.
         "rule5_eligible_season": rule5,
+        # Waiver / DFA watch: latest unresolved designation, release or
+        # free-agency election since Sept 1 (null if none).
+        "availability": (inp.available.get(int(mlbam)) if mlbam is not None else None),
+        # Previous club of a free agent (from that move), for qualifying offers.
+        "last_org": ((inp.available.get(int(mlbam)) or {}).get("from_org")
+                     if mlbam is not None and contract_status == "free_agent" else None),
+        # Qualifying offer: only for a player with one club all season (an
+        # "N Tms" FanGraphs line means he was traded). Whether he already got a
+        # QO before isn't known.
+        "qo_eligible": (qo_one_club(inp, mlbam) if contract_status == "free_agent" else None),
         "dist": dist_summary(S.sum(axis=1), S[:, :3].sum(axis=1), sur_samples),
     }
     return {"row": row, "detail_extra": detail_extra, "past": past, "projected": projected,

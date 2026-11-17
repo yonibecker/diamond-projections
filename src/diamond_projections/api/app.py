@@ -123,8 +123,9 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 # Bump when a response's shape or derived fields change, so clients holding
 # an old body don't get a 304 for it (2: headshot/logo URLs, data dates;
 # 3: Band.mean, rankings sorted by mean; 4: /teams, player history;
-# 5: payroll, non-tenders, Rule 5, /free-agents, detail by_season + dist).
-RESPONSE_REVISION = 5
+# 5: payroll, non-tenders, Rule 5, /free-agents, detail by_season + dist;
+# 6: /signals, /available, FA last_org + qo_eligible).
+RESPONSE_REVISION = 6
 
 
 def _etag(snap: store.Snapshot) -> str:
@@ -273,6 +274,20 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
             body = store.team(s, snap.id, org.upper())
         if body is None:
             raise ApiError(404, "not_found", f"team {org} not found")
+        return _cached(request, snap, body)
+
+    @v1.get("/signals")
+    def signals(request: Request):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            body = store.signals(s, snap.id)
+        return _cached(request, snap, body)
+
+    @v1.get("/available")
+    def available(request: Request):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            body = store.available(s, snap)
         return _cached(request, snap, body)
 
     @v1.get("/free-agents")

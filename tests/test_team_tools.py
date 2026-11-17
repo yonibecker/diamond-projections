@@ -78,3 +78,22 @@ def test_rule5_skips_players_already_protected():
     eligible = _p("eligible", contract="minor_league", status="prospect", rule5=2024)
     eligible["level"], eligible["service_time"]["decimal"] = "AAA", 0.0
     assert [r["id"] for r in store._rule5([debuted, added, eligible], 2027)] == ["eligible"]
+
+
+def test_availability_tracks_unresolved_moves():
+    import pandas as pd
+    from diamond_projections.transaction_ingest import availability
+
+    tx = pd.DataFrame([
+        # designated, then outrighted: resolved
+        {"tx_id": 1, "mlbam_id": 1, "date": "2026-11-01", "type_code": "DES", "from_org": None, "to_org": "NYY", "description": "a"},
+        {"tx_id": 2, "mlbam_id": 1, "date": "2026-11-05", "type_code": "OUT", "from_org": None, "to_org": "NYY", "description": "b"},
+        # designated, still pending
+        {"tx_id": 3, "mlbam_id": 2, "date": "2026-11-06", "type_code": "DES", "from_org": None, "to_org": "SEA", "description": "c"},
+        # elected free agency
+        {"tx_id": 4, "mlbam_id": 3, "date": "2026-10-30", "type_code": "DFA", "from_org": "DET", "to_org": None, "description": "d"},
+    ])
+    a = availability(tx)
+    assert set(a) == {2, 3}
+    assert a[2]["kind"] == "designated" and a[2]["from_org"] == "SEA"
+    assert a[3]["kind"] == "elected_fa" and a[3]["from_org"] == "DET"
