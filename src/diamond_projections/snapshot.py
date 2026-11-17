@@ -48,7 +48,7 @@ from diamond_projections.mlb_features import HORIZON, RETIRED_GAP, classify_play
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "4.1.0"
+MODEL_VERSION = "4.2.0"
 API_VERSION = "v1"
 WAR_RATE_M = V.DOLLARS_PER_WAR / 1e6
 COMPS_STORED = 30

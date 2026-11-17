@@ -582,6 +582,7 @@ def build_hitter_features(
                 BattingStats.doubles, BattingStats.triples,
                 BattingStats.home_runs, BattingStats.walks,
                 BattingStats.strikeouts, BattingStats.hbp,
+                BattingStats.sb, BattingStats.cs,
                 ScoutingGrades.fv,
                 ScoutingGrades.pipeline_fv,
                 ScoutingGrades.hit_future, ScoutingGrades.raw_future,
@@ -614,7 +615,7 @@ def build_hitter_features(
         "draft_year", "draft_round", "draft_pick", "signing_bonus",
         "bats", "primary_position",
         "pa", "ab", "hits", "doubles", "triples", "home_runs",
-        "walks", "strikeouts", "hbp",
+        "walks", "strikeouts", "hbp", "sb", "cs",
         "fg_fv", "pipeline_fv",
         "hit_future", "raw_future", "spd_future",
         "fld_future", "game_future",
@@ -640,6 +641,11 @@ def build_hitter_features(
     df["iso"] = (df["doubles"] + 2 * df["triples"] + 3 * df["home_runs"]) / \
                 df["ab"].replace(0, np.nan)
     df["hr_rate"] = df["home_runs"] / df["pa"]
+    # Speed proxy: steals per time on first (singles + walks + HBP).
+    df["sb"] = df["sb"].fillna(0).astype(float)
+    df["cs"] = df["cs"].fillna(0).astype(float)
+    df["on_first"] = (df["hits"] - df["doubles"] - df["triples"] - df["home_runs"]
+                      + df["walks"] + df["hbp"].fillna(0)).clip(lower=0).astype(float)
 
     # Apply per-(league, year) MiLBe factor (level-aggregated fallback
     # when league is NULL — typical of FanGraphs aggregate-only stints).
@@ -730,6 +736,10 @@ def build_hitter_features(
         iso = _weighted_mean(g["iso"], pa)
         babip = _weighted_mean(g["babip"], pa)
         hr_rate = _weighted_mean(g["hr_rate"], pa)
+        on1 = float(g["on_first"].sum()) if "on_first" in g else 0.0
+        att = float((g["sb"] + g["cs"]).sum()) if "sb" in g else 0.0
+        sb_rate = float(g["sb"].sum()) / on1 if on1 > 0 else np.nan
+        sb_success = float(g["sb"].sum()) / att if att >= 5 else np.nan
 
         # Highest level reached in this stage
         top = g.loc[g["level_rank"].idxmax()]
@@ -814,6 +824,8 @@ def build_hitter_features(
             "iso": iso,
             "babip": babip,
             "hr_rate": hr_rate,
+            "sb_rate": sb_rate,
+            "sb_success": sb_success,
             "total_pa": total_pa,
             # log1p(PA) used as a comp-distance feature with heavy
             # weight at Draft+0/+1 (see STAGE_WEIGHT_MULTIPLIERS in

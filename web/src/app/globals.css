@@ -901,3 +901,29 @@ table.grid tr.picked td { background: var(--bg-elev-2); }
   .nav::-webkit-scrollbar { display: none; }
   .nav a { white-space: nowrap; }
 }
+
+/* ---- Compact tables beside the detail panel (free agents, trade) ---- */
+table.grid.compact td { padding: 6px 8px; }
+table.grid.compact th { padding: 8px 8px; }
+table.grid.compact tbody tr.data { cursor: pointer; }
+table.grid.compact tbody tr.sel td { background: var(--bg-elev-2); }
+table.grid.compact tbody tr.sel td:first-child { box-shadow: inset 2px 0 0 var(--accent); }
+.filter-note { font-size: 11px; color: var(--fg-mute); margin-left: auto; }
+@media (max-width: 640px) { .filter-note { display: none; } }
+
+/* ---- Trade builder (left) + summary panel (right) ---- */
+.trade-builder { display: grid; gap: 18px; align-content: start; }
+.trade-team { background: var(--bg-elev); border: 1px solid var(--border); border-radius: 6px; padding: 14px; }
+.trade-team-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.trade-team-head select {
+  height: 30px; padding: 0 8px; font-size: 12.5px; font-weight: 600; min-width: 0; max-width: 60%;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--fg);
+}
+.trade-team-head select:focus-visible { border-color: var(--accent); outline: none; }
+.trade-team table.grid { margin-top: 4px; }
+.trade-team .trade-hits { background: var(--bg-elev-2); }
+.trade-summary .d-head h2 { font-size: 20px; }
+.trade-summary .empty { padding: 24px 4px; color: var(--fg-mute); font-size: 12px; }
+.filters .filter-search { width: 300px; max-width: 100%; margin-bottom: 0; }
+.filters .filter-search .search.wide { height: 28px; }
+.filters .filter-search .trade-hits { z-index: 30; min-width: 360px; }

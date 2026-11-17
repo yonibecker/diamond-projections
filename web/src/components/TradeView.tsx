@@ -19,6 +19,9 @@ const TEAM_PARAM: Record<Side, string> = { a: "t1", b: "t2" };
 const MAX_PER_SIDE = 12;
 
 const ids = (v: string | null) => (v ?? "").split(",").filter(Boolean).slice(0, MAX_PER_SIDE);
+const other = (s: Side): Side => (s === "a" ? "b" : "a");
+const signedWar = (n: number) => `${n >= 0 ? "+" : "−"}${fmtWar(Math.abs(n))}`;
+const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
 
 interface TradeState {
   team: Record<Side, string | null>;
@@ -43,18 +46,12 @@ interface Totals {
   roc: number;
   war3: number;
   surplus: number;
-  guaranteed: number;
 }
 
 function totals(ps: PlayerDetail[]): Totals {
   return ps.reduce(
-    (t, p) => ({
-      roc: t.roc + p.roc_war.mean,
-      war3: t.war3 + p.war_3yr.mean,
-      surplus: t.surplus + p.surplus_m.mean,
-      guaranteed: t.guaranteed + (p.contract?.guaranteed_remaining_m ?? 0),
-    }),
-    { roc: 0, war3: 0, surplus: 0, guaranteed: 0 },
+    (t, p) => ({ roc: t.roc + p.roc_war.mean, war3: t.war3 + p.war_3yr.mean, surplus: t.surplus + p.surplus_m.mean }),
+    { roc: 0, war3: 0, surplus: 0 },
   );
 }
 
@@ -71,7 +68,8 @@ function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) =
     let live = true;
     const t = setTimeout(() => {
       // With no search text, list the club's most valuable players.
-      const query = term.length >= 2 ? { q: term, org: [org], limit: 8 } : { org: [org], sort: "surplus" as const, limit: 8 };
+      const query =
+        term.length >= 2 ? { q: term, org: [org], limit: 8 } : { org: [org], sort: "surplus" as const, limit: 8 };
       api.rankings(query).then(
         (r) => live && setHits(r.items),
         () => live && setHits([]),
@@ -89,7 +87,7 @@ function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) =
         <span className="sr-only">Add a player this team sends</span>
         <input
           type="search"
-          placeholder="Search this organization…"
+          placeholder="Add a player from this organization…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           onFocus={() => setFocused(true)}
@@ -132,8 +130,9 @@ function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) =
   );
 }
 
-function SideCard({
-  side,
+/** One team's block in the builder: pick the club, then the players it sends. */
+function TeamBlock({
+  label,
   team,
   teams,
   otherTeam,
@@ -144,7 +143,7 @@ function SideCard({
   onRemove,
   exclude,
 }: {
-  side: Side;
+  label: string;
   team: string | null;
   teams: { value: string; label: string }[];
   otherTeam: string | null;
@@ -156,12 +155,13 @@ function SideCard({
   exclude: Set<string>;
 }) {
   const t = totals(players);
-  const name = teams.find((o) => o.value === team)?.label;
   return (
-    <section className="trade-side">
-      <label className="team-pick">
-        <span className="section-title">Team {side === "a" ? 1 : 2}</span>
-        <select value={team ?? ""} onChange={(e) => onTeam(e.target.value || null)}>
+    <section className="trade-team">
+      <div className="trade-team-head">
+        <span className="section-title" style={{ margin: 0 }}>
+          {label} sends
+        </span>
+        <select value={team ?? ""} onChange={(e) => onTeam(e.target.value || null)} aria-label={`${label}: team`}>
           <option value="">Select a team…</option>
           {teams.map((o) => (
             <option key={o.value} value={o.value} disabled={o.value === otherTeam}>
@@ -169,30 +169,21 @@ function SideCard({
             </option>
           ))}
         </select>
-      </label>
+      </div>
       {team ? (
-        <>
-          <h2 className="section-title">
-            {name} send{" "}
-            <span className="aside">
-              {players.length} player{players.length === 1 ? "" : "s"}
-            </span>
-          </h2>
-          <Search org={team} onAdd={onAdd} exclude={exclude} />
-        </>
+        <Search org={team} onAdd={onAdd} exclude={exclude} />
       ) : (
         <p className="dim trade-empty">Pick a team, then add the players it sends.</p>
       )}
       {loading && !players.length && team && <p className="dim">Loading…</p>}
       {players.length > 0 && (
-        <table className="grid trade">
+        <table className="grid compact trade">
           <thead>
             <tr>
               <th scope="col">Player</th>
-              <th scope="col" title="Contract status · first free-agent season">Contract</th>
               <th scope="col" className="num" title="Mean fWAR, next 3 seasons">3-yr</th>
-              <th scope="col" className="num" title="Mean rest-of-career fWAR (p10–p90)">RoC</th>
-              <th scope="col" className="num" title="Mean surplus value, $M (p10–p90)">Surplus</th>
+              <th scope="col" className="num" title="Mean rest-of-career fWAR">RoC</th>
+              <th scope="col" className="num" title="Mean surplus value, $M (p10 to p90)">Surplus</th>
               <th scope="col"><span className="sr-only">Remove</span></th>
             </tr>
           </thead>
@@ -205,22 +196,14 @@ function SideCard({
                     <span>
                       {p.name}
                       <span className="sub">
-                        {p.position} · {p.level} · {fmtWar(p.age)}
+                        {p.position} · {p.level} · {fmtWar(p.age)} · {CONTRACT_LABEL[p.contract_status]}
+                        {p.contract?.fa_eligible_season ? ` thru ${p.contract.fa_eligible_season - 1}` : ""}
                       </span>
                     </span>
                   </Link>
                 </td>
-                <td className="dim">
-                  {CONTRACT_LABEL[p.contract_status]}
-                  {p.contract?.fa_eligible_season ? <span className="sub">FA {p.contract.fa_eligible_season}</span> : null}
-                </td>
                 <td className="num">{fmtWar(p.war_3yr.mean)}</td>
-                <td className="num">
-                  {fmtWar(p.roc_war.mean)}
-                  <span className="sub-range">
-                    {fmtWar(p.roc_war.p10, 0)}–{fmtWar(p.roc_war.p90, 0)}
-                  </span>
-                </td>
+                <td className="num">{fmtWar(p.roc_war.mean)}</td>
                 <td className={`num ${p.surplus_m.mean >= 0 ? "surplus-pos" : "surplus-neg"}`}>
                   {fmtMoney(p.surplus_m.mean)}
                   <span className="sub-range">
@@ -238,7 +221,6 @@ function SideCard({
           <tfoot>
             <tr>
               <th scope="row">Total</th>
-              <td className="dim">{t.guaranteed > 0 ? `$${Math.round(t.guaranteed)}M guaranteed` : ""}</td>
               <td className="num">{fmtWar(t.war3)}</td>
               <td className="num">{fmtWar(t.roc)}</td>
               <td className={`num ${t.surplus >= 0 ? "surplus-pos" : "surplus-neg"}`}>{fmtMoney(t.surplus)}</td>
@@ -251,7 +233,7 @@ function SideCard({
   );
 }
 
-/** Trade evaluator: pick two teams and the players each sends, valued with the rankings' projections. */
+/** Trade evaluator: a narrow builder on the left, the verdict in the right-hand panel. */
 export function TradeView() {
   const sp = useSearchParams();
   const state = useMemo<TradeState>(
@@ -262,6 +244,7 @@ export function TradeView() {
     [sp],
   );
   const { data: options } = useFilters();
+  const { data: league } = useTeams();
   const teams = useMemo(() => (options?.orgs ?? []).filter((o) => o.value !== "FA"), [options]);
   const teamName = (s: Side) => teams.find((o) => o.value === state.team[s])?.label ?? state.team[s] ?? "";
 
@@ -269,28 +252,21 @@ export function TradeView() {
   const { byId, loading, error } = usePlayers(all);
   const players = (s: Side) => state.sends[s].map((id) => byId[id]).filter((p): p is PlayerDetail => !!p);
   const exclude = new Set(all);
-
   const update = (patch: Partial<TradeState>) => writeUrl({ ...state, ...patch });
   const setTeam = (s: Side, org: string | null) =>
     update({ team: { ...state.team, [s]: org }, sends: { ...state.sends, [s]: [] } });
 
-  // Team 1 receives what team 2 sends, and vice versa.
-  const sendA = totals(players("a"));
-  const sendB = totals(players("b"));
-  const net = { surplus: sendB.surplus - sendA.surplus, war3: sendB.war3 - sendA.war3, roc: sendB.roc - sendA.roc };
-  const ready = !!state.team.a && !!state.team.b && state.sends.a.length > 0 && state.sends.b.length > 0 && !loading;
-  const winner = (x: number) => teamName(x >= 0 ? "a" : "b");
-  const { data: league } = useTeams();
   const pa = players("a");
   const pb = players("b");
-  // Team 1 receives pb and sends pa.
+  // Team 1 receives what team 2 sends (pb) and gives up pa.
+  const ta = totals(pa);
+  const tb = totals(pb);
+  const net = { surplus: tb.surplus - ta.surplus, war3: tb.war3 - ta.war3, roc: tb.roc - ta.roc };
+  const ready = !!state.team.a && !!state.team.b && pa.length > 0 && pb.length > 0 && !loading;
   const odds = ready
-    ? {
-        surplus: winProbability(pb, pa, "surplus_m"),
-        war3: winProbability(pb, pa, "war3"),
-        roc: winProbability(pb, pa, "roc"),
-      }
+    ? { surplus: winProbability(pb, pa, "surplus_m"), war3: winProbability(pb, pa, "war3"), roc: winProbability(pb, pa, "roc") }
     : null;
+  const winner = (x: number) => teamName(x >= 0 ? "a" : "b");
   const seasons = league?.next_season ? [0, 1, 2].map((k) => league.next_season! + k) : [];
   const teamPayroll = (s: Side, season: number) =>
     league?.items.find((t) => t.org === state.team[s])?.payroll.find((x) => x.season === season)?.cbt_m;
@@ -299,134 +275,151 @@ export function TradeView() {
   return (
     <>
       <TopBar />
-      <main className="page">
-        <header className="page-head">
-          <h1>Trade evaluator</h1>
-          <p className="lede">
-            Pick two teams and the players each one sends. Each team receives what the other sends. Totals add each
-            player&rsquo;s expected value (the mean of his simulated careers); the p10&ndash;p90 ranges are per player
-            and are not summed. Surplus counts only seasons the acquiring club controls, at $8M per WAR.
-          </p>
-        </header>
-        {error && <div className="error-box">Couldn’t load players: {error.message}</div>}
-        {ready && (
-          <div className="trade-verdict" aria-live="polite">
-            {Math.abs(net.surplus) < 0.5 ? (
-              <strong>Even on surplus value.</strong>
-            ) : (
-              <strong>
-                {winner(net.surplus)} gain {fmtMoney(Math.abs(net.surplus)).replace(/^[+−]/, "")} in surplus value.
-              </strong>
-            )}
-            <span className="dim">
-              Next 3 years: {winner(net.war3)} +{fmtWar(Math.abs(net.war3))} WAR · Rest of career: {winner(net.roc)} +
-              {fmtWar(Math.abs(net.roc))} WAR
-            </span>
-          </div>
-        )}
-        {ready && odds && (
-          <div className="trade-extra">
-            <section>
-              <h2 className="section-title">
-                Chance {teamName("a")} come out ahead <span className="aside">independent draws per player</span>
-              </h2>
-              <dl className="d-facts ext-facts">
-                {(
-                  [
-                    ["Surplus value", odds.surplus],
-                    ["Next 3 years WAR", odds.war3],
-                    ["Rest-of-career WAR", odds.roc],
-                  ] as const
-                ).map(([label, v]) => (
-                  <div key={label} style={{ display: "contents" }}>
-                    <dt>{label}</dt>
-                    <dd>
-                      {v == null ? (
-                        "—"
-                      ) : (
-                        <>
-                          <span className="strong">{Math.round(v * 100)}%</span>
-                          <span className="dim"> · {teamName("b")} {Math.round((1 - v) * 100)}%</span>
-                        </>
-                      )}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
-              <p className="note">
-                Each player&rsquo;s outcome is drawn from his own projected range, independently of the others, 4,000
-                times.
-              </p>
-            </section>
-            {seasons.length > 0 && (
-              <section>
-                <h2 className="section-title">
-                  Payroll effect <span className="aside">expected salary change, $M · luxury-tax payroll after</span>
-                </h2>
-                <table className="grid">
-                  <thead>
-                    <tr>
-                      <th scope="col">Season</th>
-                      {SIDES.map((s) => (
-                        <th key={s} scope="col" className="num">{state.team[s]}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {seasons.map((season) => (
-                      <tr key={season}>
-                        <td className="strong">{season}</td>
-                        {SIDES.map((s) => {
-                          const inn = seasonCost(s === "a" ? pb : pa, season);
-                          const out = seasonCost(s === "a" ? pa : pb, season);
-                          const d = inn.cost - out.cost;
-                          const before = teamPayroll(s, season);
-                          const after = before == null ? null : before + inn.cbt - out.cbt;
-                          return (
-                            <td key={s} className="num">
-                              <span className={d > 0.05 ? "surplus-neg" : d < -0.05 ? "surplus-pos" : "dim"}>
-                                {d > 0.05 ? "+" : d < -0.05 ? "−" : "±"}${fmtWar(Math.abs(d))}M
-                              </span>
-                              {after != null && (
-                                <span className={`sub${lux != null && after > lux ? " surplus-neg" : ""}`}>
-                                  tax payroll ${fmtWar(after, 0)}M{lux != null && after > lux ? " · over" : ""}
-                                </span>
-                              )}
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                {lux != null && (
-                  <p className="note">First luxury-tax threshold: ${lux}M (2026&rsquo;s, carried forward).</p>
-                )}
-              </section>
-            )}
-          </div>
-        )}
-        <div className="trade-cols">
-          {SIDES.map((s) => {
-            const other: Side = s === "a" ? "b" : "a";
-            return (
-              <SideCard
-                key={s}
-                side={s}
-                team={state.team[s]}
-                teams={teams}
-                otherTeam={state.team[other]}
-                onTeam={(org) => setTeam(s, org)}
-                players={players(s)}
-                loading={loading}
-                exclude={exclude}
-                onAdd={(r) => update({ sends: { ...state.sends, [s]: [...state.sends[s], r.id].slice(0, MAX_PER_SIDE) } })}
-                onRemove={(id) => update({ sends: { ...state.sends, [s]: state.sends[s].filter((x) => x !== id) } })}
-              />
-            );
-          })}
+      <div className="filters">
+        <span className="filter-label">Trade</span>
+        <span className="filter-note" style={{ marginLeft: 0 }}>
+          Each team receives what the other sends. Totals add expected values; ranges are per player.
+        </span>
+      </div>
+      <div className="main">
+        <div style={{ minWidth: 0 }} className="trade-builder">
+          {error && <div className="error-box">Couldn’t load players: {error.message}</div>}
+          {SIDES.map((s) => (
+            <TeamBlock
+              key={s}
+              label={state.team[s] ? teamName(s) : s === "a" ? "Team 1" : "Team 2"}
+              team={state.team[s]}
+              teams={teams}
+              otherTeam={state.team[other(s)]}
+              onTeam={(org) => setTeam(s, org)}
+              players={players(s)}
+              loading={loading}
+              exclude={exclude}
+              onAdd={(r) => update({ sends: { ...state.sends, [s]: [...state.sends[s], r.id].slice(0, MAX_PER_SIDE) } })}
+              onRemove={(id) => update({ sends: { ...state.sends, [s]: state.sends[s].filter((x) => x !== id) } })}
+            />
+          ))}
         </div>
-      </main>
+
+        <aside className="detail trade-summary" aria-label="Trade summary" aria-live="polite">
+          {!ready ? (
+            <div className="empty">
+              {state.team.a && state.team.b
+                ? "Add at least one player on each side."
+                : "Pick two teams and the players each one sends."}
+            </div>
+          ) : (
+            <>
+              <div className="d-head" style={{ display: "block" }}>
+                <h2>
+                  {Math.abs(net.surplus) < 0.5
+                    ? "Even on surplus value"
+                    : `${winner(net.surplus)} gain ${fmtMoney(Math.abs(net.surplus)).replace(/^[+−]/, "")}`}
+                </h2>
+                <div className="d-sub">
+                  {teamName("a")} get {pb.map((p) => p.name).join(", ")} · {teamName("b")} get{" "}
+                  {pa.map((p) => p.name).join(", ")}
+                </div>
+              </div>
+              <div className="d-metrics">
+                <div className="d-metric">
+                  <div className="k">{state.team.a} surplus</div>
+                  <div className={`v ${net.surplus >= 0 ? "surplus-pos" : "surplus-neg"}`}>{fmtMoney(net.surplus)}</div>
+                </div>
+                <div className="d-metric">
+                  <div className="k">{state.team.a} next 3</div>
+                  <div className="v">{signedWar(net.war3)}</div>
+                  <div className="b">WAR</div>
+                </div>
+                <div className="d-metric">
+                  <div className="k">{state.team.a} RoC</div>
+                  <div className="v">{signedWar(net.roc)}</div>
+                  <div className="b">WAR</div>
+                </div>
+              </div>
+
+              <div className="section-title">
+                Chance each side comes out ahead <span className="aside">4,000 draws</span>
+              </div>
+              <table className="history">
+                <thead>
+                  <tr>
+                    <th scope="col">Metric</th>
+                    <th scope="col" className="num">{state.team.a}</th>
+                    <th scope="col" className="num">{state.team.b}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(
+                    [
+                      ["Surplus value", odds?.surplus ?? null],
+                      ["Next 3 years WAR", odds?.war3 ?? null],
+                      ["Rest-of-career WAR", odds?.roc ?? null],
+                    ] as const
+                  ).map(([label, v]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td className="num">{pct(v)}</td>
+                      <td className="num">{v == null ? "—" : pct(1 - v)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="foot-note">
+                Each player&rsquo;s outcome is drawn from his own projected range, independently of the others.
+              </div>
+
+              {seasons.length > 0 && (
+                <>
+                  <div className="section-title">
+                    Payroll effect <span className="aside">salary change · tax payroll after</span>
+                  </div>
+                  <table className="history">
+                    <thead>
+                      <tr>
+                        <th scope="col">Season</th>
+                        {SIDES.map((s) => (
+                          <th key={s} scope="col" className="num">{state.team[s]}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {seasons.map((season) => (
+                        <tr key={season}>
+                          <td>{season}</td>
+                          {SIDES.map((s) => {
+                            const inn = seasonCost(s === "a" ? pb : pa, season);
+                            const out = seasonCost(s === "a" ? pa : pb, season);
+                            const d = inn.cost - out.cost;
+                            const before = teamPayroll(s, season);
+                            const after = before == null ? null : before + inn.cbt - out.cbt;
+                            const over = lux != null && after != null && after > lux;
+                            return (
+                              <td key={s} className="num">
+                                <span className={d > 0.05 ? "surplus-neg" : d < -0.05 ? "surplus-pos" : undefined}>
+                                  {d > 0.05 ? "+" : d < -0.05 ? "−" : "±"}${fmtWar(Math.abs(d))}M
+                                </span>
+                                {after != null && (
+                                  <span className={`sub${over ? " surplus-neg" : ""}`}>
+                                    ${fmtWar(after, 0)}M{over ? " · over" : ""}
+                                  </span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {lux != null && (
+                    <div className="foot-note">First luxury-tax threshold ${lux}M (2026&rsquo;s, carried forward).</div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </aside>
+      </div>
       <KeyboardBar showKeys={false} />
     </>
   );

@@ -229,6 +229,11 @@ snapshot. Run instructions and env vars are in the README "API" section.
     a new query loads; the detail panel keeps the previous player until the
     next loads; the trade page fetches each player once (`usePlayers`);
     filters and sorts use `replaceState` (no history entry per click).
+  - **Layout (2026-11-16)**: Free agents, Trade and Extensions use the
+    Rankings layout: a filter bar, a compact table or builder on the left and
+    a right-hand panel (the player `DetailPanel` on Free agents and
+    Extensions, a sticky trade summary on Trade). `DetailPanel` takes an
+    optional `extra` slot and an optional compare handler.
   - **Header**: nav links sit right after the brand (reserved width) with a
     spacer before page-specific tools, so they don't move between pages.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents` and `history` as
@@ -485,6 +490,29 @@ extract, or a FanGraphs data agreement.
   - Comps-only (no regressor) gets most of the gain: 2.27 / 1.67.
   - Spearman ρ looks low (about 0.12-0.15) because most prospects end
     at 0 WAR.
+- **Speed, position and tool grades (2026-11-16), prompted by Mike Sirota**
+  (RoC rank 549 while public lists rank him highly). Hitters, four cohorts,
+  each scored with the stack fit on the others (7-yr RMSE / ρ):
+  - Current: 2.2121 / 0.126.
+  - **+ speed** (`sb_rate` = SB per time on first, `sb_success`; comp weights
+    1.0 / 0.5, also GBM features): 2.2051 / 0.128, lower RMSE in all four
+    cohorts. **Shipped** (model 4.2.0; production report 2.210 → 2.200).
+  - + position weights (1.0 each): 2.2084, two cohorts better and two worse.
+    Not shipped. Note: the zero weights were justified by the old tier
+    pipeline's per-position calibrator, which no longer exists.
+  - + tool grades (hit/raw/spd/fld/game, no FV): 2.2026 with position and
+    speed, but rejected: grades exist for only ~40-70 players per draft year
+    from 2011 (none earlier, against a 1995-2016 pool), and most come from
+    2017-18 boards, i.e. after the 2013-16 draftees developed (leakage).
+  - Sirota-like hitters (signed at 21+, AA or higher, top 10% of
+    age-adjusted MiLBe wOBA; n=1,336): projected 3.26 vs 3.09 realized
+    7-yr WAR under the current model; no variant moved them. The model is
+    calibrated for that profile.
+  - Sirota himself: our FG grades (spring 2026 board) are FV 40, raw 55,
+    speed 60, field 50, hit 40, so grades would lower him. His GBM
+    prediction saturates: his age-adjusted MiLBe wOBA (.322) is past the
+    pool's 90th percentile, where the trees are flat (2.6 career WAR either
+    way). An extrapolating term was suggested, not tested.
 - **Pitcher comp search: tuned, no change (2026-11-15).** The pitcher stack
   leans on the regressor (comp 0.44 vs hitters 0.91), so k and the
   similarity power were swept on the four cohorts: k = 30/100/200, power
