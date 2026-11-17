@@ -13,9 +13,12 @@ interface Props {
   id: string | null;
   open: boolean;
   onClose(): void;
-  inCompare: boolean;
-  compareFull: boolean;
-  onToggleCompare(id: string): void;
+  inCompare?: boolean;
+  compareFull?: boolean;
+  /** Omit to hide the Compare button (pages without a compare tray). */
+  onToggleCompare?(id: string): void;
+  /** Extra content shown under the header metrics (e.g. fair contracts). */
+  extra?: (p: PlayerDetail) => React.ReactNode;
 }
 
 /** Deferred money: FG's note, plus the present value surplus uses. */
@@ -194,7 +197,7 @@ function Skeleton() {
   );
 }
 
-export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggleCompare }: Props) {
+export function DetailPanel({ id, open, onClose, inCompare = false, compareFull = false, onToggleCompare, extra }: Props) {
   const player = usePlayer(id);
   const traj = useTrajectory(id);
   const comps = useComps(id, 10);
@@ -299,6 +302,7 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
               {p.surplus.war_dollar_rate_m}M − ${fmtWar(p.surplus.cost_m, 0)}M cost. Range {fmtMoney(p.surplus_m.p10)} to{" "}
               {fmtMoney(p.surplus_m.p90)}.
             </div>
+            {extra?.(p)}
 
             <div className="section-title">
               WAR trajectory <span className="aside">past · projected · p10–p90</span>
@@ -370,13 +374,15 @@ export function DetailPanel({ id, open, onClose, inCompare, compareFull, onToggl
                   Extension calculator
                 </Link>
               )}
-              <button
-                className={`btn${inCompare ? " primary" : ""}`}
-                onClick={() => onToggleCompare(p.id)}
-                disabled={!inCompare && compareFull}
-              >
-                {inCompare ? "✓ In compare" : "+ Compare"} <kbd>C</kbd>
-              </button>
+              {onToggleCompare && (
+                <button
+                  className={`btn${inCompare ? " primary" : ""}`}
+                  onClick={() => onToggleCompare(p.id)}
+                  disabled={!inCompare && compareFull}
+                >
+                  {inCompare ? "✓ In compare" : "+ Compare"} <kbd>C</kbd>
+                </button>
+              )}
             </div>
           </div>
         )}

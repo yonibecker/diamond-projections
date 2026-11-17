@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
@@ -9,7 +8,7 @@ import type { RankingRow } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { fmtWar } from "@/lib/format";
 import { extensionGain, extensionTable } from "@/lib/extension";
-import { Avatar } from "./bits";
+import { DetailPanel } from "./DetailPanel";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
 
@@ -43,7 +42,7 @@ function PlayerSearch() {
     };
   }, [q]);
   return (
-    <div className="trade-search" style={{ maxWidth: 420 }}>
+    <div className="trade-search filter-search">
       <label className="search wide">
         <span className="sr-only">Find a player under club control</span>
         <input
@@ -87,7 +86,7 @@ function PlayerSearch() {
   );
 }
 
-/** Extension calculator: break-even AAV by length vs the player's expected pay without a deal. */
+/** Extension calculator, in the Rankings layout: break-even table + offer on the left, player panel on the right. */
 export function ExtensionView() {
   const sp = useSearchParams();
   const id = sp.get("player");
@@ -96,6 +95,7 @@ export function ExtensionView() {
   const p = player.data;
   const [years, setYears] = useState(5);
   const [aav, setAav] = useState<number | null>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
 
   const table = useMemo(() => {
     if (!p || !traj.data?.projected.length) return null;
@@ -106,119 +106,130 @@ export function ExtensionView() {
   const row = table?.rows[years - 1];
   const offer = aav ?? (row ? Math.round(row.break_even_aav_m * 0.85 * 10) / 10 : 0);
   const gain = row ? extensionGain(row, offer) : 0;
+  const controlled = p && (p.contract_status === "pre_arb" || p.contract_status === "arb");
 
   return (
     <>
       <TopBar />
-      <main className="page">
-        <header className="page-head">
-          <h1>Extension calculator</h1>
-          <p className="lede">
-            For a player under club control: the break-even salary is the AAV at which an extension leaves the club
-            with the same expected surplus as going year to year. It is also the player&rsquo;s expected pay without
-            a deal (his remaining pre-arb and arb salaries, then market value at $8M per WAR for free-agent years), so
-            on expected values both sides are indifferent there. Real extensions land below it: the player gives up
-            some expected pay for guaranteed money, and the club takes on injury and decline risk.
-          </p>
-        </header>
+      <div className="filters">
+        <span className="filter-label">Extensions</span>
         <PlayerSearch />
-        {player.error && <div className="error-box">Couldn’t load player: {player.error.message}</div>}
-        {!id && <p className="dim">Pick a player to start, or open one from the Rankings panel.</p>}
-        {p && (
-          <>
-            <header className="team-head" style={{ marginTop: 18 }}>
-              <Avatar src={p.headshot_url} name={p.name} className="d-avatar" />
-              <div>
-                <h1 style={{ fontSize: 24 }}>
-                  <Link href={`/?player=${p.id}`}>{p.name}</Link>
-                </h1>
-                <p className="dim">
-                  {p.position} · {p.org ?? "FA"} · age {fmtWar(p.age)} · {CONTRACT_LABEL[p.contract_status]} · service{" "}
-                  {p.service_time.display}
-                  {p.contract.fa_eligible_season ? ` · free agent after ${p.contract.fa_eligible_season - 1}` : ""}
-                </p>
-              </div>
-            </header>
-            {table && row ? (
-              <div className="team-cols">
-                <section>
-                  <h2 className="section-title">
-                    By length <span className="aside">starting {table.first}</span>
-                  </h2>
-                  <table className="grid">
-                    <thead>
-                      <tr>
-                        <th scope="col" className="num">Years</th>
-                        <th scope="col" className="num" title="Free-agent seasons the deal buys out">FA yrs</th>
-                        <th scope="col" className="num" title="Σ mean projected fWAR over the window">WAR</th>
-                        <th scope="col" className="num" title="Expected salaries the club owes without a deal">No-deal cost</th>
-                        <th scope="col" className="num" title="AAV at which the club's expected surplus is unchanged">Break-even AAV</th>
-                        <th scope="col" className="num" title="Break-even AAV × years">Total</th>
+        <span className="filter-note">
+          Break-even AAV: the salary at which an extension leaves the club&rsquo;s expected surplus unchanged.
+        </span>
+      </div>
+      <div className="main">
+        <div style={{ minWidth: 0 }} className="trade-builder">
+          {player.error && <div className="error-box">Couldn’t load player: {player.error.message}</div>}
+          {!id && (
+            <section className="trade-team">
+              <p className="dim trade-empty">
+                Search for a player under club control, or open one from a Rankings panel (&ldquo;Extension
+                calculator&rdquo;).
+              </p>
+            </section>
+          )}
+          {p && !controlled && (
+            <div className="error-box">
+              {p.name} is {CONTRACT_LABEL[p.contract_status].toLowerCase()}, not pre-arb or arb, so there are no
+              control years to buy out.
+            </div>
+          )}
+          {p && table && row && (
+            <>
+              <section className="trade-team">
+                <div className="trade-team-head">
+                  <span className="section-title" style={{ margin: 0 }}>
+                    {p.name} · break-even by length
+                  </span>
+                  <span className="dim" style={{ fontSize: 11 }}>
+                    starting {table.first}
+                    {p.contract.fa_eligible_season ? ` · FA after ${p.contract.fa_eligible_season - 1}` : ""}
+                  </span>
+                </div>
+                <table className="grid compact">
+                  <thead>
+                    <tr>
+                      <th scope="col" className="num">Yrs</th>
+                      <th scope="col" className="num" title="Free-agent seasons the deal buys out">FA yrs</th>
+                      <th scope="col" className="num" title="Σ mean projected fWAR over the window">WAR</th>
+                      <th scope="col" className="num" title="Expected salaries the club owes without a deal">No-deal cost</th>
+                      <th scope="col" className="num" title="AAV at which the club's expected surplus is unchanged">Break-even AAV</th>
+                      <th scope="col" className="num">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {table.rows.map((r) => (
+                      <tr
+                        key={r.years}
+                        className={`data${r.years === years ? " sel" : ""}`}
+                        onClick={() => {
+                          setYears(r.years);
+                          setAav(null);
+                        }}
+                      >
+                        <td className="num strong">{r.years}</td>
+                        <td className="num dim">{r.fa_years}</td>
+                        <td className="num">{fmtWar(r.war)}</td>
+                        <td className="num">{money(r.status_quo_cost_m)}</td>
+                        <td className="num strong">{money(r.break_even_aav_m)}</td>
+                        <td className="num">{money(r.break_even_aav_m * r.years)}</td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {table.rows.map((r) => (
-                        <tr
-                          key={r.years}
-                          className={r.years === years ? "picked" : undefined}
-                          onClick={() => {
-                            setYears(r.years);
-                            setAav(null);
-                          }}
-                          style={{ cursor: "pointer" }}
-                        >
-                          <td className="num strong">{r.years}</td>
-                          <td className="num dim">{r.fa_years}</td>
-                          <td className="num">{fmtWar(r.war)}</td>
-                          <td className="num">{money(r.status_quo_cost_m)}</td>
-                          <td className="num strong">{money(r.break_even_aav_m)}</td>
-                          <td className="num">{money(r.break_even_aav_m * r.years)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </section>
-                <section>
-                  <h2 className="section-title">Try an offer</h2>
-                  <div className="ext-form">
-                    <label>
-                      Years
-                      <input type="number" min={1} max={8} value={years} onChange={(e) => {
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+              <section className="trade-team">
+                <div className="trade-team-head">
+                  <span className="section-title" style={{ margin: 0 }}>Try an offer</span>
+                </div>
+                <div className="ext-form">
+                  <label>
+                    Years
+                    <input
+                      type="number"
+                      min={1}
+                      max={8}
+                      value={years}
+                      onChange={(e) => {
                         setYears(Math.min(8, Math.max(1, Number(e.target.value) || 1)));
                         setAav(null);
-                      }} />
-                    </label>
-                    <label>
-                      AAV ($M)
-                      <input type="number" min={0} step={0.5} value={offer} onChange={(e) => setAav(Number(e.target.value) || 0)} />
-                    </label>
-                  </div>
-                  <dl className="d-facts ext-facts">
-                    <dt>Total</dt>
-                    <dd>{money(offer * years)} over {years} years</dd>
-                    <dt>Vs break-even</dt>
-                    <dd>
-                      {row.break_even_aav_m > 0
-                        ? `${Math.round(Math.abs(1 - offer / row.break_even_aav_m) * 100)}% ${offer <= row.break_even_aav_m ? "below" : "above"}`
-                        : "—"}
-                    </dd>
-                    <dt>Club surplus vs no deal</dt>
-                    <dd className={gain >= 0 ? "surplus-pos" : "surplus-neg"}>{money(gain)}</dd>
-                    <dt>Player pay vs no deal</dt>
-                    <dd className={-gain >= 0 ? "surplus-pos" : "surplus-neg"}>{money(-gain)} (expected)</dd>
-                  </dl>
-                  <p className="note">
-                    The offer starts 15% below break-even as an example. What the player gives up in expected pay is
-                    what he pays for certainty; this page can&rsquo;t say what that is worth to him.
-                  </p>
-                </section>
-              </div>
-            ) : (
-              <p className="dim">Loading projections…</p>
-            )}
-          </>
-        )}
-      </main>
+                      }}
+                    />
+                  </label>
+                  <label>
+                    AAV ($M)
+                    <input type="number" min={0} step={0.5} value={offer} onChange={(e) => setAav(Number(e.target.value) || 0)} />
+                  </label>
+                </div>
+                <dl className="d-facts ext-facts">
+                  <dt>Total</dt>
+                  <dd>
+                    {money(offer * years)} over {years} years
+                  </dd>
+                  <dt>Vs break-even</dt>
+                  <dd>
+                    {row.break_even_aav_m > 0
+                      ? `${Math.round(Math.abs(1 - offer / row.break_even_aav_m) * 100)}% ${offer <= row.break_even_aav_m ? "below" : "above"}`
+                      : "—"}
+                  </dd>
+                  <dt>Club surplus vs no deal</dt>
+                  <dd className={gain >= 0 ? "surplus-pos" : "surplus-neg"}>{money(gain)}</dd>
+                  <dt>Player pay vs no deal</dt>
+                  <dd className={-gain >= 0 ? "surplus-pos" : "surplus-neg"}>{money(-gain)} (expected)</dd>
+                </dl>
+                <p className="note">
+                  On expected values the break-even AAV is also the player&rsquo;s expected pay without a deal, so both
+                  sides are indifferent there. Real extensions land below it: the player trades upside for guaranteed
+                  money. The offer starts 15% below break-even as an example.
+                </p>
+              </section>
+            </>
+          )}
+          {p && controlled && !table && <p className="dim">Loading projections…</p>}
+        </div>
+        <DetailPanel id={id} open={sheetOpen} onClose={() => setSheetOpen(false)} />
+      </div>
       <KeyboardBar showKeys={false} />
     </>
   );

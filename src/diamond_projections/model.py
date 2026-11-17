@@ -189,6 +189,11 @@ HITTER_COMP_FEATURES = [
     "iso",
     "babip",
     "hr_rate",
+    # Speed (2026-11-16): steals per time on first base and steal success.
+    # Walk-forward (four prospect cohorts, each scored with the stack fit on
+    # the others): hitter 7-yr RMSE 2.2121 -> 2.2051, lower in all four.
+    "sb_rate",
+    "sb_success",
     # Dev-stage deltas: how a prospect moved vs their prior stage. NaN
     # for Draft+0 rows (no prior), median-imputed per stage at fit time.
     "milbe_woba_delta",
@@ -322,6 +327,8 @@ HITTER_FEATURE_WEIGHTS = {
     "iso": 1.0,
     "babip": 0.5,
     "hr_rate": 1.0,
+    "sb_rate": 1.0,
+    "sb_success": 0.5,
     # Trajectory features — lightweight; they're noisy at small stage
     # gaps but capture genuine developmental signal when available.
     "milbe_woba_delta": 0.8,
@@ -831,7 +838,9 @@ class CompModel:
                     stats[c] = (mu, sd if sd > 1e-6 else 1.0)
                 self.statcast_stats[stage] = stats
 
-            X = group[self.feature_cols].astype(float).values
+            # reindex: a feature column absent from the frame (e.g. a pool
+            # built before it existed) is all-NaN and handled like one below.
+            X = group.reindex(columns=self.feature_cols).astype(float).values
             # Nullable columns (e.g. scouting grades) may be entirely NaN in
             # historical data. Fill ONLY those columns with a neutral-50
             # default so the column survives into training as a constant.
