@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRef } from "react";
 import type { HistoryResponse, PlayerDetail } from "@/lib/types";
-import { useComps, useHistory, usePlayer, useTrajectory } from "@/lib/hooks";
+import { useComps, useHistory, useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
+import { playerCard, slug } from "@/lib/shareCard";
+import { ShareImage } from "./ShareImage";
 import { fmtEra, fmtMoney, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { Avatar, OrgLabel, StatusChip } from "./bits";
@@ -202,6 +204,7 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
   const traj = useTrajectory(id);
   const comps = useComps(id, 10);
   const hist = useHistory(id);
+  const { data: meta } = useMeta();
   // While the next player loads, keep the previous one on screen (dimmed)
   // rather than flashing the skeleton on every row change.
   const last = useRef<PlayerDetail | undefined>(undefined);
@@ -369,6 +372,17 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
             <div className="foot-note">Outcome = fWAR after the matched age. + = still active (lower bound).</div>
 
             <div className="detail-actions">
+              {!switching && meta && (
+                <ShareImage
+                  filename={`${slug(p.name)}-projection.png`}
+                  render={() =>
+                    playerCard(p, traj.data, {
+                      asOf: meta.as_of_date,
+                      modelVersion: meta.model_version.replace(/-fixture$/, ""),
+                    })
+                  }
+                />
+              )}
               {(p.contract_status === "pre_arb" || p.contract_status === "arb") && (
                 <Link className="btn" href={`/extension?player=${p.id}`}>
                   Extension calculator

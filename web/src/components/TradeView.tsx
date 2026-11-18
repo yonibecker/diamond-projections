@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { useFilters, usePlayers, useTeams } from "@/lib/hooks";
+import { useFilters, useMeta, usePlayers, useTeams } from "@/lib/hooks";
+import { slug, tradeCard } from "@/lib/shareCard";
+import { ShareImage } from "./ShareImage";
 import { seasonCost, winProbability } from "@/lib/trade";
 import type { PlayerDetail, RankingRow } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
@@ -271,6 +273,8 @@ export function TradeView() {
   const teamPayroll = (s: Side, season: number) =>
     league?.items.find((t) => t.org === state.team[s])?.payroll.find((x) => x.season === season)?.cbt_m;
   const lux = league?.cbt_thresholds_m[0];
+  const { data: meta } = useMeta();
+  const logoOf = (s: Side) => league?.items.find((t) => t.org === state.team[s])?.logo_url ?? null;
 
   return (
     <>
@@ -320,6 +324,24 @@ export function TradeView() {
                   {teamName("a")} get {pb.map((p) => p.name).join(", ")} · {teamName("b")} get{" "}
                   {pa.map((p) => p.name).join(", ")}
                 </div>
+                {meta && (
+                  <div style={{ marginTop: 10 }}>
+                    <ShareImage
+                      filename={`trade-${slug(teamName("a"))}-${slug(teamName("b"))}.png`}
+                      render={() =>
+                        tradeCard(
+                          {
+                            a: { name: teamName("a"), org: state.team.a, logo: logoOf("a"), gets: pb },
+                            b: { name: teamName("b"), org: state.team.b, logo: logoOf("b"), gets: pa },
+                            net,
+                            oddsA: odds?.surplus ?? null,
+                          },
+                          { asOf: meta.as_of_date, modelVersion: meta.model_version.replace(/-fixture$/, "") },
+                        )
+                      }
+                    />
+                  </div>
+                )}
               </div>
               <div className="d-metrics">
                 <div className="d-metric">
