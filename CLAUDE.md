@@ -265,6 +265,12 @@ snapshot. Run instructions and env vars are in the README "API" section.
     (2.130), later neither.
   - Top bar: eight links; below 1320px the data date hides, below 1100px the
     brand shortens, below 900px the links scroll sideways.
+- **Share images (2026-11-18)** (`lib/shareCard.ts`, `ShareImage`): a "Share
+  image" button on the player panel and the trade summary draws a 1200×675
+  PNG (rendered at 2×) on a canvas, always dark theme, with a preview and
+  Download / Copy. Headshots and logos load with CORS (MLB's CDN allows it)
+  and fall back to initials if a tainted canvas would block export. The
+  site URL is left off on purpose: the deploy is internal.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
