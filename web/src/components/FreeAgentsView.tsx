@@ -3,8 +3,8 @@
 import { useUrlParam } from "@/lib/urlState";
 import { useEffect, useMemo, useState } from "react";
 import { useFreeAgents } from "@/lib/hooks";
-import type { FreeAgentRow } from "@/lib/types";
-import { fmtWar } from "@/lib/format";
+import type { FreeAgentRow, MarketModel } from "@/lib/types";
+import { fmtMoney, fmtWar } from "@/lib/format";
 import { Avatar, NumberInput } from "./bits";
 import { DetailPanel } from "./DetailPanel";
 import { TopBar } from "./TopBar";
@@ -22,9 +22,28 @@ function setPlayerParam(id: string) {
 }
 
 /** Fair contract by length, shown in the detail panel for the selected free agent. */
-function FairContracts({ r, rate }: { r: FreeAgentRow; rate: number }) {
+function FairContracts({ r, rate, model }: { r: FreeAgentRow; rate: number; model: MarketModel | null }) {
+  const mkt = r.market?.aav_m ?? null;
+  // Longest deal whose fair AAV still covers the market price.
+  const covered = mkt == null ? 0 : r.fair_contracts.filter((f) => f.aav_m >= mkt).length;
   return (
     <>
+      {mkt != null && model && (
+        <>
+          <div className="section-title">
+            Market price <span className="aside">recent free-agent deals</span>
+          </div>
+          <p className="note" style={{ marginTop: 0 }}>
+            Free agents with his recent WAR ({fmtWar(r.market!.wwar)} weighted over three seasons) have signed for about{" "}
+            <strong>{money(mkt)}</strong> a year.{" "}
+            {covered === 0
+              ? "His projection doesn’t cover that price at any length."
+              : covered === r.fair_contracts.length
+                ? `His projection covers that price for every length up to ${covered} years.`
+                : `His projection covers that price for deals of up to ${covered} year${covered === 1 ? "" : "s"}.`}
+          </p>
+        </>
+      )}
       <div className="section-title">
         Fair contract <span className="aside">Σ mean WAR × ${rate}M ÷ years</span>
       </div>
@@ -35,6 +54,11 @@ function FairContracts({ r, rate }: { r: FreeAgentRow; rate: number }) {
             <th scope="col" className="num">WAR</th>
             <th scope="col" className="num">AAV</th>
             <th scope="col" className="num">Total</th>
+            {mkt != null && (
+              <th scope="col" className="num" title="Fair AAV minus the market AAV: below zero, the market pays more than the projection is worth">
+                vs market
+              </th>
+            )}
           </tr>
         </thead>
         <tbody>
@@ -44,10 +68,21 @@ function FairContracts({ r, rate }: { r: FreeAgentRow; rate: number }) {
               <td className="num">{fmtWar(f.war)}</td>
               <td className="num">{money(f.aav_m)}</td>
               <td className="num">{money(f.aav_m * f.years)}</td>
+              {mkt != null && (
+                <td className={`num ${f.aav_m >= mkt ? "surplus-pos" : "surplus-neg"}`}>{fmtMoney(f.aav_m - mkt)}</td>
+              )}
             </tr>
           ))}
         </tbody>
       </table>
+      {model && (
+        <div className="foot-note">
+          Market AAV = ${model.intercept_m}M + ${model.per_war_m}M × weighted WAR, fit to {model.n_deals} free-agent
+          deals starting {model.first_seasons[0]}-{model.first_seasons[1]} that still run into 2027 (deferred money at
+          present value). Shorter deals that already ended aren&rsquo;t in the data, and there&rsquo;s no estimate
+          below {model.min_wwar} weighted WAR.
+        </div>
+      )}
     </>
   );
 }
@@ -221,7 +256,8 @@ export function FreeAgentsView() {
           </label>
         ) : (
           <span className="filter-note">
-            Fair AAV = Σ mean WAR × ${data?.war_dollar_rate_m ?? 8}M ÷ years. No market inflation.
+            Fair AAV = Σ mean WAR × ${data?.war_dollar_rate_m ?? 8}M ÷ years. Market = what similar free agents
+            signed for.
           </span>
         )}
       </div>
@@ -252,6 +288,9 @@ export function FreeAgentsView() {
                   </th>
                   <th scope="col" className="num" title="Mean fWAR, next 3 seasons (p10–p90)">
                     3-yr
+                  </th>
+                  <th scope="col" className="num" title="Estimated market AAV, from recent free-agent deals">
+                    Market
                   </th>
                   {SHOWN_YEARS.map((n) => (
                     <th key={n} scope="col" className="num" title={`Fair AAV for a ${n}-year deal`}>
@@ -288,6 +327,7 @@ export function FreeAgentsView() {
                         {fmtWar(r.war_3yr.p10, 0)}–{fmtWar(r.war_3yr.p90, 0)}
                       </span>
                     </td>
+                    <td className="num">{r.market ? money(r.market.aav_m) : "—"}</td>
                     {SHOWN_YEARS.map((n) => {
                       const f = r.fair_contracts[n - 1];
                       return (
@@ -307,7 +347,11 @@ export function FreeAgentsView() {
           id={id}
           open={sheetOpen}
           onClose={() => setSheetOpen(false)}
-          extra={() => (row ? <FairContracts r={row} rate={data?.war_dollar_rate_m ?? 8} /> : null)}
+          extra={() =>
+            row ? (
+              <FairContracts r={row} rate={data?.war_dollar_rate_m ?? 8} model={data?.market_model ?? null} />
+            ) : null
+          }
         />
       </div>
       <KeyboardBar showKeys={false} />

@@ -17958,7 +17958,11 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null
+    "qo_eligible": null,
+    "market": {
+     "wwar": 0.63,
+     "aav_m": 11.5
+    }
    },
    {
     "id": "fx-0001",
@@ -18044,7 +18048,8 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null
+    "qo_eligible": null,
+    "market": null
    },
    {
     "id": "fx-0116",
@@ -18130,7 +18135,8 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null
+    "qo_eligible": null,
+    "market": null
    },
    {
     "id": "fx-0063",
@@ -18216,7 +18222,8 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null
+    "qo_eligible": null,
+    "market": null
    },
    {
     "id": "fx-0141",
@@ -18302,9 +18309,20 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null
+    "qo_eligible": null,
+    "market": null
    }
-  ]
+  ],
+  "market_model": {
+   "n_deals": 70,
+   "first_seasons": [
+    2022,
+    2027
+   ],
+   "min_wwar": 0.5,
+   "intercept_m": 8.5,
+   "per_war_m": 4.75
+  }
  },
  "signals": {
   "last_season": 2026,

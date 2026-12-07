@@ -238,6 +238,8 @@ export interface PlayerDetail extends RankingRow {
   rule5_eligible_season?: number | null;
   /** Outcome distributions (trade win probability). Absent in older snapshots. */
   dist?: Distribution;
+  /** Free agents: estimated market AAV (null otherwise or below the sample's range). */
+  market?: MarketEstimate | null;
   /** 40-man and options; null without roster data, absent in older snapshots. */
   options?: PlayerOptions | null;
   /** Latest unresolved designation / release / FA election. Absent in older snapshots. */
@@ -507,12 +509,33 @@ export interface FreeAgentRow extends RankingRow {
   qo_eligible?: boolean | null;
   /** For 1..6 years: summed mean WAR and the AAV at the flat $/WAR. */
   fair_contracts: { years: number; war: number; aav_m: number }[];
+  /** Estimated market AAV from recent free-agent deals; null below the sample's range. */
+  market?: MarketEstimate | null;
+}
+
+export interface MarketEstimate {
+  /** 5/4/3-weighted fWAR of the last three seasons (the model's input). */
+  wwar: number;
+  aav_m: number;
+}
+
+/** AAV = intercept_m + per_war_m × wWAR, fit on recent free-agent deals. */
+export interface MarketModel {
+  n_deals: number;
+  /** First and last starting seasons of those deals. */
+  first_seasons: [number, number];
+  /** No estimate below this weighted WAR. */
+  min_wwar: number;
+  intercept_m: number;
+  per_war_m: number;
 }
 
 export interface FreeAgentsResponse {
   first_season: number | null;
   war_dollar_rate_m: number;
   items: FreeAgentRow[];
+  /** Null without enough deals to fit (or in older snapshots). */
+  market_model?: MarketModel | null;
 }
 
 /* ---------------- History ---------------- */

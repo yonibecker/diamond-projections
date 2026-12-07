@@ -71,6 +71,7 @@ def load_fixture_snapshot(
     comps = _read(fixtures_dir, "comps.json")
     meta = _read(fixtures_dir, "meta.json")
     draft_picks = _read(fixtures_dir, "draft_picks.json")
+    market = _read(fixtures_dir, "market.json")
 
     with Session(engine) as s, s.begin():
         current = s.execute(
@@ -96,6 +97,7 @@ def load_fixture_snapshot(
                     "validation": meta["validation"],
                     "is_fixture": True,
                     "draft_picks": draft_picks,
+                    "market": market,
                 }
             ),
         )

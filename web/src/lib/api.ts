@@ -55,13 +55,14 @@ async function http<T>(path: string): Promise<T> {
 let fixturePromise: Promise<{ api: typeof import("./fixture-api"); data: FixtureData }> | null = null;
 function fixtures() {
   fixturePromise ??= (async () => {
-    const [api, players, trajectories, comps, meta, draftPicks] = await Promise.all([
+    const [api, players, trajectories, comps, meta, draftPicks, market] = await Promise.all([
       import("./fixture-api"),
       import("../../fixtures/players.json"),
       import("../../fixtures/trajectories.json"),
       import("../../fixtures/comps.json"),
       import("../../fixtures/meta.json"),
       import("../../fixtures/draft_picks.json"),
+      import("../../fixtures/market.json"),
     ]);
     const base = {
       players: players.default,
@@ -69,6 +70,7 @@ function fixtures() {
       comps: comps.default,
       meta: meta.default,
       draftPicks: draftPicks.default,
+      market: market.default,
     } as unknown as FixtureData;
     const rows = Number(process.env.NEXT_PUBLIC_FIXTURE_ROWS ?? 0);
     return { api, data: api.inflate(base, rows) };

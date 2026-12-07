@@ -341,6 +341,20 @@ snapshot. Run instructions and env vars are in the README "API" section.
     roster player missing from it isn't counted).
   - The Rule 5 list now treats `options.on_40man` as protected; snapshots
     without it keep the old guess (MLB service, MLB level, 40-man add).
+- **Market AAV for free agents (2026-12-07)** (`RESPONSE_REVISION` 10;
+  `market.py`, `detail_json.market`, `/free-agents` `market` + `market_model`):
+  - Fit at snapshot time on FanGraphs "Free Agent" contracts on the saved
+    payroll pages (70 deals with wWAR ≥ 0.5 on 2026-12-07): AAV = $8.54M +
+    $4.75M × wWAR, where wWAR is the 5/4/3-weighted fWAR of the three
+    seasons before the deal (LOO RMSE $7.1M; adding age, a square term or an
+    isotonic fit didn't help). Deferred deals use the CBT hit.
+  - **No length model.** The pages hold only deals running into 2027, so each
+    start year is missing its short deals (2026 starts all 2+ years, none
+    1-year). A length fit came out long (a 0.7-wWAR 28-year-old at 4 years),
+    so the panel compares market AAV with the fair AAV at each length.
+  - Below 0.5 wWAR there is no estimate (9 deals, median $1.8M).
+  - The fixture curve is `web/fixtures/market.json`, not `meta.json`: the
+    `/meta` parity test compares that file exactly.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match

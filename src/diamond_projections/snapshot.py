@@ -42,6 +42,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import text
 
+from diamond_projections import market as MK
 from diamond_projections import pick_value as PV
 from diamond_projections import trajectory as T
 from diamond_projections import value as V
@@ -426,6 +427,9 @@ class Inputs:
         except Exception:  # noqa: BLE001 — table absent before the migration
             r40 = pd.DataFrame(columns=["mlbam_id", "org"])
         self.forty_man = {int(m): o for m, o in zip(r40["mlbam_id"], r40["org"])}
+        # Market AAV curve for free agents (market.py), fit on saved FA deals.
+        with engine.connect() as con:
+            self.market, self.market_war = MK.market_model(con)
         self.seasons = pd.read_sql(
             "select id, player_id, year, level, league, team, org, position, updated_at from seasons "
             f"where year >= {data_through - 6}", engine)
@@ -1066,6 +1070,10 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         # QO before isn't known.
         "qo_eligible": (qo_one_club(inp, mlbam) if contract_status == "free_agent" else None),
         "dist": dist_summary(S.sum(axis=1), S[:, :3].sum(axis=1), sur_samples),
+        # Free agents: estimated market AAV from recent deals (market.py).
+        "market": (MK.estimate(inp.market, MK.weighted_war(inp.market_war, int(mlbam), first))
+                   if contract_status == "free_agent" and status in ("mlb", "vet") and mlbam is not None
+                   else None),
         # 40-man membership and minor-league options; null without roster data.
         "options": _options_block(inp, mlbam, service),
     }
@@ -1156,6 +1164,8 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
         "data_through": inp.data_through, "n_draws": n_draws,
         "ramp": {k: list(v) for k, v in ramp.items()},
         "corrections": {k: corr_json.get(k) for k in ("prospect", "mlb")},
+        # /free-agents: the market AAV curve (market.py); null if too few deals.
+        "market": inp.market,
         # /draft-picks: surplus value of a draft pick by slot (pick_value.py).
         "draft_picks": _draft_picks(engine, inp.data_through),
     }

@@ -11,6 +11,7 @@ import type {
   DecisionsResponse,
   DraftPicksResponse,
   FortyManRow,
+  MarketModel,
   AvailableResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -43,6 +44,7 @@ export interface FixtureData {
   comps: Record<string, CompsResponse>;
   meta: MetaResponse;
   draftPicks: DraftPicksResponse;
+  market: MarketModel | null;
 }
 
 export class NotFoundError extends Error {
@@ -457,10 +459,11 @@ export function freeAgents(data: FixtureData): FreeAgentsResponse {
         fair_contracts: fair,
         last_org: p.last_org ?? null,
         qo_eligible: p.qo_eligible ?? null,
+        market: p.market ?? null,
       };
     })
     .sort((a, b) => b.war_3yr.mean - a.war_3yr.mean || byId(a, b));
-  return { first_season: first, war_dollar_rate_m: WAR_RATE_M, items };
+  return { first_season: first, war_dollar_rate_m: WAR_RATE_M, items, market_model: data.market };
 }
 
 /** Fixtures have one snapshot, so each player's history is one point. */
@@ -590,5 +593,6 @@ export function inflate(data: FixtureData, target: number): FixtureData {
       population: { total: players.length, prospect: st("prospect"), mlb: st("mlb"), vet: st("vet") },
     },
     draftPicks: data.draftPicks,
+    market: data.market,
   };
 }
