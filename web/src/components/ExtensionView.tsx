@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useCombo } from "@/lib/useCombo";
 import { api } from "@/lib/api";
 import { usePlayer, useTrajectory } from "@/lib/hooks";
 import type { PlayerDetail, RankingRow, TrajectoryResponse } from "@/lib/types";
@@ -9,6 +10,7 @@ import { CONTRACT_LABEL, ORG_NAMES } from "@/lib/labels";
 import { fmtWar } from "@/lib/format";
 import { extensionGain, extensionSeasons, extensionTable } from "@/lib/extension";
 import { DAYS_PER_YEAR, fmtService, servicePlan, thresholds } from "@/lib/service";
+import { NumberInput } from "./bits";
 import { DetailPanel } from "./DetailPanel";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
@@ -55,6 +57,7 @@ function PlayerSearch() {
     setParam("player", h.id);
     setQ("");
   };
+  const combo = useCombo(hits.length, true, (i) => pick(hits[i]));
   return (
     <div className="trade-search filter-search">
       <label className="search wide">
@@ -66,14 +69,14 @@ function PlayerSearch() {
           onChange={(e) => setQ(e.target.value)}
           autoComplete="off"
           spellCheck={false}
-          onKeyDown={(e) => e.key === "Enter" && hits[0] && pick(hits[0])}
+          {...combo.input}
         />
       </label>
       {hits.length > 0 && (
-        <ul className="trade-hits" role="listbox">
-          {hits.map((h) => (
-            <li key={h.id}>
-              <button role="option" aria-selected={false} onClick={() => pick(h)}>
+        <ul className="trade-hits" {...combo.list}>
+          {hits.map((h, i) => (
+            <li key={h.id} role="presentation">
+              <button {...combo.option(i)} onClick={() => pick(h)}>
                 <span>{h.name}</span>
                 <span className="dim">
                   {h.position} · {h.org ?? "FA"} · {CONTRACT_LABEL[h.contract_status]}
@@ -170,7 +173,21 @@ function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }
                   setAav(null);
                 }}
               >
-                <td className="num strong">{r.years}</td>
+                <td className="num strong">
+                  <button
+                    type="button"
+                    className="row-btn"
+                    aria-pressed={r.years === years}
+                    aria-label={`${r.years}-year deal`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setYears(r.years);
+                      setAav(null);
+                    }}
+                  >
+                    {r.years}
+                  </button>
+                </td>
                 <td className="dim">
                   {first}–{first + r.years - 1}
                 </td>
@@ -247,20 +264,20 @@ function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }
         <div className="ext-form">
           <label>
             Years
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={8}
+              step={1}
               value={years}
-              onChange={(e) => {
-                setYears(Math.min(8, Math.max(1, Number(e.target.value) || 1)));
+              onValue={(n) => {
+                setYears(Math.round(n));
                 setAav(null);
               }}
             />
           </label>
           <label>
             Salary per year ($M)
-            <input type="number" min={0} step={0.5} value={offer} onChange={(e) => setAav(Number(e.target.value) || 0)} />
+            <NumberInput min={0} step={0.5} value={offer} onValue={setAav} />
           </label>
         </div>
         <p className="ext-verdict">
@@ -434,7 +451,8 @@ export function ExtensionView() {
           ))}
         </div>
       </div>
-      <div className="main">
+      <div className="main" id="content" role="main">
+        <h1 className="sr-only">Contracts</h1>
         <div style={{ minWidth: 0 }} className="trade-builder">
           {player.error && <div className="error-box">Couldn’t load player: {player.error.message}</div>}
           {!id && (

@@ -8,7 +8,7 @@ import type { MetaResponse } from "@/lib/types";
 
 // Viewer's local day: the timestamps are UTC, so a US evening ingest would read as tomorrow in UTC.
 const fmtDay = (iso: string) =>
-  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
 
 /** "Data updated <day>", with each source's last ingest in the tooltip. */
 function DataUpdated({ meta }: { meta: MetaResponse }) {
@@ -27,6 +27,10 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
   const path = usePathname();
   const { data: meta } = useMeta();
   return (
+    <>
+    <a className="skip-link" href="#content">
+      Skip to content
+    </a>
     <header className="topbar">
       <Link href="/" className="brand">
         <span className="mark" aria-hidden="true" />
@@ -69,5 +73,6 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
       {meta && <DataUpdated meta={meta} />}
       <ThemeToggle />
     </header>
+    </>
   );
 }

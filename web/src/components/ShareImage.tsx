@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { useModal } from "@/lib/useModal";
 import { copy, download } from "@/lib/shareCard";
 
 /**
@@ -19,14 +20,11 @@ export function ShareImage({
   const [canvas, setCanvas] = useState<HTMLCanvasElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
-  const url = canvas ? canvas.toDataURL("image/png") : null;
-
-  useEffect(() => {
-    if (!canvas) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setCanvas(null);
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [canvas]);
+  // Encode once per rendered card, not on every re-render (e.g. the status line).
+  const url = useMemo(() => (canvas ? canvas.toDataURL("image/png") : null), [canvas]);
+  const box = useRef<HTMLDivElement>(null);
+  const dl = useRef<HTMLButtonElement>(null);
+  useModal(!!canvas, () => setCanvas(null), box, dl);
 
   const open = async () => {
     setBusy(true);
@@ -46,20 +44,29 @@ export function ShareImage({
         {busy ? "Rendering…" : label}
       </button>
       {canvas && url && (
-        <div className="share-overlay" role="dialog" aria-label="Share image" onClick={() => setCanvas(null)}>
-          <div className="share-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="share-overlay" onClick={() => setCanvas(null)}>
+          <div
+            className="share-modal"
+            ref={box}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Share image"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt="Share graphic preview" />
             <div className="share-actions">
               <span className="dim">1200 × 675 PNG</span>
-              {status && <span className="dim">{status}</span>}
+              <span className="dim" role="status">
+                {status}
+              </span>
               <button
                 className="btn"
                 onClick={async () => setStatus((await copy(canvas)) ? "Copied to clipboard" : "Copy isn’t supported here: use Download")}
               >
                 Copy
               </button>
-              <button className="btn primary" onClick={() => download(canvas, filename)}>
+              <button className="btn primary" ref={dl} onClick={() => download(canvas, filename)}>
                 Download
               </button>
               <button className="btn" onClick={() => setCanvas(null)}>

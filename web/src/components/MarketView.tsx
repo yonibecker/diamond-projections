@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useAvailable, useSignals } from "@/lib/hooks";
 import type { AvailableRow, SignalRow } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
-import { fmtMoney, fmtWar } from "@/lib/format";
+import { fmtDate, fmtMoney, fmtWar } from "@/lib/format";
 import { Avatar } from "./bits";
 import { DetailPanel } from "./DetailPanel";
 import { TopBar } from "./TopBar";
@@ -101,7 +101,7 @@ function WaiverTable({ rows, sel, pick }: { rows: AvailableRow[]; sel: string | 
             <td className={r.availability.kind === "designated" ? "surplus-neg" : "dim"} title={r.availability.description}>
               {KIND_LABEL[r.availability.kind]}
             </td>
-            <td className="num dim">{r.availability.date.slice(5)}</td>
+            <td className="num dim"><time dateTime={r.availability.date}>{fmtDate(r.availability.date, { month: "short", day: "numeric" })}</time></td>
             <td className="num strong">{fmtWar(r.war_3yr.mean)}</td>
             <td className="num">{fmtWar(r.roc_war.mean)}</td>
             <td className="dim">{CONTRACT_LABEL[r.contract_status]}</td>
@@ -169,7 +169,8 @@ export function MarketView() {
         )}
         <span className="filter-note">{NOTES[tab]}</span>
       </div>
-      <div className="main">
+      <div className="main" id="content" role="main">
+        <h1 className="sr-only">Market</h1>
         <div style={{ minWidth: 0 }}>
           {err && <div className="error-box">Couldn’t load: {err.message}</div>}
           {!rows && !err && <p className="dim">Loading…</p>}

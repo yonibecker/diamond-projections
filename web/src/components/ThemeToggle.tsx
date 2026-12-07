@@ -14,6 +14,10 @@ export function effectiveTheme(): Theme {
 export function toggleTheme() {
   const next: Theme = effectiveTheme() === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
+  // Keep the browser chrome (mobile address bar) in step with the chosen theme.
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    m.setAttribute("content", next === "dark" ? "#08090a" : "#fbfbfa");
+  });
   try {
     localStorage.setItem("dp-theme", next);
   } catch {

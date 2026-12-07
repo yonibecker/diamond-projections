@@ -1,5 +1,6 @@
 "use client";
 
+import { fmtDate } from "@/lib/format";
 import { useMeta } from "@/lib/hooks";
 
 export function KeyboardBar({ showKeys = true }: { showKeys?: boolean }) {
@@ -31,7 +32,7 @@ export function KeyboardBar({ showKeys = true }: { showKeys?: boolean }) {
       )}
       {meta && (
         <span className="asof">
-          As of {meta.as_of_date} · pool {meta.pool.first_debut_season}–{meta.pool.last_debut_season} · v{meta.model_version}
+          As of <time dateTime={meta.as_of_date}>{fmtDate(meta.as_of_date)}</time> · pool {meta.pool.first_debut_season}–{meta.pool.last_debut_season} · v{meta.model_version}
         </span>
       )}
     </footer>

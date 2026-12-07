@@ -1,5 +1,6 @@
 "use client";
 
+import { useCombo } from "@/lib/useCombo";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -8,7 +9,7 @@ import { useFilters, useFreeAgents, usePlayers, useTeam, useTeams, useTrajectori
 import { seasonCost } from "@/lib/trade";
 import type { FreeAgentRow, Position, RankingRow } from "@/lib/types";
 import { fmtMoney, fmtWar } from "@/lib/format";
-import { Avatar } from "./bits";
+import { Avatar, NumberInput } from "./bits";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
 
@@ -88,6 +89,7 @@ function AddSearch({
     onAdd(id);
     setQ("");
   };
+  const combo = useCombo(hits.length, true, (i) => add(hits[i].id));
   return (
     <div className="trade-search">
       <label className="search wide">
@@ -99,14 +101,14 @@ function AddSearch({
           onChange={(e) => setQ(e.target.value)}
           autoComplete="off"
           spellCheck={false}
-          onKeyDown={(e) => e.key === "Enter" && hits[0] && add(hits[0].id)}
+          {...combo.input}
         />
       </label>
       {hits.length > 0 && (
-        <ul className="trade-hits" role="listbox">
-          {hits.map((h) => (
-            <li key={h.id}>
-              <button role="option" aria-selected={false} onClick={() => add(h.id)}>
+        <ul className="trade-hits" {...combo.list}>
+          {hits.map((h, i) => (
+            <li key={h.id} role="presentation">
+              <button {...combo.option(i)} onClick={() => add(h.id)}>
                 <span>{h.name}</span>
                 <span className="dim">{h.sub}</span>
                 <span className="mono">{h.right}</span>
@@ -225,7 +227,8 @@ export function PlannerView() {
         )}
         <span className="filter-note">Moves are saved in the URL, so a plan can be shared.</span>
       </div>
-      <div className="main">
+      <div className="main" id="content" role="main">
+        <h1 className="sr-only">Roster planner</h1>
         <div style={{ minWidth: 0 }} className="trade-builder">
           {!org && (
             <section className="trade-team">
@@ -274,26 +277,27 @@ export function PlannerView() {
                           </td>
                           <td className="num strong">{fmtWar(s.row.war_by_season[0] ?? 0)}</td>
                           <td className="num">
-                            <input
+                            <NumberInput
                               className="cell-input"
-                              type="number"
+                              aria-label={`Years for ${s.row.name}`}
                               min={1}
                               max={10}
+                              step={1}
                               value={s.years}
-                              onChange={(e) =>
-                                update({ sign: plan.sign.map((x) => (x.id === s.id ? { ...x, years: Number(e.target.value) || 1 } : x)) })
+                              onValue={(n) =>
+                                update({ sign: plan.sign.map((x) => (x.id === s.id ? { ...x, years: Math.round(n) } : x)) })
                               }
                             />
                           </td>
                           <td className="num">
-                            <input
+                            <NumberInput
                               className="cell-input"
-                              type="number"
+                              aria-label={`Salary per year ($M) for ${s.row.name}`}
                               min={0}
                               step={0.5}
                               value={s.aav}
-                              onChange={(e) =>
-                                update({ sign: plan.sign.map((x) => (x.id === s.id ? { ...x, aav: Number(e.target.value) || 0 } : x)) })
+                              onValue={(n) =>
+                                update({ sign: plan.sign.map((x) => (x.id === s.id ? { ...x, aav: n } : x)) })
                               }
                             />
                           </td>
@@ -398,7 +402,7 @@ export function PlannerView() {
           )}
         </div>
 
-        <aside className="detail trade-summary" aria-label="Plan summary" aria-live="polite">
+        <aside className="detail trade-summary" aria-label="Plan summary">
           {!team ? (
             <div className="empty">Pick a team to see its projected roster and payroll.</div>
           ) : (

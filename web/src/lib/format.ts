@@ -48,3 +48,7 @@ export function niceStep(range: number, target = 4): number {
   const step = norm < 1.5 ? 1 : norm < 3 ? 2 : norm < 7 ? 5 : 10;
   return step * mag;
 }
+
+/** A calendar date ("2026-11-15") in the viewer's locale; noon avoids a timezone day shift. */
+export const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" }) =>
+  new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, opts);
