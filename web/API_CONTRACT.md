@@ -362,11 +362,22 @@ MLB free agents (`contract_status` free_agent, `status` mlb or vet), by
   "items": [
     { /* RankingRow */,
       "war_by_season": [3.7, 3.1, 2.4, 1.9, 1.5, 1.1],          // mean WAR, first 6 seasons
-      "fair_contracts": [ { "years": 1, "war": 3.7, "aav_m": 29.6 }, ... ]  // Σ WAR × rate / years (WAR floored at 0)
+      "fair_contracts": [ { "years": 1, "war": 3.7, "aav_m": 29.6 }, ... ],  // Σ WAR × rate / years (WAR floored at 0)
+      "market": { "wwar": 3.19, "aav_m": 23.7 }   // or null (below min_wwar, or no model)
     }
-  ]
+  ],
+  "market_model": { "n_deals": 70, "first_seasons": [2019, 2027], "min_wwar": 0.5,
+                    "intercept_m": 8.54, "per_war_m": 4.75 }   // or null
 }
 ```
+
+`market` (2026-12-07) is what free agents with his recent production have
+signed for: `aav_m = intercept_m + per_war_m × wwar`, where `wwar` is his
+5/4/3-weighted fWAR over the last three seasons (2020 prorated). The curve is
+fit on the free-agent deals on the saved payroll pages, i.e. deals still
+running into 2027 (deferred money at present value), with `wwar ≥ min_wwar`.
+No length is estimated: those pages miss every deal that already ended, so
+lengths in the sample run long.
 
 `war_next` is the player's mean WAR in `next_season` (0 when not projected),
 rounded half-up to 2 decimals. Rows carry `headshot_url` / `org_logo_url`

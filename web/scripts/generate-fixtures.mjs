@@ -407,6 +407,16 @@ players.forEach((p, i) => {
   p.options = { on_40man: on40, used, left: 3 - used.length, optionable };
 });
 
+// Market AAV for MLB free agents from a made-up curve and a stand-in for
+// weighted recent WAR (a third of the next-3 mean; no RNG).
+const MARKET = { n_deals: 70, first_seasons: [2022, 2027], min_wwar: 0.5, intercept_m: 8.5, per_war_m: 4.75 };
+players.forEach((p) => {
+  if (p.contract_status !== "free_agent" || p.status === "prospect") return;
+  const wwar = Math.round((p.war_3yr.mean / 3) * 100) / 100;
+  p.market =
+    wwar >= MARKET.min_wwar ? { wwar, aav_m: Math.round((MARKET.intercept_m + MARKET.per_war_m * wwar) * 10) / 10 } : null;
+});
+
 // Ranks over the full population, desc by mean, ties by roc_war mean then id.
 const rankBy = (key) => {
   const sorted = [...players].sort(
@@ -488,6 +498,7 @@ write("trajectories.json", trajectories);
 write("comps.json", comps);
 write("meta.json", meta);
 write("draft_picks.json", draftPicks);
+write("market.json", MARKET);
 writeFileSync(
   join(OUT, "README.md"),
   `# Fixture data — NOT real projections

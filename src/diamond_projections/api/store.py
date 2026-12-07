@@ -650,9 +650,10 @@ def decisions(s: Session, snapshot_id: int) -> dict:
     return {"next_season": season, "war_dollar_rate_m": WAR_RATE_M, "items": decision_rows(players, season)}
 
 
-def free_agents(s: Session, snapshot_id: int) -> dict:
-    """MLB free agents with per-season mean WAR and fair contract values at
-    the flat $/WAR for each length (no market adjustment)."""
+def free_agents(s: Session, snapshot_id: int, market_model: dict | None = None) -> dict:
+    """MLB free agents with per-season mean WAR, fair contract values at the
+    flat $/WAR for each length, and the market AAV estimate (``market.py``;
+    ``market_model`` is the snapshot's fitted curve)."""
     rate = WAR_RATE_M
     rows = [json.loads(d) for (d,) in s.execute(select(PP.detail_json).where(
         PP.snapshot_id == snapshot_id, PP.contract_status == "free_agent",
@@ -676,9 +677,11 @@ def free_agents(s: Session, snapshot_id: int) -> dict:
             cum += w
             fair.append({"years": n, "war": _r1(cum), "aav_m": _r1(max(cum, 0.0) * rate / n)})
         items.append({**_row(p), "war_by_season": war, "fair_contracts": fair,
-                      "last_org": p.get("last_org"), "qo_eligible": p.get("qo_eligible")})
+                      "last_org": p.get("last_org"), "qo_eligible": p.get("qo_eligible"),
+                      "market": p.get("market")})
     items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
-    return {"first_season": first, "war_dollar_rate_m": rate, "items": items}
+    return {"first_season": first, "war_dollar_rate_m": rate, "items": items,
+            "market_model": market_model}
 
 
 def history(s: Session, player_key: str) -> dict:
