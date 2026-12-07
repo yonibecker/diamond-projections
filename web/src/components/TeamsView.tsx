@@ -58,7 +58,7 @@ export function TeamsView() {
   return (
     <>
       <TopBar />
-      <main className="page">
+      <main className="page" id="content">
         <header className="page-head">
           <h1>Teams</h1>
           <p className="lede">

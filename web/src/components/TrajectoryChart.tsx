@@ -108,7 +108,7 @@ export function TrajectoryChart({ series, band = series.length === 1, height = 1
       <svg
         viewBox={`0 0 ${W} ${H}`}
         role="img"
-        aria-label={`WAR by age, ${series.map((s) => s.label).join(", ")}: past actual and projected median${band ? " with 10th–90th percentile band" : ""}`}
+        aria-label={`WAR by age, ${series.map((s) => s.label).join(", ")}: past actual and projected mean${band ? " with 10th–90th percentile band" : ""}`}
         onPointerMove={onMove}
         onPointerLeave={() => setHoverAge(null)}
       >

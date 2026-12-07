@@ -166,7 +166,16 @@ export function RankingsTable({
                       className={`avatar${compareSet.has(r.id) ? " cmp" : ""}`}
                     />
                     <div>
-                      <div className="name">{r.name}</div>
+                      <button
+                        type="button"
+                        className="name row-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onSelect(r.id, { open: true });
+                        }}
+                      >
+                        {r.name}
+                      </button>
                       <div className="sub">
                         {r.position}
                         <span className="sep">·</span>

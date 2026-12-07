@@ -2,11 +2,12 @@
 
 import Link from "next/link";
 import { useRef } from "react";
+import { useMedia, useModal } from "@/lib/useModal";
 import type { HistoryResponse, PlayerDetail } from "@/lib/types";
 import { useComps, useHistory, useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
 import { playerCard, slug } from "@/lib/shareCard";
 import { ShareImage } from "./ShareImage";
-import { fmtEra, fmtMoney, fmtWar } from "@/lib/format";
+import { fmtDate, fmtEra, fmtMoney, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { Avatar, OrgLabel, StatusChip } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
@@ -120,9 +121,6 @@ export function MetricTiles({ p }: { p: PlayerDetail }) {
   );
 }
 
-const fmtDate = (iso: string) =>
-  new Date(`${iso}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmtWar(Math.abs(n))}`;
 
 /** How the headline numbers moved across snapshots (newest first), with what changed. */
@@ -205,6 +203,12 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
   const comps = useComps(id, 10);
   const hist = useHistory(id);
   const { data: meta } = useMeta();
+  // Below 900px an opened panel is a bottom sheet: treat it as a dialog.
+  const narrow = useMedia("(max-width: 900px)");
+  const sheet = open && narrow;
+  const box = useRef<HTMLElement>(null);
+  const closeBtn = useRef<HTMLButtonElement>(null);
+  useModal(sheet, onClose, box, closeBtn);
   // While the next player loads, keep the previous one on screen (dimmed)
   // rather than flashing the skeleton on every row change.
   const last = useRef<PlayerDetail | undefined>(undefined);
@@ -219,9 +223,15 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
   return (
     <>
       {open && <div className="sheet-backdrop" onClick={onClose} aria-hidden="true" />}
-      <aside className={`detail${open ? " open" : ""}`} aria-label="Player detail" aria-live="polite">
+      <aside
+        ref={box}
+        className={`detail${open ? " open" : ""}`}
+        aria-label="Player detail"
+        role={sheet ? "dialog" : undefined}
+        aria-modal={sheet || undefined}
+      >
         <div className="close-sheet">
-          <button className="btn" onClick={onClose}>
+          <button className="btn" onClick={onClose} ref={closeBtn}>
             Close
           </button>
         </div>
@@ -269,7 +279,7 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
                 <>
                   <dt>Latest move</dt>
                   <dd title="From MLB's transactions feed. A move newer than the saved contract data also updates the org and contract status.">
-                    {p.latest_move.date}: {p.latest_move.description}
+                    <time dateTime={p.latest_move.date}>{fmtDate(p.latest_move.date)}</time>: {p.latest_move.description}
                   </dd>
                 </>
               )}

@@ -238,7 +238,8 @@ export function RankingsView() {
         onExport={exportCsv}
         exporting={exporting}
       />
-      <div className="main">
+      <div className="main" id="content" role="main">
+        <h1 className="sr-only">Rankings</h1>
         <div style={{ minWidth: 0 }} className={stale ? "stale" : undefined} aria-busy={stale}>
           {error && <div className="error-box">Couldn’t load rankings: {error.message}</div>}
           <RankingsTable

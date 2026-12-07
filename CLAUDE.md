@@ -271,6 +271,15 @@ snapshot. Run instructions and env vars are in the README "API" section.
   Download / Copy. Headshots and logos load with CORS (MLB's CDN allows it)
   and fall back to initials if a tainted canvas would block export. The
   site URL is left off on purpose: the deploy is internal.
+- **Redesign (2026-12-06)** (`web/DESIGN.md`): Linear-style surfaces with one
+  emerald accent; every muted text color ≥4.5:1. Accessibility fixes from an
+  audit against Vercel's Web Interface Guidelines: the trade and plan summaries
+  stay visible below 900px; skip link, one `<h1>` and a main landmark per page;
+  clickable rows hold a real button; the share preview and the phone player
+  sheet are focus-trapped dialogs (`lib/useModal.ts`); player searches are
+  ARIA comboboxes with arrow keys (`lib/useCombo.ts`); number fields can be
+  cleared while typing (`NumberInput`); the team tab and free-agent view and
+  type live in the URL (`lib/urlState.ts`); dates follow the viewer's locale.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match

@@ -1,5 +1,6 @@
 "use client";
 
+import { useCombo } from "@/lib/useCombo";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -83,6 +84,11 @@ function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) =
     };
   }, [q, org, focused]);
   const shown = hits.filter((h) => !exclude.has(h.id));
+  const open = !!(focused || q.trim());
+  const combo = useCombo(shown.length, open, (i) => {
+    onAdd(shown[i]);
+    setQ("");
+  });
   return (
     <div className="trade-search">
       <label className="search wide">
@@ -96,22 +102,19 @@ function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) =
           onBlur={() => setTimeout(() => setFocused(false), 150)}
           autoComplete="off"
           spellCheck={false}
+          {...combo.input}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && shown[0]) {
-              onAdd(shown[0]);
-              setQ("");
-            }
+            combo.input.onKeyDown(e);
             if (e.key === "Escape") (e.target as HTMLInputElement).blur();
           }}
         />
       </label>
-      {(focused || q.trim()) && shown.length > 0 && (
-        <ul className="trade-hits" role="listbox">
-          {shown.map((h) => (
-            <li key={h.id}>
+      {open && shown.length > 0 && (
+        <ul className="trade-hits" {...combo.list}>
+          {shown.map((h, i) => (
+            <li key={h.id} role="presentation">
               <button
-                role="option"
-                aria-selected={false}
+                {...combo.option(i)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onAdd(h);
@@ -265,9 +268,13 @@ export function TradeView() {
   const tb = totals(pb);
   const net = { surplus: tb.surplus - ta.surplus, war3: tb.war3 - ta.war3, roc: tb.roc - ta.roc };
   const ready = !!state.team.a && !!state.team.b && pa.length > 0 && pb.length > 0 && !loading;
-  const odds = ready
-    ? { surplus: winProbability(pb, pa, "surplus_m"), war3: winProbability(pb, pa, "war3"), roc: winProbability(pb, pa, "roc") }
-    : null;
+  // 4,000 draws per player and metric: compute once per trade, not on every render.
+  const odds = useMemo(() => {
+    if (!ready) return null;
+    const get = (ids: string[]) => ids.map((id) => byId[id]).filter((p): p is PlayerDetail => !!p);
+    const [ga, gb] = [get(state.sends.a), get(state.sends.b)];
+    return { surplus: winProbability(gb, ga, "surplus_m"), war3: winProbability(gb, ga, "war3"), roc: winProbability(gb, ga, "roc") };
+  }, [ready, byId, state.sends]);
   const winner = (x: number) => teamName(x >= 0 ? "a" : "b");
   const seasons = league?.next_season ? [0, 1, 2].map((k) => league.next_season! + k) : [];
   const teamPayroll = (s: Side, season: number) =>
@@ -285,7 +292,8 @@ export function TradeView() {
           Each team receives what the other sends. Totals add expected values; ranges are per player.
         </span>
       </div>
-      <div className="main">
+      <div className="main" id="content" role="main">
+        <h1 className="sr-only">Trade evaluator</h1>
         <div style={{ minWidth: 0 }} className="trade-builder">
           {error && <div className="error-box">Couldn’t load players: {error.message}</div>}
           {SIDES.map((s) => (
@@ -305,7 +313,7 @@ export function TradeView() {
           ))}
         </div>
 
-        <aside className="detail trade-summary" aria-label="Trade summary" aria-live="polite">
+        <aside className="detail trade-summary" aria-label="Trade summary">
           {!ready ? (
             <div className="empty">
               {state.team.a && state.team.b

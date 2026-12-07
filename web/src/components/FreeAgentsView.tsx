@@ -1,10 +1,11 @@
 "use client";
 
+import { useUrlParam } from "@/lib/urlState";
 import { useEffect, useMemo, useState } from "react";
 import { useFreeAgents } from "@/lib/hooks";
 import type { FreeAgentRow } from "@/lib/types";
 import { fmtWar } from "@/lib/format";
-import { Avatar } from "./bits";
+import { Avatar, NumberInput } from "./bits";
 import { DetailPanel } from "./DetailPanel";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
@@ -12,6 +13,7 @@ import { KeyboardBar } from "./KeyboardBar";
 const money = (n: number) => `$${fmtWar(n, n >= 100 ? 0 : 1)}M`;
 const KINDS = ["All", "Hitters", "Starters", "Relievers"] as const;
 const SHOWN_YEARS = [1, 3, 5];
+const VIEWS = ["board", "qo"] as const;
 
 function setPlayerParam(id: string) {
   const sp = new URLSearchParams(window.location.search);
@@ -97,7 +99,16 @@ function QOTable({
                 <span className="player-link">
                   <Avatar src={r.headshot_url} name={r.name} className="avatar sm" />
                   <span>
-                    {r.name}
+                    <button
+                      type="button"
+                      className="row-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        pick(r.id);
+                      }}
+                    >
+                      {r.name}
+                    </button>
                     <span className="sub">
                       {r.position} · {fmtWar(r.age)}
                     </span>
@@ -123,8 +134,8 @@ function QOTable({
 /** This offseason's MLB free agents, in the Rankings layout: compact table + detail panel. */
 export function FreeAgentsView() {
   const { data, error, loading } = useFreeAgents();
-  const [kind, setKind] = useState<(typeof KINDS)[number]>("All");
-  const [view, setView] = useState<"board" | "qo">("board");
+  const [kind, setKind] = useUrlParam<(typeof KINDS)[number]>("type", KINDS);
+  const [view, setView] = useUrlParam("view", VIEWS);
   const [qo, setQo] = useState(QO_DEFAULT_M);
   const [selected, setSelected] = useState<string | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -206,7 +217,7 @@ export function FreeAgentsView() {
         {view === "qo" ? (
           <label className="qo-input">
             QO $M
-            <input type="number" step={0.1} min={0} value={qo} onChange={(e) => setQo(Number(e.target.value) || 0)} />
+            <NumberInput step={0.1} min={0} value={qo} onValue={setQo} />
           </label>
         ) : (
           <span className="filter-note">
@@ -214,7 +225,8 @@ export function FreeAgentsView() {
           </span>
         )}
       </div>
-      <div className="main">
+      <div className="main" id="content" role="main">
+        <h1 className="sr-only">Free agents</h1>
         <div style={{ minWidth: 0 }} className="grid-wrap">
           {error && <div className="error-box">Couldn’t load free agents: {error.message}</div>}
           {loading && <p className="dim">Loading…</p>}

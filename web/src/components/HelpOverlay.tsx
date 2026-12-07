@@ -34,7 +34,7 @@ export function HelpOverlay({ onClose }: { onClose(): void }) {
   }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="sheet" style={{ width: 420 }} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1} ref={ref}>
+      <div className="sheet" style={{ width: "min(420px, 100%)" }} role="dialog" aria-modal="true" aria-label="Keyboard shortcuts" tabIndex={-1} ref={ref}>
         <div className="sheet-head">
           <h2>Keyboard</h2>
           <button className="btn" onClick={onClose}>

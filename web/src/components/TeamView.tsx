@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useUrlParam } from "@/lib/urlState";
 import { useParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { useFreeAgents, useResource, useTeam, useTeams } from "@/lib/hooks";
@@ -495,7 +496,7 @@ export function TeamView() {
   const org = (params?.org ?? "").toUpperCase();
   const { data, error, loading } = useTeam(org || null);
   const { data: league } = useTeams();
-  const [tab, setTab] = useState<Tab>("Roster");
+  const [tab, setTab] = useUrlParam<Tab>("tab", TABS);
   const t = data?.summary;
   const season = data?.next_season ?? null;
   const pay = t?.payroll[0];
@@ -503,7 +504,7 @@ export function TeamView() {
   return (
     <>
       <TopBar />
-      <main className="page">
+      <main className="page" id="content">
         <p className="crumb">
           <Link href="/teams">Teams</Link> / {org}
         </p>

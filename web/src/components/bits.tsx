@@ -67,3 +67,44 @@ export function BandText({ band, digits = 0 }: { band: Band; digits?: number }) 
 }
 
 export const SERIES = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
+
+/**
+ * A number field that can be cleared while typing: the parent only hears
+ * valid numbers (clamped to min/max), and the field shows the last valid
+ * value again when it loses focus.
+ */
+export function NumberInput({
+  value,
+  onValue,
+  min,
+  max,
+  ...rest
+}: Omit<React.InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type" | "min" | "max"> & {
+  value: number;
+  onValue: (n: number) => void;
+  min?: number;
+  max?: number;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      {...rest}
+      type="number"
+      inputMode="decimal"
+      min={min}
+      max={max}
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        const t = e.target.value;
+        setDraft(t);
+        const n = Number(t);
+        if (t.trim() === "" || !Number.isFinite(n)) return;
+        onValue(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, n)));
+      }}
+      onBlur={(e) => {
+        setDraft(null);
+        rest.onBlur?.(e);
+      }}
+    />
+  );
+}
