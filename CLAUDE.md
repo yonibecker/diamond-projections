@@ -324,6 +324,23 @@ snapshot. Run instructions and env vars are in the README "API" section.
   - **Parity.** The fixture curve (`web/fixtures/draft_picks.json`, made up,
     no RNG) is served as-is; the parity test compares against that file, not
     `api_parity_golden.json` (12k quantiles).
+- **Options and the 40-man (2026-12-07)** (`RESPONSE_REVISION` 9; Alembic
+  `a8c0e2f4b6d9`):
+  - `roster_40man`: MLB StatsAPI `/teams/{id}/roster?rosterType=40Man` for
+    the 30 clubs, replaced whole by `ingest-transactions` (non-fatal; it
+    refuses a pull with fewer than 30 clubs).
+  - `transaction_ingest.option_years`: an option year is a season with 20+
+    days on optional assignment, from an `OPT` move to the next recall,
+    selection, DFA, release, claim, outright or season's end (Mar 20-Oct 1;
+    a September option carries into the next season). Transactions start in
+    2010, and the fourth option year isn't modeled.
+  - `detail_json.options` = {on_40man, used, left, optionable}; optionable is
+    false at 5+ years of service. The panel shows a "40-man" row; the team
+    Roster tab lists the 40-man, out of options first; Teams has a 40-man
+    column (`forty_man_count`, counted over the ranked population, so a
+    roster player missing from it isn't counted).
+  - The Rule 5 list now treats `options.on_40man` as protected; snapshots
+    without it keep the old guess (MLB service, MLB level, 40-man add).
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
