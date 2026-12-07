@@ -2,10 +2,11 @@ import players from "../../fixtures/players.json";
 import trajectories from "../../fixtures/trajectories.json";
 import comps from "../../fixtures/comps.json";
 import meta from "../../fixtures/meta.json";
+import draftPicks from "../../fixtures/draft_picks.json";
 import * as fx from "./fixture-api";
 import type { Band } from "./types";
 
-const data = { players, trajectories, comps, meta } as unknown as fx.FixtureData;
+const data = { players, trajectories, comps, meta, draftPicks } as unknown as fx.FixtureData;
 
 const ordered = (b: Band) => b.p10 <= b.p50 && b.p50 <= b.p90;
 

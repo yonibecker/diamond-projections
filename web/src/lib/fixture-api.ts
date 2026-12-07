@@ -9,6 +9,7 @@ import type {
   CompsResponse,
   DecisionRow,
   DecisionsResponse,
+  DraftPicksResponse,
   AvailableResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -40,6 +41,7 @@ export interface FixtureData {
   trajectories: Record<string, TrajectoryResponse>;
   comps: Record<string, CompsResponse>;
   meta: MetaResponse;
+  draftPicks: DraftPicksResponse;
 }
 
 export class NotFoundError extends Error {
@@ -350,6 +352,11 @@ function payrollRows(players: PlayerDetail[], season: number | null): PayrollRow
 const OPTION_RE = /^(\d{4}) (club|player|mutual|vesting) option \$([\d.]+)M(?: \(\$([\d.]+)M buyout\))?$/;
 const OPT_OUT_RE = /^(\d{4}) opt-out$/;
 
+/** Draft-pick values: stored whole in the snapshot, served as-is. */
+export function draftPicks(data: FixtureData): DraftPicksResponse {
+  return data.draftPicks;
+}
+
 /** Contract decisions league-wide (see the Python `store.decision_rows`). */
 export function decisions(data: FixtureData): DecisionsResponse {
   const season = nextSeason(data);
@@ -565,5 +572,6 @@ export function inflate(data: FixtureData, target: number): FixtureData {
       data_sources: data.meta.data_sources ?? [],
       population: { total: players.length, prospect: st("prospect"), mlb: st("mlb"), vet: st("vet") },
     },
+    draftPicks: data.draftPicks,
   };
 }

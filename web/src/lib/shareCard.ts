@@ -5,6 +5,7 @@
  * (a tainted canvas can't be exported).
  */
 import type { PlayerDetail, TrajectoryResponse } from "./types";
+import type { TradeAsset } from "./trade";
 import { CONTRACT_LABEL, ORG_NAMES } from "./labels";
 import { fmtMoney, fmtWar, initials } from "./format";
 
@@ -263,8 +264,8 @@ export interface TradeSide {
   name: string;
   org: string | null;
   logo: string | null;
-  /** Players this team receives. */
-  gets: PlayerDetail[];
+  /** Players, picks and cash this team receives. */
+  gets: TradeAsset[];
 }
 
 export interface TradeCardData {
@@ -319,7 +320,7 @@ export async function tradeCard(d: TradeCardData, meta: CardMeta): Promise<HTMLC
       const ry = 286 + k * 54;
       avatar(ctx, heads[hi + k], p.name, x0 + 22, ry, 40, f);
       text(ctx, p.name, x0 + 74, ry + 18, `600 18px ${f.sans}`, C.fg, "left", colW - 260);
-      text(ctx, `${p.position} · ${p.org ?? "FA"} · ${fmtWar(p.age)} · ${CONTRACT_LABEL[p.contract_status]}`, x0 + 74, ry + 38, `400 13px ${f.sans}`, C.mute, "left", colW - 260);
+      text(ctx, p.sub, x0 + 74, ry + 38, `400 13px ${f.sans}`, C.mute, "left", colW - 260);
       text(ctx, fmtWar(p.war_3yr.mean), x0 + colW - 150, ry + 27, `600 20px ${f.mono}`, C.fg, "right");
       text(ctx, money(p.surplus_m.mean), x0 + colW - 22, ry + 27, `600 20px ${f.mono}`, p.surplus_m.mean >= 0 ? C.pos : C.neg, "right");
     });

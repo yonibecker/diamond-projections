@@ -435,12 +435,49 @@ const meta = {
   is_fixture: true,
 };
 
+// /draft-picks: a smooth made-up curve (no RNG, so the other fixtures don't
+// shift). Each pick is a bust share at -$1.5M plus an exponential upside.
+const QS = Array.from({ length: 50 }, (_, i) => 0.01 + (0.98 * i) / 49);
+function pickDist(mean, bust, floor) {
+  const up = (mean - bust * floor) / (1 - bust);
+  return QS.map((u) => r1(u < bust ? floor : -up * Math.log(1 - (u - bust) / (1 - bust + 1e-9))));
+}
+function bandOf(q, mean) {
+  const at = (u) => q[Math.round(((u - 0.01) / 0.98) * 49)];
+  return { p10: at(0.1), p50: at(0.5), p90: at(0.9), mean: r1(mean) };
+}
+const draftPicks = {
+  drafts: [2005, 2015],
+  bonus_drafts: [2019, 2024],
+  data_through: 2026,
+  items: Array.from({ length: 80 }, (_, i) => {
+    const pick = i + 1;
+    const pMlb = Math.min(1, 0.45 + 0.55 * pick ** -0.35);
+    const bust = Math.max(0.3, 1 - pMlb + 0.15);
+    const sur = 80 * pick ** -0.55 - 4;
+    const roc = 30 * pick ** -0.6;
+    const war3 = Math.max(0, 4 * pick ** -0.9 - 0.05);
+    const dist = { roc: pickDist(roc, bust, 0), war3: pickDist(war3, bust, 0), surplus_m: pickDist(sur, bust, -1.5) };
+    return {
+      pick,
+      n: 30 + 2 * pick,
+      bonus_m: Math.round((8 * pick ** -0.45) * 100) / 100,
+      p_mlb: Math.round(pMlb * 1000) / 1000,
+      surplus_m: bandOf(dist.surplus_m, sur),
+      roc_war: bandOf(dist.roc, roc),
+      war_3yr: bandOf(dist.war3, war3),
+      dist,
+    };
+  }),
+};
+
 mkdirSync(OUT, { recursive: true });
 const write = (name, data) => writeFileSync(join(OUT, name), JSON.stringify(data) + "\n");
 write("players.json", players);
 write("trajectories.json", trajectories);
 write("comps.json", comps);
 write("meta.json", meta);
+write("draft_picks.json", draftPicks);
 writeFileSync(
   join(OUT, "README.md"),
   `# Fixture data — NOT real projections

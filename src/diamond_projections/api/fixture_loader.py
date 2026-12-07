@@ -70,6 +70,7 @@ def load_fixture_snapshot(
     trajectories = _read(fixtures_dir, "trajectories.json")
     comps = _read(fixtures_dir, "comps.json")
     meta = _read(fixtures_dir, "meta.json")
+    draft_picks = _read(fixtures_dir, "draft_picks.json")
 
     with Session(engine) as s, s.begin():
         current = s.execute(
@@ -94,6 +95,7 @@ def load_fixture_snapshot(
                     "pool": meta["pool"],
                     "validation": meta["validation"],
                     "is_fixture": True,
+                    "draft_picks": draft_picks,
                 }
             ),
         )

@@ -303,6 +303,27 @@ snapshot. Run instructions and env vars are in the README "API" section.
     surplus ≥ the target's and ≤ 25% + $3M over; fewer players, prospects and
     the partner's three biggest gaps preferred). Targets with negative surplus
     cost nothing. "Open in Trade" fills the builder.
+- **Draft picks and cash in trades (2026-12-07)** (`RESPONSE_REVISION` 8;
+  `pick_value.py`, `GET /draft-picks`, `meta_json.draft_picks`): each side of
+  the Trade builder can add up to 4 picks (#1-80; MLB lets clubs trade only
+  competitive balance picks, which the select's tooltip says) and cash in $M
+  (`pa`/`pb`, `ca`/`cb` in the URL).
+  - **Pick value** = what players drafted around that slot (drafts 2005-2015,
+    control observed through 2026) gave their club, priced like a prospect's
+    surplus: realized fWAR (2020 prorated) through `surplus_value` with the
+    modeled control schedule from debut, minus the slot's mean signing bonus
+    (drafts 2019-2024). Never-MLB players are 0 before the bonus. As with
+    prospect valuations, every control season from debut is charged the
+    minimum, busts included.
+  - **Smoothing.** The mean by pick is a fitted `a·pick^−b + c` (one slot has
+    ~11 players); the spread is a ±max(2, 12%) window of picks with positive
+    outcomes scaled to the curve, so the bust share stays empirical. On
+    2026-12-07: #1 $78M, #10 $28M, #35 $12.5M, #70 $5.5M.
+  - **Cash** counts at face value with no WAR. Neither picks nor cash enter
+    the payroll table. Win odds draw picks from their `dist`.
+  - **Parity.** The fixture curve (`web/fixtures/draft_picks.json`, made up,
+    no RNG) is served as-is; the parity test compares against that file, not
+    `api_parity_golden.json` (12k quantiles).
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match

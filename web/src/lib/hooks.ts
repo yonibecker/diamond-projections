@@ -60,6 +60,7 @@ export const useSignals = () => useResource("signals", () => api.signals());
 export const useAvailable = () => useResource("available", () => api.available());
 export const useFreeAgents = () => useResource("free-agents", () => api.freeAgents());
 export const useDecisions = () => useResource("decisions", () => api.decisions());
+export const useDraftPicks = () => useResource("draft-picks", () => api.draftPicks());
 export const useFilters = () => useResource("filters", () => api.filters());
 export const useMeta = () => useResource("meta", () => api.meta());
 

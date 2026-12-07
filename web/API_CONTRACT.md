@@ -418,6 +418,33 @@ no modeled season (control ends earlier), so `war` / `value_m` /
 
 ---
 
+## `GET /draft-picks`
+
+What a draft pick is worth to the club that makes it, for picks 1-80 (the
+trade builder's picks). Every number is a realized outcome of players drafted
+around that slot in `drafts` (inclusive), priced like a prospect's surplus:
+fWAR × $8M over the modeled control years from his MLB debut, minus pre-arb
+and arb pay, minus the slot's mean signing bonus in `bonus_drafts`
+(`bonus_m`). A player who never reached MLB is 0 before the bonus.
+
+```jsonc
+{
+  "drafts": [2005, 2015], "bonus_drafts": [2019, 2024], "data_through": 2026,
+  "items": [ { "pick": 35, "n": 95, "bonus_m": 2.25, "p_mlb": 0.646,
+               "surplus_m": Band, "roc_war": Band,   // realized career fWAR
+               "war_3yr": Band,                       // fWAR in the 3 seasons after the draft
+               "dist": Distribution } ]               // as on PlayerDetail
+}
+```
+
+- The mean by pick is a fitted decreasing curve (`a·pick^−b + c`); the
+  spread comes from a window of nearby picks (`n` players), with the
+  positive outcomes scaled to that mean, so the bust share stays empirical.
+- Items are in pick order. A snapshot built before 2026-12-07 has none:
+  every top-level field is `null` and `items` is `[]`.
+
+---
+
 ## `GET /filters`
 
 Option lists for the filter UI. Counts are over the full population.

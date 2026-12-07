@@ -42,6 +42,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import text
 
+from diamond_projections import pick_value as PV
 from diamond_projections import trajectory as T
 from diamond_projections import value as V
 from diamond_projections.mlb_features import HORIZON, RETIRED_GAP, classify_players
@@ -1128,6 +1129,8 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
         "data_through": inp.data_through, "n_draws": n_draws,
         "ramp": {k: list(v) for k, v in ramp.items()},
         "corrections": {k: corr_json.get(k) for k in ("prospect", "mlb")},
+        # /draft-picks: surplus value of a draft pick by slot (pick_value.py).
+        "draft_picks": _draft_picks(engine, inp.data_through),
     }
     snap_id = write_snapshot(engine, items, meta, as_of, keep_snapshots=keep_snapshots)
     t_end = time.time()
@@ -1154,6 +1157,15 @@ DATA_SOURCES = [
     ("Contracts (RosterResource)", "select max(created_at) from contracts"),
     ("Scouting grades", "select max(coalesce(updated_at, created_at)) from scouting_grades"),
 ]
+
+
+def _draft_picks(engine, data_through: int) -> dict | None:
+    try:
+        with engine.connect() as con:
+            return PV.pick_values(con, data_through)
+    except Exception:  # noqa: BLE001 - the trade page works without picks
+        logger.exception("draft pick values failed")
+        return None
 
 
 def data_freshness(engine) -> list[dict]:
