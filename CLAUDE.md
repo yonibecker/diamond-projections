@@ -263,7 +263,7 @@ snapshot. Run instructions and env vars are in the README "API" section.
     **call-up timing** tab (`lib/service.ts`): 172 days a service year,
     186-day season assumed; day ≤14 banks a full year, 15-56 likely Super Two
     (2.130), later neither.
-  - Top bar: eight links; below 1320px the data date hides, below 1100px the
+  - Top bar: eight links (nine since the track record); below 1320px the data date hides, below 1100px the
     brand shortens, below 900px the links scroll sideways.
 - **Share images (2026-11-18)** (`lib/shareCard.ts`, `ShareImage`): a "Share
   image" button on the player panel and the trade summary draws a 1200×675
@@ -370,6 +370,15 @@ snapshot. Run instructions and env vars are in the README "API" section.
     shown as an "Incentives" row. Not valued in surplus. Every page saved on
     2026-11-12 had empty lists, so the item shape is unconfirmed (strings,
     dicts by their text field, else JSON); it fills after the next re-save.
+- **Track record (2026-12-07)** (`/track-record`, nav link 9): the walk-forward
+  backtests, labelled as such (live snapshots can't be scored before the 2027
+  season ends). Static: `scripts/build_track_record.py` parses
+  `data/validation/trajectory_walk_forward.md` and `mlb_walk_forward.md` into
+  `web/src/data/track_record.json`; **rerun it after `validate-trajectory` or
+  `validate-mlb`**. Shows prospect 7-yr calibration (scatter by projected
+  bucket, stacked level), top 5% projected vs realized, 2+ WAR AUC, the
+  early-career blend vs either model, MLB next-3 by as-of year (per-season
+  corrected, plus the top 10%), and comp vs Marcel. No API change.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match

@@ -1,0 +1,1657 @@
+{
+ "generated": "2026-12-07",
+ "reports": {
+  "trajectory": "2026-11-16",
+  "mlb": "2026-11-12"
+ },
+ "prospect_calibration": [
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "buckets": [
+    {
+     "n": 2678,
+     "projected": 0.019,
+     "realized": 0.023
+    },
+    {
+     "n": 1606,
+     "projected": 0.291,
+     "realized": 0.044
+    },
+    {
+     "n": 536,
+     "projected": 0.961,
+     "realized": 0.697
+    },
+    {
+     "n": 268,
+     "projected": 2.327,
+     "realized": 1.211
+    },
+    {
+     "n": 160,
+     "projected": 4.665,
+     "realized": 4.11
+    },
+    {
+     "n": 54,
+     "projected": 7.935,
+     "realized": 8.572
+    },
+    {
+     "n": 54,
+     "projected": 12.532,
+     "realized": 13.982
+    }
+   ]
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "buckets": [
+    {
+     "n": 3355,
+     "projected": -0.002,
+     "realized": 0.025
+    },
+    {
+     "n": 2013,
+     "projected": 0.056,
+     "realized": 0.019
+    },
+    {
+     "n": 671,
+     "projected": 0.269,
+     "realized": 0.224
+    },
+    {
+     "n": 335,
+     "projected": 0.945,
+     "realized": 0.668
+    },
+    {
+     "n": 201,
+     "projected": 3.542,
+     "realized": 3.277
+    },
+    {
+     "n": 67,
+     "projected": 7.59,
+     "realized": 9.169
+    },
+    {
+     "n": 68,
+     "projected": 11.927,
+     "realized": 15.268
+    }
+   ]
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "buckets": [
+    {
+     "n": 3302,
+     "projected": -0.006,
+     "realized": 0.017
+    },
+    {
+     "n": 1982,
+     "projected": 0.042,
+     "realized": 0.037
+    },
+    {
+     "n": 660,
+     "projected": 0.257,
+     "realized": 0.235
+    },
+    {
+     "n": 330,
+     "projected": 0.916,
+     "realized": 1.219
+    },
+    {
+     "n": 198,
+     "projected": 3.164,
+     "realized": 3.362
+    },
+    {
+     "n": 66,
+     "projected": 6.639,
+     "realized": 5.13
+    },
+    {
+     "n": 67,
+     "projected": 12.381,
+     "realized": 16.343
+    }
+   ]
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "buckets": [
+    {
+     "n": 2581,
+     "projected": -0.006,
+     "realized": 0.027
+    },
+    {
+     "n": 1548,
+     "projected": 0.074,
+     "realized": 0.056
+    },
+    {
+     "n": 516,
+     "projected": 0.663,
+     "realized": 0.312
+    },
+    {
+     "n": 258,
+     "projected": 1.989,
+     "realized": 1.493
+    },
+    {
+     "n": 155,
+     "projected": 5.928,
+     "realized": 4.172
+    },
+    {
+     "n": 52,
+     "projected": 10.177,
+     "realized": 6.008
+    },
+    {
+     "n": 52,
+     "projected": 17.708,
+     "realized": 14.639
+    }
+   ]
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "buckets": [
+    {
+     "n": 2722,
+     "projected": 0.008,
+     "realized": 0.028
+    },
+    {
+     "n": 1633,
+     "projected": 0.166,
+     "realized": 0.092
+    },
+    {
+     "n": 544,
+     "projected": 0.677,
+     "realized": 0.449
+    },
+    {
+     "n": 272,
+     "projected": 1.64,
+     "realized": 0.985
+    },
+    {
+     "n": 164,
+     "projected": 3.21,
+     "realized": 2.394
+    },
+    {
+     "n": 54,
+     "projected": 5.392,
+     "realized": 5.358
+    },
+    {
+     "n": 55,
+     "projected": 9.072,
+     "realized": 10.213
+    }
+   ]
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "buckets": [
+    {
+     "n": 3330,
+     "projected": 0.0,
+     "realized": 0.031
+    },
+    {
+     "n": 1998,
+     "projected": 0.065,
+     "realized": 0.03
+    },
+    {
+     "n": 666,
+     "projected": 0.297,
+     "realized": 0.265
+    },
+    {
+     "n": 333,
+     "projected": 0.958,
+     "realized": 0.724
+    },
+    {
+     "n": 199,
+     "projected": 2.682,
+     "realized": 2.109
+    },
+    {
+     "n": 67,
+     "projected": 5.157,
+     "realized": 3.302
+    },
+    {
+     "n": 67,
+     "projected": 9.83,
+     "realized": 11.394
+    }
+   ]
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "buckets": [
+    {
+     "n": 3314,
+     "projected": -0.0,
+     "realized": 0.019
+    },
+    {
+     "n": 1988,
+     "projected": 0.076,
+     "realized": 0.037
+    },
+    {
+     "n": 663,
+     "projected": 0.334,
+     "realized": 0.322
+    },
+    {
+     "n": 331,
+     "projected": 0.95,
+     "realized": 0.798
+    },
+    {
+     "n": 199,
+     "projected": 2.342,
+     "realized": 1.823
+    },
+    {
+     "n": 66,
+     "projected": 4.569,
+     "realized": 4.631
+    },
+    {
+     "n": 67,
+     "projected": 9.169,
+     "realized": 9.886
+    }
+   ]
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "buckets": [
+    {
+     "n": 2753,
+     "projected": 0.0,
+     "realized": 0.049
+    },
+    {
+     "n": 1652,
+     "projected": 0.079,
+     "realized": 0.038
+    },
+    {
+     "n": 551,
+     "projected": 0.38,
+     "realized": 0.272
+    },
+    {
+     "n": 275,
+     "projected": 1.137,
+     "realized": 0.816
+    },
+    {
+     "n": 165,
+     "projected": 2.426,
+     "realized": 2.517
+    },
+    {
+     "n": 55,
+     "projected": 4.328,
+     "realized": 4.781
+    },
+    {
+     "n": 56,
+     "projected": 8.265,
+     "realized": 9.224
+    }
+   ]
+  }
+ ],
+ "prospect_summary": [
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 5356,
+   "rmse": 1.152,
+   "bias": 0.086,
+   "mean_pred": 0.31,
+   "mean_real": 0.225,
+   "rho": 0.123
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 268,
+   "rmse": 4.488,
+   "bias": -0.12,
+   "mean_pred": 3.394,
+   "mean_real": 3.514,
+   "rho": 0.493
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 5356,
+   "rmse": 2.424,
+   "bias": 0.15,
+   "mean_pred": 0.655,
+   "mean_real": 0.505,
+   "rho": 0.136
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 268,
+   "rmse": 8.715,
+   "bias": -0.089,
+   "mean_pred": 6.909,
+   "mean_real": 6.998,
+   "rho": 0.437
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 6710,
+   "rmse": 0.927,
+   "bias": -0.005,
+   "mean_pred": 0.164,
+   "mean_real": 0.169,
+   "rho": 0.122
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 336,
+   "rmse": 3.928,
+   "bias": -0.333,
+   "mean_pred": 2.739,
+   "mean_real": 3.073,
+   "rho": 0.435
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 6710,
+   "rmse": 2.073,
+   "bias": -0.026,
+   "mean_pred": 0.393,
+   "mean_real": 0.418,
+   "rho": 0.113
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 336,
+   "rmse": 8.335,
+   "bias": -0.832,
+   "mean_pred": 6.046,
+   "mean_real": 6.879,
+   "rho": 0.402
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 6605,
+   "rmse": 0.923,
+   "bias": -0.016,
+   "mean_pred": 0.157,
+   "mean_real": 0.173,
+   "rho": 0.128
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 331,
+   "rmse": 3.739,
+   "bias": -0.287,
+   "mean_pred": 2.699,
+   "mean_real": 2.986,
+   "rho": 0.514
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 6605,
+   "rmse": 2.117,
+   "bias": -0.054,
+   "mean_pred": 0.368,
+   "mean_real": 0.422,
+   "rho": 0.125
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 331,
+   "rmse": 7.888,
+   "bias": -0.62,
+   "mean_pred": 5.723,
+   "mean_real": 6.342,
+   "rho": 0.429
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 5162,
+   "rmse": 1.004,
+   "bias": 0.092,
+   "mean_pred": 0.278,
+   "mean_real": 0.187,
+   "rho": 0.122
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 259,
+   "rmse": 4.038,
+   "bias": 1.244,
+   "mean_pred": 4.335,
+   "mean_real": 3.09,
+   "rho": 0.444
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 5162,
+   "rmse": 2.244,
+   "bias": 0.174,
+   "mean_pred": 0.644,
+   "mean_real": 0.469,
+   "rho": 0.139
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 259,
+   "rmse": 8.401,
+   "bias": 2.505,
+   "mean_pred": 9.146,
+   "mean_real": 6.642,
+   "rho": 0.407
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 5444,
+   "rmse": 0.878,
+   "bias": 0.062,
+   "mean_pred": 0.229,
+   "mean_real": 0.167,
+   "rho": 0.158
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 273,
+   "rmse": 3.232,
+   "bias": 0.194,
+   "mean_pred": 2.48,
+   "mean_real": 2.285,
+   "rho": 0.43
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 5444,
+   "rmse": 1.82,
+   "bias": 0.081,
+   "mean_pred": 0.445,
+   "mean_real": 0.364,
+   "rho": 0.169
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 273,
+   "rmse": 6.275,
+   "bias": 0.267,
+   "mean_pred": 4.823,
+   "mean_real": 4.555,
+   "rho": 0.454
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 6660,
+   "rmse": 0.648,
+   "bias": 0.031,
+   "mean_pred": 0.154,
+   "mean_real": 0.124,
+   "rho": 0.125
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 333,
+   "rmse": 2.553,
+   "bias": 0.327,
+   "mean_pred": 2.286,
+   "mean_real": 1.958,
+   "rho": 0.487
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 6660,
+   "rmse": 1.453,
+   "bias": 0.03,
+   "mean_pred": 0.328,
+   "mean_real": 0.298,
+   "rho": 0.141
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 333,
+   "rmse": 5.439,
+   "bias": 0.401,
+   "mean_pred": 4.618,
+   "mean_real": 4.217,
+   "rho": 0.455
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 6628,
+   "rmse": 0.671,
+   "bias": 0.025,
+   "mean_pred": 0.146,
+   "mean_real": 0.121,
+   "rho": 0.138
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 332,
+   "rmse": 2.698,
+   "bias": 0.139,
+   "mean_pred": 2.1,
+   "mean_real": 1.962,
+   "rho": 0.447
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 6628,
+   "rmse": 1.513,
+   "bias": 0.019,
+   "mean_pred": 0.312,
+   "mean_real": 0.294,
+   "rho": 0.165
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 332,
+   "rmse": 5.464,
+   "bias": 0.154,
+   "mean_pred": 4.163,
+   "mean_real": 4.008,
+   "rho": 0.452
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "all holdout",
+   "n": 5507,
+   "rmse": 0.793,
+   "bias": 0.006,
+   "mean_pred": 0.148,
+   "mean_real": 0.142,
+   "rho": 0.128
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "top 5% projected",
+   "n": 276,
+   "rmse": 3.05,
+   "bias": -0.247,
+   "mean_pred": 1.95,
+   "mean_real": 2.197,
+   "rho": 0.476
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "horizon": "7-yr",
+   "cohort": "all holdout",
+   "n": 5507,
+   "rmse": 1.534,
+   "bias": -0.002,
+   "mean_pred": 0.319,
+   "mean_real": 0.321,
+   "rho": 0.128
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "horizon": "7-yr",
+   "cohort": "top 5% projected",
+   "n": 276,
+   "rmse": 5.733,
+   "bias": -0.34,
+   "mean_pred": 3.99,
+   "mean_real": 4.329,
+   "rho": 0.437
+  }
+ ],
+ "prospect_war2": [
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "n": 5356,
+   "auc": 0.902,
+   "brier": 0.035,
+   "mean_pred": 0.07,
+   "rate": 0.048
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "n": 6710,
+   "auc": 0.92,
+   "brier": 0.027,
+   "mean_pred": 0.033,
+   "rate": 0.042
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "n": 6605,
+   "auc": 0.923,
+   "brier": 0.026,
+   "mean_pred": 0.031,
+   "rate": 0.042
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "n": 5162,
+   "auc": 0.921,
+   "brier": 0.029,
+   "mean_pred": 0.044,
+   "rate": 0.047
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "n": 5444,
+   "auc": 0.869,
+   "brier": 0.035,
+   "mean_pred": 0.057,
+   "rate": 0.049
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "n": 6660,
+   "auc": 0.876,
+   "brier": 0.031,
+   "mean_pred": 0.04,
+   "rate": 0.043
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "n": 6628,
+   "auc": 0.891,
+   "brier": 0.029,
+   "mean_pred": 0.038,
+   "rate": 0.041
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "n": 5507,
+   "auc": 0.892,
+   "brier": 0.029,
+   "mean_pred": 0.035,
+   "rate": 0.044
+  }
+ ],
+ "mlb_summary": [
+  {
+   "type": "hitter",
+   "as_of": 2010,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 486,
+   "rmse": 3.147,
+   "bias": 0.092,
+   "mean_pred": 2.947,
+   "mean_real": 2.856,
+   "rho": 0.657
+  },
+  {
+   "type": "hitter",
+   "as_of": 2010,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 49,
+   "rmse": 5.202,
+   "bias": -0.313,
+   "mean_pred": 10.512,
+   "mean_real": 10.825,
+   "rho": 0.151
+  },
+  {
+   "type": "hitter",
+   "as_of": 2010,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 486,
+   "rmse": 6.336,
+   "bias": 0.964,
+   "mean_pred": 5.916,
+   "mean_real": 4.953,
+   "rho": 0.662
+  },
+  {
+   "type": "hitter",
+   "as_of": 2010,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 49,
+   "rmse": 12.653,
+   "bias": 4.247,
+   "mean_pred": 24.317,
+   "mean_real": 20.07,
+   "rho": 0.333
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 524,
+   "rmse": 3.16,
+   "bias": 0.19,
+   "mean_pred": 2.865,
+   "mean_real": 2.675,
+   "rho": 0.625
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 53,
+   "rmse": 4.463,
+   "bias": 0.812,
+   "mean_pred": 10.527,
+   "mean_real": 9.715,
+   "rho": 0.594
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 524,
+   "rmse": 7.218,
+   "bias": 0.544,
+   "mean_pred": 5.551,
+   "mean_real": 5.008,
+   "rho": 0.617
+  },
+  {
+   "type": "hitter",
+   "as_of": 2012,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 53,
+   "rmse": 12.716,
+   "bias": 2.768,
+   "mean_pred": 22.832,
+   "mean_real": 20.065,
+   "rho": 0.51
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 509,
+   "rmse": 3.069,
+   "bias": 0.148,
+   "mean_pred": 2.916,
+   "mean_real": 2.768,
+   "rho": 0.635
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 51,
+   "rmse": 5.256,
+   "bias": 1.001,
+   "mean_pred": 10.184,
+   "mean_real": 9.183,
+   "rho": 0.36
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 509,
+   "rmse": 7.455,
+   "bias": -0.188,
+   "mean_pred": 5.169,
+   "mean_real": 5.357,
+   "rho": 0.619
+  },
+  {
+   "type": "hitter",
+   "as_of": 2014,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 51,
+   "rmse": 16.157,
+   "bias": -1.918,
+   "mean_pred": 20.51,
+   "mean_real": 22.428,
+   "rho": 0.331
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 502,
+   "rmse": 3.045,
+   "bias": 0.097,
+   "mean_pred": 2.871,
+   "mean_real": 2.774,
+   "rho": 0.611
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 51,
+   "rmse": 4.343,
+   "bias": -0.464,
+   "mean_pred": 9.992,
+   "mean_real": 10.455,
+   "rho": 0.59
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 502,
+   "rmse": 7.44,
+   "bias": -0.331,
+   "mean_pred": 5.091,
+   "mean_real": 5.422,
+   "rho": 0.605
+  },
+  {
+   "type": "hitter",
+   "as_of": 2016,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 51,
+   "rmse": 14.4,
+   "bias": -3.013,
+   "mean_pred": 20.074,
+   "mean_real": 23.087,
+   "rho": 0.543
+  },
+  {
+   "type": "hitter",
+   "as_of": 2018,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 511,
+   "rmse": 3.038,
+   "bias": 0.039,
+   "mean_pred": 2.845,
+   "mean_real": 2.806,
+   "rho": 0.584
+  },
+  {
+   "type": "hitter",
+   "as_of": 2018,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 52,
+   "rmse": 4.364,
+   "bias": -0.06,
+   "mean_pred": 10.187,
+   "mean_real": 10.248,
+   "rho": 0.576
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 525,
+   "rmse": 3.297,
+   "bias": -0.103,
+   "mean_pred": 2.77,
+   "mean_real": 2.873,
+   "rho": 0.605
+  },
+  {
+   "type": "hitter",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 53,
+   "rmse": 4.992,
+   "bias": 0.229,
+   "mean_pred": 10.531,
+   "mean_real": 10.302,
+   "rho": 0.287
+  },
+  {
+   "type": "hitter",
+   "as_of": 2021,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 527,
+   "rmse": 3.098,
+   "bias": -0.309,
+   "mean_pred": 2.202,
+   "mean_real": 2.511,
+   "rho": 0.609
+  },
+  {
+   "type": "hitter",
+   "as_of": 2021,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 53,
+   "rmse": 5.937,
+   "bias": -2.306,
+   "mean_pred": 8.124,
+   "mean_real": 10.43,
+   "rho": 0.141
+  },
+  {
+   "type": "hitter",
+   "as_of": 2022,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 547,
+   "rmse": 2.998,
+   "bias": -0.101,
+   "mean_pred": 2.359,
+   "mean_real": 2.46,
+   "rho": 0.557
+  },
+  {
+   "type": "hitter",
+   "as_of": 2022,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 55,
+   "rmse": 4.488,
+   "bias": -1.009,
+   "mean_pred": 9.112,
+   "mean_real": 10.121,
+   "rho": 0.503
+  },
+  {
+   "type": "hitter",
+   "as_of": 2023,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 542,
+   "rmse": 2.975,
+   "bias": -0.076,
+   "mean_pred": 2.456,
+   "mean_real": 2.532,
+   "rho": 0.58
+  },
+  {
+   "type": "hitter",
+   "as_of": 2023,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 55,
+   "rmse": 5.126,
+   "bias": -0.157,
+   "mean_pred": 9.258,
+   "mean_real": 9.415,
+   "rho": 0.378
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2010,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 460,
+   "rmse": 2.323,
+   "bias": 0.012,
+   "mean_pred": 2.133,
+   "mean_real": 2.121,
+   "rho": 0.632
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2010,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 46,
+   "rmse": 4.242,
+   "bias": -0.029,
+   "mean_pred": 8.024,
+   "mean_real": 8.052,
+   "rho": 0.408
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2010,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 460,
+   "rmse": 6.05,
+   "bias": 0.144,
+   "mean_pred": 4.217,
+   "mean_real": 4.073,
+   "rho": 0.601
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2010,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 46,
+   "rmse": 13.824,
+   "bias": 0.264,
+   "mean_pred": 17.033,
+   "mean_real": 16.769,
+   "rho": 0.275
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 481,
+   "rmse": 2.508,
+   "bias": -0.014,
+   "mean_pred": 2.016,
+   "mean_real": 2.03,
+   "rho": 0.578
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 49,
+   "rmse": 4.881,
+   "bias": -0.549,
+   "mean_pred": 6.897,
+   "mean_real": 7.446,
+   "rho": 0.346
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 481,
+   "rmse": 5.882,
+   "bias": -0.015,
+   "mean_pred": 3.897,
+   "mean_real": 3.912,
+   "rho": 0.576
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2012,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 49,
+   "rmse": 13.15,
+   "bias": -1.208,
+   "mean_pred": 13.597,
+   "mean_real": 14.805,
+   "rho": 0.387
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 477,
+   "rmse": 2.249,
+   "bias": -0.06,
+   "mean_pred": 1.994,
+   "mean_real": 2.054,
+   "rho": 0.623
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 48,
+   "rmse": 4.487,
+   "bias": -1.088,
+   "mean_pred": 7.018,
+   "mean_real": 8.107,
+   "rho": 0.436
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 477,
+   "rmse": 5.411,
+   "bias": -0.243,
+   "mean_pred": 3.85,
+   "mean_real": 4.093,
+   "rho": 0.64
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2014,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 48,
+   "rmse": 12.827,
+   "bias": -4.167,
+   "mean_pred": 13.958,
+   "mean_real": 18.125,
+   "rho": 0.318
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 512,
+   "rmse": 2.344,
+   "bias": 0.048,
+   "mean_pred": 1.97,
+   "mean_real": 1.922,
+   "rho": 0.58
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 52,
+   "rmse": 4.731,
+   "bias": -0.337,
+   "mean_pred": 7.087,
+   "mean_real": 7.423,
+   "rho": 0.357
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "10-yr",
+   "cohort": "all",
+   "n": 512,
+   "rmse": 5.318,
+   "bias": 0.127,
+   "mean_pred": 3.789,
+   "mean_real": 3.662,
+   "rho": 0.584
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2016,
+   "horizon": "10-yr",
+   "cohort": "top 10% projected (raw)",
+   "n": 52,
+   "rmse": 11.419,
+   "bias": -0.396,
+   "mean_pred": 14.071,
+   "mean_real": 14.467,
+   "rho": 0.186
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2018,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 529,
+   "rmse": 2.712,
+   "bias": -0.059,
+   "mean_pred": 1.847,
+   "mean_real": 1.906,
+   "rho": 0.503
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2018,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 53,
+   "rmse": 4.812,
+   "bias": -0.133,
+   "mean_pred": 6.878,
+   "mean_real": 7.011,
+   "rho": 0.264
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 545,
+   "rmse": 2.573,
+   "bias": 0.005,
+   "mean_pred": 1.819,
+   "mean_real": 1.814,
+   "rho": 0.486
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2019,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 55,
+   "rmse": 4.475,
+   "bias": 0.13,
+   "mean_pred": 7.075,
+   "mean_real": 6.946,
+   "rho": 0.265
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2021,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 566,
+   "rmse": 2.14,
+   "bias": -0.072,
+   "mean_pred": 1.554,
+   "mean_real": 1.626,
+   "rho": 0.528
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2021,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 57,
+   "rmse": 3.979,
+   "bias": -0.013,
+   "mean_pred": 6.336,
+   "mean_real": 6.349,
+   "rho": 0.131
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2022,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 544,
+   "rmse": 2.206,
+   "bias": -0.035,
+   "mean_pred": 1.669,
+   "mean_real": 1.704,
+   "rho": 0.524
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2022,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 55,
+   "rmse": 4.083,
+   "bias": 0.781,
+   "mean_pred": 6.472,
+   "mean_real": 5.69,
+   "rho": 0.381
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2023,
+   "horizon": "next-3",
+   "cohort": "all",
+   "n": 549,
+   "rmse": 2.143,
+   "bias": 0.055,
+   "mean_pred": 1.68,
+   "mean_real": 1.625,
+   "rho": 0.571
+  },
+  {
+   "type": "pitcher",
+   "as_of": 2023,
+   "horizon": "next-3",
+   "cohort": "top 10% projected (raw)",
+   "n": 55,
+   "rmse": 3.984,
+   "bias": 0.259,
+   "mean_pred": 6.247,
+   "mean_real": 5.988,
+   "rho": 0.203
+  }
+ ],
+ "mlb_vs_marcel": [
+  {
+   "type": "hitter",
+   "stratum": "ALL",
+   "n": 2098,
+   "comp_rmse": 3.01,
+   "marcel_rmse": 3.17,
+   "comp_rho": 0.593,
+   "marcel_rho": 0.578,
+   "coverage": 0.84
+  },
+  {
+   "type": "hitter",
+   "stratum": "age \u226425",
+   "n": 600,
+   "comp_rmse": 3.74,
+   "marcel_rmse": 3.75,
+   "comp_rho": 0.568,
+   "marcel_rho": 0.559,
+   "coverage": 0.83
+  },
+  {
+   "type": "hitter",
+   "stratum": "age 26-29",
+   "n": 822,
+   "comp_rmse": 2.88,
+   "marcel_rmse": 2.96,
+   "comp_rho": 0.637,
+   "marcel_rho": 0.622,
+   "coverage": 0.85
+  },
+  {
+   "type": "hitter",
+   "stratum": "age 30-33",
+   "n": 485,
+   "comp_rmse": 2.59,
+   "marcel_rmse": 2.91,
+   "comp_rho": 0.469,
+   "marcel_rho": 0.464,
+   "coverage": 0.82
+  },
+  {
+   "type": "hitter",
+   "stratum": "age 34",
+   "n": 191,
+   "comp_rmse": 1.73,
+   "marcel_rmse": 2.62,
+   "comp_rho": 0.289,
+   "marcel_rho": 0.317,
+   "coverage": 0.84
+  },
+  {
+   "type": "hitter",
+   "stratum": "pos C",
+   "n": 329,
+   "comp_rmse": 2.51,
+   "marcel_rmse": 2.82,
+   "comp_rho": 0.576,
+   "marcel_rho": 0.586,
+   "coverage": 0.84
+  },
+  {
+   "type": "hitter",
+   "stratum": "pos CI",
+   "n": 498,
+   "comp_rmse": 3.25,
+   "marcel_rmse": 3.43,
+   "comp_rho": 0.552,
+   "marcel_rho": 0.526,
+   "coverage": 0.82
+  },
+  {
+   "type": "hitter",
+   "stratum": "pos DH",
+   "n": 59,
+   "comp_rmse": 3.65,
+   "marcel_rmse": 3.75,
+   "comp_rho": 0.69,
+   "marcel_rho": 0.7,
+   "coverage": 0.85
+  },
+  {
+   "type": "hitter",
+   "stratum": "pos MI",
+   "n": 549,
+   "comp_rmse": 2.96,
+   "marcel_rmse": 3.05,
+   "comp_rho": 0.63,
+   "marcel_rho": 0.606,
+   "coverage": 0.85
+  },
+  {
+   "type": "hitter",
+   "stratum": "pos OF",
+   "n": 663,
+   "comp_rmse": 3.02,
+   "marcel_rmse": 3.18,
+   "comp_rho": 0.583,
+   "marcel_rho": 0.568,
+   "coverage": 0.85
+  },
+  {
+   "type": "pitcher",
+   "stratum": "ALL",
+   "n": 2082,
+   "comp_rmse": 2.31,
+   "marcel_rmse": 2.49,
+   "comp_rho": 0.537,
+   "marcel_rho": 0.521,
+   "coverage": 0.82
+  },
+  {
+   "type": "pitcher",
+   "stratum": "age \u226425",
+   "n": 508,
+   "comp_rmse": 2.89,
+   "marcel_rmse": 2.99,
+   "comp_rho": 0.538,
+   "marcel_rho": 0.527,
+   "coverage": 0.81
+  },
+  {
+   "type": "pitcher",
+   "stratum": "age 26-29",
+   "n": 928,
+   "comp_rmse": 2.17,
+   "marcel_rmse": 2.31,
+   "comp_rho": 0.542,
+   "marcel_rho": 0.522,
+   "coverage": 0.84
+  },
+  {
+   "type": "pitcher",
+   "stratum": "age 30-33",
+   "n": 442,
+   "comp_rmse": 2.09,
+   "marcel_rmse": 2.29,
+   "comp_rho": 0.488,
+   "marcel_rho": 0.486,
+   "coverage": 0.8
+  },
+  {
+   "type": "pitcher",
+   "stratum": "age 34",
+   "n": 204,
+   "comp_rmse": 1.66,
+   "marcel_rmse": 2.36,
+   "comp_rho": 0.423,
+   "marcel_rho": 0.429,
+   "coverage": 0.83
+  },
+  {
+   "type": "pitcher",
+   "stratum": "pos RP",
+   "n": 1224,
+   "comp_rmse": 1.5,
+   "marcel_rmse": 1.63,
+   "comp_rho": 0.36,
+   "marcel_rho": 0.336,
+   "coverage": 0.81
+  },
+  {
+   "type": "pitcher",
+   "stratum": "pos SP",
+   "n": 858,
+   "comp_rmse": 3.12,
+   "marcel_rmse": 3.36,
+   "comp_rho": 0.6,
+   "marcel_rho": 0.58,
+   "coverage": 0.83
+  }
+ ],
+ "gray_zone": [
+  {
+   "type": "hitter",
+   "source": "prospect only",
+   "n": 1552,
+   "rmse": 3.471,
+   "bias": 0.003,
+   "mean_pred": 2.379,
+   "mean_real": 2.376,
+   "rho": 0.477
+  },
+  {
+   "type": "hitter",
+   "source": "MLB only",
+   "n": 1552,
+   "rmse": 3.009,
+   "bias": 0.168,
+   "mean_pred": 2.544,
+   "mean_real": 2.376,
+   "rho": 0.545
+  },
+  {
+   "type": "hitter",
+   "source": "blend",
+   "n": 1552,
+   "rmse": 2.991,
+   "bias": 0.094,
+   "mean_pred": 2.471,
+   "mean_real": 2.376,
+   "rho": 0.553
+  },
+  {
+   "type": "pitcher",
+   "source": "prospect only",
+   "n": 2065,
+   "rmse": 2.27,
+   "bias": 0.024,
+   "mean_pred": 1.317,
+   "mean_real": 1.293,
+   "rho": 0.449
+  },
+  {
+   "type": "pitcher",
+   "source": "MLB only",
+   "n": 2065,
+   "rmse": 2.056,
+   "bias": 0.093,
+   "mean_pred": 1.386,
+   "mean_real": 1.293,
+   "rho": 0.496
+  },
+  {
+   "type": "pitcher",
+   "source": "blend",
+   "n": 2065,
+   "rmse": 2.048,
+   "bias": 0.067,
+   "mean_pred": 1.361,
+   "mean_real": 1.293,
+   "rho": 0.504
+  }
+ ]
+}
