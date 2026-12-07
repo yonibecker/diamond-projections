@@ -484,3 +484,41 @@ def test_signals_parity(client):
 
 def test_available_parity(client):
     assert client.get("/v1/available").json() == GOLDEN["available"]
+
+
+def test_decisions_parity(client):
+    assert client.get("/v1/decisions").json() == GOLDEN["decisions"]
+
+
+def test_decision_rows_calls_and_margins():
+    from diamond_projections.api.store import decision_rows
+
+    def player(pid, options, by_season, status="guaranteed"):
+        from diamond_projections.api.store import ROW_KEYS
+
+        row = {k: None for k in ROW_KEYS}
+        row.update(id=pid, name=pid, contract_status=status, contract={"options": options},
+                   surplus={"by_season": by_season})
+        return row
+
+    seasons = [
+        {"season": 2028, "status": "club_option", "decision": "declined", "war": 1.0, "value_m": 8.0, "cost_m": 4.0},
+        {"season": 2027, "status": "arb", "decision": "non-tendered", "war": 0.2, "value_m": 1.6, "cost_m": 2.0},
+    ]
+    ps = [
+        player("m1", ["2028 club option $25.0M ($4.0M buyout)", "2029 club option $26.0M", "2026 club option $9.0M"],
+               seasons, status="arb"),
+        player("m2", ["2028 player option $20.0M", "2027 opt-out"],
+               [{"season": 2028, "status": "player_option", "decision": "exercised", "war": 1.0,
+                 "value_m": 8.0, "cost_m": 20.0}]),
+    ]
+    rows = {(r["id"], r["season"], r["kind"]): r for r in decision_rows(ps, 2027)}
+    assert set(rows) == {("m1", 2028, "club_option"), ("m1", 2029, "club_option"), ("m1", 2027, "arb"),
+                         ("m2", 2028, "player_option"), ("m2", 2027, "opt_out")}
+    club = rows[("m1", 2028, "club_option")]
+    assert (club["call"], club["salary_m"], club["buyout_m"], club["margin_m"]) == ("declined", 25.0, 4.0, -17.0)
+    assert rows[("m1", 2029, "club_option")]["call"] == "moot"
+    assert rows[("m1", 2027, "arb")]["margin_m"] == -0.4
+    assert rows[("m2", 2028, "player_option")]["margin_m"] == 12.0  # salary − value: he opts in
+    assert rows[("m2", 2027, "opt_out")]["call"] == "walks"
+    assert decision_rows(ps, None) == []

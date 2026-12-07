@@ -550,3 +550,25 @@ export interface AvailableResponse {
   since: string;
   items: AvailableRow[];
 }
+
+/** GET /decisions: one row per contract decision. */
+export interface DecisionRow extends RankingRow {
+  season: number;
+  kind: "club_option" | "player_option" | "mutual_option" | "vesting_option" | "opt_out" | "arb";
+  /** The surplus model's call on mean WAR: exercised / declined / moot (control already ended), stays / walks, controlled / non-tendered. */
+  call: string;
+  war: number | null;
+  value_m: number | null;
+  /** Option salary, the season's salary for opt-outs, or the expected arb salary. */
+  salary_m: number | null;
+  buyout_m: number | null;
+  /** Distance from flipping the call, from the deciding side's view, $M. */
+  margin_m: number | null;
+}
+
+export interface DecisionsResponse {
+  next_season: number | null;
+  war_dollar_rate_m: number;
+  /** Sorted by season, then id, then kind. */
+  items: DecisionRow[];
+}

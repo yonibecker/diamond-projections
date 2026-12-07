@@ -15620,6 +15620,376 @@
    }
   ]
  },
+ "decisions": {
+  "next_season": 2027,
+  "war_dollar_rate_m": 8,
+  "items": [
+   {
+    "id": "fx-0045",
+    "name": "Haruto Lachance",
+    "position": "C",
+    "player_type": "hitter",
+    "age": 36.6,
+    "org": "MIA",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 13,
+     "days": 128,
+     "decimal": 13.744,
+     "display": "13.128"
+    },
+    "ranks": {
+     "roc_war": 137,
+     "war_3yr": 99,
+     "surplus": 127
+    },
+    "rank_delta": -5,
+    "roc_war": {
+     "p10": 0.6,
+     "p50": 1.3,
+     "p90": 2.5,
+     "mean": 1.5
+    },
+    "war_3yr": {
+     "p10": 0.6,
+     "p50": 1.3,
+     "p90": 2.2,
+     "mean": 1.4
+    },
+    "surplus_m": {
+     "p10": -6.8,
+     "p50": -2.8,
+     "p90": 2,
+     "mean": -2.5
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/146.svg",
+    "season": 2028,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 8.9,
+    "buyout_m": 0,
+    "margin_m": null
+   },
+   {
+    "id": "fx-0137",
+    "name": "Yeison Lindqvist",
+    "position": "2B",
+    "player_type": "hitter",
+    "age": 37.3,
+    "org": "LAD",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 12,
+     "days": 37,
+     "decimal": 12.215,
+     "display": "12.037"
+    },
+    "ranks": {
+     "roc_war": 150,
+     "war_3yr": 143,
+     "surplus": 130
+    },
+    "rank_delta": -6,
+    "roc_war": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0.3,
+     "mean": 0.1
+    },
+    "war_3yr": {
+     "p10": 0,
+     "p50": 0,
+     "p90": 0.3,
+     "mean": 0.1
+    },
+    "surplus_m": {
+     "p10": -5.7,
+     "p50": -5.7,
+     "p90": -3.8,
+     "mean": -5.2
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/119.svg",
+    "season": 2028,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 5.1,
+    "buyout_m": 0,
+    "margin_m": null
+   },
+   {
+    "id": "fx-0097",
+    "name": "Bennett Núñez",
+    "position": "SP",
+    "player_type": "pitcher",
+    "age": 33.4,
+    "org": "LAA",
+    "level": "MLB",
+    "status": "vet",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 11,
+     "days": 153,
+     "decimal": 11.89,
+     "display": "11.153"
+    },
+    "ranks": {
+     "roc_war": 98,
+     "war_3yr": 35,
+     "surplus": 138
+    },
+    "rank_delta": -4,
+    "roc_war": {
+     "p10": 1.9,
+     "p50": 6.1,
+     "p90": 10,
+     "mean": 6.2
+    },
+    "war_3yr": {
+     "p10": 1.9,
+     "p50": 5.1,
+     "p90": 8.3,
+     "mean": 5.2
+    },
+    "surplus_m": {
+     "p10": -39.6,
+     "p50": -20.2,
+     "p90": 0.5,
+     "mean": -19.6
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/108.svg",
+    "season": 2029,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 23.9,
+    "buyout_m": 0,
+    "margin_m": null
+   },
+   {
+    "id": "fx-0082",
+    "name": "Aaron Halvorsen",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 30.7,
+    "org": "HOU",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 5,
+     "days": 155,
+     "decimal": 5.901,
+     "display": "5.155"
+    },
+    "ranks": {
+     "roc_war": 108,
+     "war_3yr": 46,
+     "surplus": 114
+    },
+    "rank_delta": -2,
+    "roc_war": {
+     "p10": 2.8,
+     "p50": 5.1,
+     "p90": 8.4,
+     "mean": 5.3
+    },
+    "war_3yr": {
+     "p10": 2.1,
+     "p50": 3.7,
+     "p90": 5.9,
+     "mean": 3.9
+    },
+    "surplus_m": {
+     "p10": -15.9,
+     "p50": 1.1,
+     "p90": 23.6,
+     "mean": 2.4
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/117.svg",
+    "season": 2032,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 6.7,
+    "buyout_m": 0,
+    "margin_m": null
+   },
+   {
+    "id": "fx-0020",
+    "name": "Cole Mejía",
+    "position": "RP",
+    "player_type": "pitcher",
+    "age": 23.7,
+    "org": "SEA",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 1,
+     "days": 150,
+     "decimal": 1.872,
+     "display": "1.150"
+    },
+    "ranks": {
+     "roc_war": 74,
+     "war_3yr": 64,
+     "surplus": 105
+    },
+    "rank_delta": -1,
+    "roc_war": {
+     "p10": 5.5,
+     "p50": 8.8,
+     "p90": 14.5,
+     "mean": 9.6
+    },
+    "war_3yr": {
+     "p10": 1.4,
+     "p50": 2.5,
+     "p90": 4,
+     "mean": 2.7
+    },
+    "surplus_m": {
+     "p10": -15.4,
+     "p50": 2.4,
+     "p90": 30.3,
+     "mean": 5.4
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/136.svg",
+    "season": 2033,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 6.3,
+    "buyout_m": 0,
+    "margin_m": null
+   },
+   {
+    "id": "fx-0130",
+    "name": "Andrés Valdés",
+    "position": "SS",
+    "player_type": "hitter",
+    "age": 28.7,
+    "org": "ATL",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 3,
+     "days": 46,
+     "decimal": 3.267,
+     "display": "3.046"
+    },
+    "ranks": {
+     "roc_war": 123,
+     "war_3yr": 83,
+     "surplus": 134
+    },
+    "rank_delta": 1,
+    "roc_war": {
+     "p10": 1.9,
+     "p50": 3.2,
+     "p90": 4.9,
+     "mean": 3.4
+    },
+    "war_3yr": {
+     "p10": 1.1,
+     "p50": 1.8,
+     "p90": 2.8,
+     "mean": 1.9
+    },
+    "surplus_m": {
+     "p10": -23.4,
+     "p50": -13.5,
+     "p90": -0.7,
+     "mean": -12.3
+    },
+    "model_source": "mlb",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/144.svg",
+    "season": 2034,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 4.9,
+    "buyout_m": 0,
+    "margin_m": null
+   },
+   {
+    "id": "fx-0078",
+    "name": "Min-jun Cordero",
+    "position": "CF",
+    "player_type": "hitter",
+    "age": 24,
+    "org": "HOU",
+    "level": "MLB",
+    "status": "mlb",
+    "contract_status": "guaranteed",
+    "service_time": {
+     "years": 0,
+     "days": 129,
+     "decimal": 0.75,
+     "display": "0.129"
+    },
+    "ranks": {
+     "roc_war": 97,
+     "war_3yr": 78,
+     "surplus": 116
+    },
+    "rank_delta": -3,
+    "roc_war": {
+     "p10": 3.6,
+     "p50": 5.7,
+     "p90": 9.7,
+     "mean": 6.2
+    },
+    "war_3yr": {
+     "p10": 1.1,
+     "p50": 2,
+     "p90": 3.4,
+     "mean": 2.1
+    },
+    "surplus_m": {
+     "p10": -16.1,
+     "p50": -2,
+     "p90": 24.6,
+     "mean": 1.6
+    },
+    "model_source": "blend",
+    "headshot_url": null,
+    "org_logo_url": "https://www.mlbstatic.com/team-logos/117.svg",
+    "season": 2035,
+    "kind": "club_option",
+    "call": "moot",
+    "war": null,
+    "value_m": null,
+    "salary_m": 4.5,
+    "buyout_m": 0,
+    "margin_m": null
+   }
+  ]
+ },
  "available": {
   "since": "2026-10-13",
   "items": []

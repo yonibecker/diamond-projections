@@ -7,6 +7,7 @@
 import type {
   ApiError,
   AvailableResponse,
+  DecisionsResponse,
   CompsResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -118,6 +119,10 @@ export const api = {
   signals(): Promise<SignalsResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.signals(data));
     return http(`/signals`);
+  },
+  decisions(): Promise<DecisionsResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.decisions(data));
+    return http(`/decisions`);
   },
   available(): Promise<AvailableResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.available(data));

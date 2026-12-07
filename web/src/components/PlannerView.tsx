@@ -10,6 +10,7 @@ import { seasonCost } from "@/lib/trade";
 import type { FreeAgentRow, Position, RankingRow } from "@/lib/types";
 import { fmtMoney, fmtWar } from "@/lib/format";
 import { Avatar, NumberInput } from "./bits";
+import { GAMES, standings } from "@/lib/standings";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
 
@@ -121,6 +122,8 @@ function AddSearch({
   );
 }
 
+const record = (w: number) => `${Math.round(w)}–${GAMES - Math.round(w)}`;
+
 /** Offseason planner: a club's roster with moves applied, and what they do to WAR and payroll. */
 export function PlannerView() {
   const sp = useSearchParams();
@@ -165,6 +168,17 @@ export function PlannerView() {
     removed.reduce((a, r) => a + r.war_3yr.mean, 0) +
     acquired.reduce((a, p) => a + p.war_3yr.mean, 0) +
     signings.reduce((a, s) => a + s.row.war_by_season.slice(0, 3).reduce((x, y) => x + y, 0), 0);
+
+  // Projected record and playoff odds, now and with the plan (other clubs unchanged).
+  const warDelta = sum(pos.after) - sum(pos.before);
+  const outlook = useMemo(() => {
+    if (!league || !org) return null;
+    const now = standings(league.items).find((t) => t.org === org);
+    const plan = standings(
+      league.items.map((t) => (t.org === org ? { ...t, roster_war_next: t.roster_war_next + warDelta } : t)),
+    ).find((t) => t.org === org);
+    return now && plan ? { now, plan } : null;
+  }, [league, org, warDelta]);
 
   // Luxury-tax payroll by season, before and after.
   const payroll = seasons.map((season) => {
@@ -433,6 +447,20 @@ export function PlannerView() {
                   <div className="b">{lux != null && payroll[0] ? `${payroll[0].after > lux ? "over" : "under"} $${lux}M` : ""}</div>
                 </div>
               </div>
+
+              {outlook && (
+                <p className="ext-verdict" style={{ fontSize: 12.5 }}>
+                  Projected record <strong>{record(outlook.plan.wins)}</strong>, playoff odds{" "}
+                  <strong>{Math.round(outlook.plan.p_playoffs * 100)}%</strong>
+                  {Math.abs(warDelta) > 0.05 && (
+                    <span className="dim">
+                      {" "}
+                      (now {record(outlook.now.wins)}, {Math.round(outlook.now.p_playoffs * 100)}%)
+                    </span>
+                  )}
+                  . <span className="dim">Other clubs as they stand; see Teams → Projected standings.</span>
+                </p>
+              )}
 
               <div className="section-title">
                 {first} WAR by position <span className="aside">after moves · league median</span>

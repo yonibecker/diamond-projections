@@ -76,6 +76,7 @@ const out = {
   team: Object.fromEntries(fx.teams(data).items.map((t) => [t.org, fx.team(data, t.org)])),
   free_agents: fx.freeAgents(data),
   signals: fx.signals(data),
+  decisions: fx.decisions(data),
   available: fx.available(data),
   history: Object.fromEntries(data.players.slice(0, 5).map((p) => [p.id, fx.history(data, p.id)])),
 };

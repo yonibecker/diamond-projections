@@ -1047,3 +1047,21 @@ input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); ou
 }
 .trade-hits { max-height: min(360px, 50vh); overflow-y: auto; }
 .trade-hits button.active { background: var(--bg-elev-2); }
+.filters select.team-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+@media (max-width: 640px) {
+  table.grid.decisions th:nth-child(2), table.grid.decisions td:nth-child(2),
+  table.grid.decisions th:nth-child(5), table.grid.decisions td:nth-child(5) { display: none; }
+}
+.standings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.standings td .sub { display: block; font-size: 10.5px; color: var(--fg-mute); }
+@media (max-width: 1100px) { .standings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 700px) { .standings { grid-template-columns: minmax(0, 1fr); } }
+ul.pkg { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+ul.pkg .tag {
+  margin-left: 6px; padding: 0 5px; border-radius: 4px; font-size: 10px;
+  background: var(--accent-dim); color: var(--fg);
+}
+.filters a.sort-btn { text-decoration: none; display: inline-flex; align-items: center; }
+@media (max-width: 640px) {
+  table.grid.finder th:nth-child(3), table.grid.finder td:nth-child(3) { display: none; }
+}

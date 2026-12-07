@@ -281,7 +281,29 @@ snapshot. Run instructions and env vars are in the README "API" section.
   ARIA comboboxes with arrow keys (`lib/useCombo.ts`); number fields can be
   cleared while typing (`NumberInput`); the team tab and free-agent view and
   type live in the URL (`lib/urlState.ts`); dates follow the viewer's locale.
-- **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available` and `history` as
+- **Fourth round (2026-12-06)** (`RESPONSE_REVISION` 7):
+  - **Decisions** (`/decisions`, `GET /decisions`, `store.decision_rows`):
+    every remaining club / player / mutual / vesting option and opt-out
+    league-wide (salary and buyout parsed from `contract.options`), plus next
+    season's close arbitration calls (the non-tender rule). The call is the
+    surplus model's own decision for that season; `margin_m` is value − salary
+    when the club decides, salary − value when the player does. Options with no
+    modeled season are `moot` (control ends earlier) and hidden in the UI. The
+    2027 options and non-tenders had already been decided by the snapshot date,
+    so the list starts with 2027 arb and 2028 options.
+  - **Projected standings** (Teams → "Projected standings", `lib/standings.ts`):
+    wins = 81 + roster next-season WAR − the league average (centred, because
+    unsigned free agents' WAR is on no roster); division and playoff odds from
+    10,000 seeded seasons with wins ~ Normal(projection, 8). The Planner shows
+    the projected record and playoff odds with the plan.
+  - **Trade finder** (`/trade/finder`, `lib/finder.ts`): for a club and a
+    position (default: its biggest gap vs the league median), controlled players
+    elsewhere who beat its best there by next-3 WAR, each with the cheapest fair
+    package (1-3 of the club's 40 most valuable roster players and prospects;
+    surplus ≥ the target's and ≤ 25% + $3M over; fewer players, prospects and
+    the partner's three biggest gaps preferred). Targets with negative surplus
+    cost nothing. "Open in Trade" fills the builder.
+- **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
   exactly.
