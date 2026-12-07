@@ -7,7 +7,7 @@ import type { HistoryResponse, PlayerDetail } from "@/lib/types";
 import { useComps, useHistory, useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
 import { playerCard, slug } from "@/lib/shareCard";
 import { ShareImage } from "./ShareImage";
-import { fmtDate, fmtEra, fmtMoney, fmtWar } from "@/lib/format";
+import { fmtDate, fmtEra, fmtMoney, fmtOptions, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { Avatar, OrgLabel, StatusChip } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
@@ -280,6 +280,14 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
                   <dt>Latest move</dt>
                   <dd title="From MLB's transactions feed. A move newer than the saved contract data also updates the org and contract status.">
                     <time dateTime={p.latest_move.date}>{fmtDate(p.latest_move.date)}</time>: {p.latest_move.description}
+                  </dd>
+                </>
+              )}
+              {p.options && (
+                <>
+                  <dt>40-man</dt>
+                  <dd title="Option years: a season with 20+ days on optional assignment (MLB transactions since 2010). A fourth option year isn't modeled.">
+                    {fmtOptions(p.options)}
                   </dd>
                 </>
               )}

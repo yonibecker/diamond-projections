@@ -410,6 +410,22 @@ class Inputs:
         self.moves = latest_moves(tx)
         from diamond_projections.transaction_ingest import availability
         self.available = availability(tx)
+        # Minor-league options (every optional assignment since 2010) and the
+        # current 40-man rosters; both empty before their tables exist.
+        from diamond_projections.transaction_ingest import option_years
+        try:
+            otx = pd.read_sql(
+                "select tx_id, mlbam_id, date, effective_date, type_code from transactions "
+                "where mlbam_id in (select mlbam_id from transactions where type_code = 'OPT')",
+                engine)
+        except Exception:  # noqa: BLE001 — table absent before the migration
+            otx = pd.DataFrame()
+        self.option_years = option_years(otx)
+        try:
+            r40 = pd.read_sql("select mlbam_id, org from roster_40man", engine)
+        except Exception:  # noqa: BLE001 — table absent before the migration
+            r40 = pd.DataFrame(columns=["mlbam_id", "org"])
+        self.forty_man = {int(m): o for m, o in zip(r40["mlbam_id"], r40["org"])}
         self.seasons = pd.read_sql(
             "select id, player_id, year, level, league, team, org, position, updated_at from seasons "
             f"where year >= {data_through - 6}", engine)
@@ -1050,10 +1066,21 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         # QO before isn't known.
         "qo_eligible": (qo_one_club(inp, mlbam) if contract_status == "free_agent" else None),
         "dist": dist_summary(S.sum(axis=1), S[:, :3].sum(axis=1), sur_samples),
+        # 40-man membership and minor-league options; null without roster data.
+        "options": _options_block(inp, mlbam, service),
     }
     return {"row": row, "detail_extra": detail_extra, "past": past, "projected": projected,
             "comps": comps, "comps_k": comps_k, "player_id": pid, "mlbam": mlbam,
             "comp_source": comp_src, "routing": rec["routing"]}
+
+
+def _options_block(inp: "Inputs", mlbam, service_years) -> dict | None:
+    from diamond_projections.transaction_ingest import options_summary
+    if not inp.forty_man:
+        return None
+    mid = int(mlbam) if mlbam is not None else None
+    return options_summary(inp.option_years.get(mid, []) if mid is not None else [],
+                           mid in inp.forty_man, service_years)
 
 
 def rank_population(items: list[dict]) -> None:

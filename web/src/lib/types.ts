@@ -238,6 +238,8 @@ export interface PlayerDetail extends RankingRow {
   rule5_eligible_season?: number | null;
   /** Outcome distributions (trade win probability). Absent in older snapshots. */
   dist?: Distribution;
+  /** 40-man and options; null without roster data, absent in older snapshots. */
+  options?: PlayerOptions | null;
   /** Latest unresolved designation / release / FA election. Absent in older snapshots. */
   availability?: Availability | null;
   last_org?: string | null;
@@ -400,6 +402,8 @@ export interface TeamSummary {
   war_next_by_pos: Partial<Record<Position, number>>;
   /** Expected salary and luxury-tax charge, next 5 seasons, $M. */
   payroll: PayrollSeason[];
+  /** Ranked players on the club's 40-man roster; null without roster data. */
+  forty_man_count: number | null;
 }
 
 export interface PayrollSeason {
@@ -435,6 +439,23 @@ export interface TeamResponse {
   rule5: Rule5Row[];
   /** Expected cost by season for every player with a paid season. */
   payroll_rows: PayrollRow[];
+  /** 40-man roster: out of options first, then fewest left; 5+ years of service last. */
+  forty_man: FortyManRow[];
+}
+
+export interface FortyManRow extends RosterRow {
+  options: PlayerOptions;
+}
+
+/** 40-man membership and minor-league options (StatsAPI rosters and transactions). */
+export interface PlayerOptions {
+  on_40man: boolean;
+  /** Seasons he used an option (20+ days on optional assignment), since 2010. */
+  used: number[];
+  /** Option years left of 3 (a 4th option year isn't modeled). */
+  left: number;
+  /** False with 5+ years of service: he must consent to an option. */
+  optionable: boolean;
 }
 
 export interface NonTenderRow extends RankingRow {

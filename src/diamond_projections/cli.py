@@ -581,6 +581,13 @@ def ingest_transactions_cmd(since):
     c = ingest_transactions(engine, start=since.date() if since else None)
     click.echo(f"Transactions {c['start']}..{c['end']}: {c['rows']} rows "
                f"({c['affiliated']} involving an MLB organization)")
+    # Current 40-man rosters (options, team pages). Non-fatal: the snapshot
+    # falls back to inferring 40-man membership.
+    from diamond_projections.transaction_ingest import ingest_40man
+    try:
+        click.echo(f"40-man rosters: {ingest_40man(engine)} players")
+    except Exception as e:  # noqa: BLE001
+        click.echo(f"40-man rosters skipped: {e}", err=True)
 
 
 @cli.command("contracts-stale")

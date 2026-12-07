@@ -397,6 +397,16 @@ for (let i = kinds.length - 1; i > 0; i--) {
 const built = kinds.map((k, i) => makePlayer(i, k));
 const players = built.map((b) => b.detail);
 
+// 40-man and options, from the index (no RNG, so nothing else shifts):
+// everyone under club control, plus every third AAA prospect.
+players.forEach((p, i) => {
+  const on40 = ["pre_arb", "arb", "guaranteed"].includes(p.contract_status) || (p.level === "AAA" && i % 3 === 0);
+  const optionable = p.service_time.decimal < 5;
+  const nUsed = on40 && optionable ? i % 4 : 0;
+  const used = Array.from({ length: nUsed }, (_, k) => 2026 - nUsed + 1 + k);
+  p.options = { on_40man: on40, used, left: 3 - used.length, optionable };
+});
+
 // Ranks over the full population, desc by mean, ties by roc_war mean then id.
 const rankBy = (key) => {
   const sorted = [...players].sort(

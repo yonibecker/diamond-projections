@@ -253,3 +253,123 @@ def _add_stint(out: dict, mid: int, start, end) -> None:
     days = (hi - lo).days
     if days > 0:
         out[(mid, y)] = out.get((mid, y), 0.0) + days
+
+
+# ---------------------------------------------------------------------------
+# Minor-league options and the 40-man roster (2026-12-07)
+# ---------------------------------------------------------------------------
+
+OPTION_YEARS = 3
+# An option year is used in a season with 20+ days on optional assignment.
+OPTION_DAYS_USED = 20
+# Players with 5+ years of MLB service can refuse an optional assignment.
+OPTION_CONSENT_SERVICE = 5.0
+# Moves that end an optional assignment (back to MLB, or off the 40-man).
+_OPTION_END = {"CU", "SE", "CP", "PUR", "DES", "REL", "CLW", "OUT", "RET", "DFA", "SFA"}
+
+
+def option_years(tx: pd.DataFrame) -> dict[int, list[int]]:
+    """Seasons each player used a minor-league option, from transactions.
+
+    An optional assignment starts at an "optioned" move (StatsAPI ``OPT``)
+    and ends at the player's next recall, selection, designation, release,
+    claim, outright, retirement or free-agency move, or at season's end
+    (Mar 20-Oct 1 counted, as for IL days). A season with ``OPTION_DAYS_USED``
+    or more such days uses one of his ``OPTION_YEARS``. Not modeled: the
+    fourth option some players get, and options used before the feed starts
+    (2010). A trade while optioned doesn't end the assignment.
+    """
+    if tx.empty:
+        return {}
+    d = tx[tx["type_code"].isin(_OPTION_END | {"OPT"})].copy()
+    d["day"] = pd.to_datetime(d["effective_date"].fillna(d["date"]))
+    d = d.sort_values(["mlbam_id", "day", "tx_id"])
+    out: dict[int, list[int]] = {}
+    for mid, g in d.groupby("mlbam_id", sort=False):
+        if not (g["type_code"] == "OPT").any():
+            continue
+        days: dict[tuple[int, int], float] = {}
+        start = None
+        for r in g.itertuples(index=False):
+            if r.type_code == "OPT":
+                if start is None:
+                    start = r.day
+            elif start is not None:
+                _add_option_days(days, int(mid), start, r.day)
+                start = None
+        if start is not None:
+            _add_option_days(days, int(mid), start, None)
+        used = sorted(y for (_, y), v in days.items() if v >= OPTION_DAYS_USED)
+        if used:
+            out[int(mid)] = used
+    return out
+
+
+def _add_option_days(out: dict, mid: int, start, end) -> None:
+    """Like ``_add_stint``, but an assignment can run across seasons (an
+    option in September that is never recalled carries into next year)."""
+    last = (end.year if end is not None else start.year)
+    for y in range(start.year, last + 1):
+        lo = max(start, pd.Timestamp(y, *_SEASON_START))
+        hi = pd.Timestamp(y, *_SEASON_END)
+        if end is not None:
+            hi = min(hi, end)
+        if hi > lo:
+            out[(mid, y)] = out.get((mid, y), 0.0) + (hi - lo).days
+
+
+def options_summary(used: list[int], on_40man: bool, service_years: float | None) -> dict:
+    """Detail-panel block: who can be sent down without waivers."""
+    left = max(0, OPTION_YEARS - len(used))
+    return {
+        "on_40man": on_40man,
+        "used": used,
+        "left": left,
+        # False: 5+ years of service, so he must consent to an option.
+        "optionable": (service_years or 0.0) < OPTION_CONSENT_SERVICE,
+    }
+
+
+def fetch_40man(client: httpx.Client) -> list[dict]:
+    """Current 40-man roster of every MLB club (``/teams/{id}/roster``)."""
+    from diamond_projections.snapshot import NAME_TO_ABBR
+
+    r = client.get(f"{_BASE}/teams", params={"sportId": 1})
+    r.raise_for_status()
+    rows = []
+    for t in r.json()["teams"]:
+        org = NAME_TO_ABBR.get(t["name"])
+        if org is None:
+            continue
+        rr = client.get(f"{_BASE}/teams/{t['id']}/roster", params={"rosterType": "40Man"})
+        rr.raise_for_status()
+        for e in rr.json().get("roster", []):
+            pid = (e.get("person") or {}).get("id")
+            if pid:
+                rows.append({"mlbam_id": pid, "org": org,
+                             "status_code": (e.get("status") or {}).get("code"),
+                             "position": (e.get("position") or {}).get("abbreviation")})
+    return rows
+
+
+def ingest_40man(engine, client: httpx.Client | None = None, today: date | None = None) -> int:
+    """Replace ``roster_40man`` with today's 40-man rosters; → rows written."""
+    from diamond_projections.models import Roster40Man
+
+    own = client is None
+    client = client or httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0), headers=_HEADERS,
+                                    follow_redirects=True)
+    try:
+        rows = fetch_40man(client)
+    finally:
+        if own:
+            client.close()
+    if len({r["org"] for r in rows}) < 30:
+        raise RuntimeError(f"40-man rosters for only {len({r['org'] for r in rows})} clubs")
+    as_of = today or date.today()
+    rows = list({r["mlbam_id"]: {**r, "as_of": as_of} for r in rows}.values())
+    with engine.begin() as conn:
+        conn.execute(Roster40Man.__table__.delete())
+        conn.execute(Roster40Man.__table__.insert(), rows)
+    logger.info("40-man rosters: %d players", len(rows))
+    return len(rows)

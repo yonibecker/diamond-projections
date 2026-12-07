@@ -10,6 +10,7 @@ import type {
   DecisionRow,
   DecisionsResponse,
   DraftPicksResponse,
+  FortyManRow,
   AvailableResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -266,6 +267,7 @@ function summary(data: FixtureData, org: string, orgPlayers: PlayerDetail[], sea
     top_prospect: f.length ? { id: f[0].id, name: f[0].name, roc_war_mean: f[0].roc_war.mean } : null,
     war_next_by_pos: byPosition(roster, (id) => warNext(data, id, season)),
     payroll: payroll(players, season),
+    forty_man_count: players.some((p) => p.options != null) ? players.filter(on40Man).length : null,
   };
 }
 
@@ -296,7 +298,18 @@ export function team(data: FixtureData, org: string): TeamResponse {
     non_tender: nonTender(roster.map(({ p }) => p), season),
     rule5: rule5(players, season),
     payroll_rows: payrollRows(players, season),
+    forty_man: fortyMan(data, players, season),
   };
+}
+
+/** 40-man with options: out of options first, then fewest left; 5+ years of service last. */
+function fortyMan(data: FixtureData, players: PlayerDetail[], season: number | null): FortyManRow[] {
+  const key = (p: PlayerDetail) => (p.options!.optionable ? p.options!.left : 9);
+  return players
+    .filter((p) => p.options?.on_40man)
+    .map((p) => ({ p, w: warNext(data, p.id, season) }))
+    .sort((a, b) => key(a.p) - key(b.p) || b.w - a.w || byId(a.p, b.p))
+    .map(({ p, w }) => ({ ...toRow(p), war_next: roundTo(w, 2), options: p.options! }));
 }
 
 function nonTender(roster: PlayerDetail[], season: number | null): NonTenderRow[] {
@@ -327,8 +340,12 @@ function rule5(players: PlayerDetail[], season: number | null): Rule5Row[] {
     .map((p) => ({ ...toRow(p), rule5_eligible_season: p.rule5_eligible_season!, newly_eligible: p.rule5_eligible_season === draft }));
 }
 
-/** Payroll pages list only part of a 40-man roster: MLB service or a 40-man add also counts. */
+/**
+ * The StatsAPI 40-man roster when the snapshot has it. Older snapshots: payroll
+ * pages list only part of a 40-man roster, so MLB service or a 40-man add also counts.
+ */
 function on40Man(p: PlayerDetail): boolean {
+  if (p.options != null) return p.options.on_40man;
   if (p.service_time.decimal > 0 || p.level === "MLB") return true;
   const move = (p.latest_move?.description ?? "").toLowerCase();
   return move.includes("selected the contract") || move.includes("40-man");

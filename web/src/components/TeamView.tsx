@@ -6,7 +6,7 @@ import { useUrlParam } from "@/lib/urlState";
 import { useParams } from "next/navigation";
 import { api } from "@/lib/api";
 import { useFreeAgents, useResource, useTeam, useTeams } from "@/lib/hooks";
-import type { Position, RankingRow, RosterRow, TeamResponse, TeamsResponse } from "@/lib/types";
+import type { FortyManRow, Position, RankingRow, RosterRow, TeamResponse, TeamsResponse } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { fmtMoney, fmtWar } from "@/lib/format";
 import { Avatar } from "./bits";
@@ -135,8 +135,63 @@ function RosterTab({ data }: { data: TeamResponse }) {
         ) : (
           <p className="dim">No arb-eligible player is close to the line.</p>
         )}
+        {data.summary.forty_man_count != null && <FortyMan data={data} />}
       </section>
     </div>
+  );
+}
+
+const optionsCell = (o: FortyManRow["options"]) =>
+  !o.optionable ? (
+    <span className="dim" title="5+ years of MLB service: he must consent to an option">Consent</span>
+  ) : o.left === 0 ? (
+    <span className="surplus-neg">Out</span>
+  ) : (
+    `${o.left} left`
+  );
+
+/** The 40-man roster with options, out of options first. */
+function FortyMan({ data }: { data: TeamResponse }) {
+  const n = data.summary.forty_man_count ?? 0;
+  const out = data.forty_man.filter((r) => r.options.optionable && r.options.left === 0).length;
+  return (
+    <>
+      <h2 className="section-title" style={{ marginTop: 24 }}>
+        40-man roster{" "}
+        <span className={`aside${n >= 40 ? " surplus-neg" : ""}`}>
+          {n} of 40{n >= 40 ? " · full" : ` · ${40 - n} open`}
+          {out > 0 ? ` · ${out} out of options` : ""}
+        </span>
+      </h2>
+      <p className="note" style={{ marginTop: 0 }}>
+        A player out of options can&rsquo;t be sent to the minors without clearing waivers. An option year is a season
+        with 20+ days on optional assignment (MLB transactions since 2010); a fourth option year isn&rsquo;t modeled.
+      </p>
+      <div className="grid-wrap">
+        <table className="grid">
+          <thead>
+            <tr>
+              <th scope="col">Player</th>
+              <th scope="col">Pos</th>
+              <th scope="col">Options</th>
+              <th scope="col">Used</th>
+              <th scope="col" className="num" title={`Mean projected fWAR in ${data.next_season}`}>WAR</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.forty_man.map((r) => (
+              <tr key={r.id}>
+                <td><PlayerCell r={r} /></td>
+                <td className="dim">{r.position}</td>
+                <td>{optionsCell(r.options)}</td>
+                <td className="dim mono">{r.options.used.length ? r.options.used.join(", ") : "—"}</td>
+                <td className="num">{fmtWar(r.war_next)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 

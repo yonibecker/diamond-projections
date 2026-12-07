@@ -52,3 +52,12 @@ export function niceStep(range: number, target = 4): number {
 /** A calendar date ("2026-11-15") in the viewer's locale; noon avoids a timezone day shift. */
 export const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" }) =>
   new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, opts);
+
+/** "1 option left (used 2023, 2024)", "Out of options", or the consent note. */
+export function fmtOptions(o: { on_40man: boolean; used: number[]; left: number; optionable: boolean }): string {
+  if (!o.on_40man) return "Not on the 40-man roster";
+  if (!o.optionable) return "On the 40-man · 5+ years of service: he can refuse an option";
+  const used = o.used.length ? ` (used ${o.used.join(", ")})` : "";
+  if (o.left === 0) return `On the 40-man · out of options${used}`;
+  return `On the 40-man · ${o.left} option${o.left === 1 ? "" : "s"} left${used}`;
+}
