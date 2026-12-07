@@ -288,6 +288,14 @@ export function TradeView() {
       <TopBar />
       <div className="filters">
         <span className="filter-label">Trade</span>
+        <div className="sort-group" style={{ marginLeft: 0 }}>
+          <span className="sort-btn active" aria-current="page">
+            Builder
+          </span>
+          <Link href={state.team.a ? `/trade/finder?team=${state.team.a}` : "/trade/finder"} className="sort-btn">
+            Finder
+          </Link>
+        </div>
         <span className="filter-note" style={{ marginLeft: 0 }}>
           Each team receives what the other sends. Totals add expected values; ranges are per player.
         </span>

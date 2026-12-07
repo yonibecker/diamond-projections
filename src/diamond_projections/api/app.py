@@ -124,8 +124,8 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 # an old body don't get a 304 for it (2: headshot/logo URLs, data dates;
 # 3: Band.mean, rankings sorted by mean; 4: /teams, player history;
 # 5: payroll, non-tenders, Rule 5, /free-agents, detail by_season + dist;
-# 6: /signals, /available, FA last_org + qo_eligible).
-RESPONSE_REVISION = 6
+# 6: /signals, /available, FA last_org + qo_eligible; 7: /decisions).
+RESPONSE_REVISION = 7
 
 
 def _etag(snap: store.Snapshot) -> str:
@@ -281,6 +281,13 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
         with Session(engine) as s:
             snap = store.current_snapshot(s)
             body = store.signals(s, snap.id)
+        return _cached(request, snap, body)
+
+    @v1.get("/decisions")
+    def decisions(request: Request):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            body = store.decisions(s, snap.id)
         return _cached(request, snap, body)
 
     @v1.get("/available")

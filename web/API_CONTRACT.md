@@ -394,6 +394,28 @@ resolved since (claim, outright, signing, trade, selection), dated within
 `/free-agents` rows also carry `last_org` (the club he left, from that
 move) and `qo_eligible` (one club all last season; null when unknown).
 
+## `GET /decisions`
+
+Contract decisions league-wide: every remaining club / player / mutual /
+vesting option and opt-out on an org player (from `contract.options`), plus
+next season's arbitration players the model non-tenders or whose expected
+salary is ≥80% of their expected value. Sorted by season, then `id`, then
+`kind`.
+
+```jsonc
+{
+  "next_season": 2027, "war_dollar_rate_m": 8.0,
+  "items": [ { /* RankingRow */, "season": 2028, "kind": "club_option",   // player_option | mutual_option | vesting_option | opt_out | arb
+               "call": "declined",      // exercised | declined | moot | stays | walks | controlled | non-tendered
+               "war": 1.2, "value_m": 9.6, "salary_m": 25.0, "buyout_m": 10.0,
+               "margin_m": -15.4 } ]    // value − salary (club decides) or salary − value (player decides)
+}
+```
+
+`call` is the surplus model's decision on that season's mean WAR. `moot`:
+no modeled season (control ends earlier), so `war` / `value_m` /
+`margin_m` are null. Opt-outs carry that season's salary and no buyout.
+
 ---
 
 ## `GET /filters`

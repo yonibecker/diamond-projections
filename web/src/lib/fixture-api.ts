@@ -7,6 +7,8 @@
  */
 import type {
   CompsResponse,
+  DecisionRow,
+  DecisionsResponse,
   AvailableResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -343,6 +345,72 @@ function payrollRows(players: PlayerDetail[], season: number | null): PayrollRow
   }
   const first = String(season);
   return rows.sort((a, b) => (b.seasons[first]?.cost_m ?? 0) - (a.seasons[first]?.cost_m ?? 0) || byId(a, b));
+}
+
+const OPTION_RE = /^(\d{4}) (club|player|mutual|vesting) option \$([\d.]+)M(?: \(\$([\d.]+)M buyout\))?$/;
+const OPT_OUT_RE = /^(\d{4}) opt-out$/;
+
+/** Contract decisions league-wide (see the Python `store.decision_rows`). */
+export function decisions(data: FixtureData): DecisionsResponse {
+  const season = nextSeason(data);
+  const items: DecisionRow[] = [];
+  if (season !== null) {
+    for (const p of data.players.filter((x) => x.org).sort(byId)) {
+      const by = new Map(seasonsOf(p).map((b) => [b.season, b]));
+      for (const text of p.contract?.options ?? []) {
+        let yr: number, kind: string, salary: number | null, buyout: number | null;
+        const m = OPTION_RE.exec(text);
+        if (m) {
+          [yr, kind, salary, buyout] = [Number(m[1]), m[2], Number(m[3]), Number(m[4] ?? 0)];
+        } else {
+          const o = OPT_OUT_RE.exec(text);
+          if (!o) continue;
+          yr = Number(o[1]);
+          kind = "opt_out";
+          buyout = null;
+          salary = by.get(yr)?.cost_m ?? null;
+        }
+        if (yr < season) continue;
+        const b = by.get(yr);
+        const call = kind === "opt_out" ? (b ? "stays" : "walks") : (b?.decision ?? "moot");
+        const value = b ? b.value_m : null;
+        const margin =
+          value !== null && salary !== null
+            ? roundTo(kind === "player" || kind === "opt_out" ? salary - value : value - salary)
+            : null;
+        items.push({
+          ...toRow(p),
+          season: yr,
+          kind: (kind === "opt_out" ? "opt_out" : `${kind}_option`) as DecisionRow["kind"],
+          call,
+          war: b ? b.war : null,
+          value_m: value,
+          salary_m: salary,
+          buyout_m: buyout,
+          margin_m: margin,
+        });
+      }
+      const b = by.get(season);
+      if (ROSTER_CONTRACTS.includes(p.contract_status) && b && b.status === "arb") {
+        const thin = b.value_m <= 0 || b.cost_m >= NON_TENDER_COST_SHARE * b.value_m;
+        if (b.decision === "non-tendered" || thin)
+          items.push({
+            ...toRow(p),
+            season,
+            kind: "arb",
+            call: b.decision,
+            war: b.war,
+            value_m: b.value_m,
+            salary_m: b.cost_m,
+            buyout_m: null,
+            margin_m: roundTo(b.value_m - b.cost_m),
+          });
+      }
+    }
+  }
+  const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  items.sort((a, b) => a.season - b.season || cmp(a.id, b.id) || cmp(a.kind, b.kind));
+  return { next_season: season, war_dollar_rate_m: WAR_RATE_M, items };
 }
 
 export function freeAgents(data: FixtureData): FreeAgentsResponse {

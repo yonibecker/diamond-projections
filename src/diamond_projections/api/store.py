@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -552,6 +553,72 @@ def _payroll_rows(players: list[dict], season: int | None) -> list[dict]:
     first = str(season)
     rows.sort(key=lambda r: (-(r["seasons"].get(first) or {}).get("cost_m", 0.0), r["id"]))
     return rows
+
+
+# "2028 club option $25.0M ($10.0M buyout)", "2030 opt-out" (contract.options).
+_OPTION_RE = re.compile(
+    r"^(\d{4}) (club|player|mutual|vesting) option \$([\d.]+)M(?: \(\$([\d.]+)M buyout\))?$")
+_OPT_OUT_RE = re.compile(r"^(\d{4}) opt-out$")
+
+
+def decision_rows(players: list[dict], season: int | None) -> list[dict]:
+    """Contract decisions league-wide: every remaining club / player / mutual /
+    vesting option and opt-out, plus next season's arbitration players the
+    model non-tenders or who are close to it (``_non_tender``'s rule).
+
+    ``call`` is the surplus model's decision for that season (on mean WAR):
+    exercised / declined / moot for options, stays / walks for opt-outs, controlled /
+    non-tendered for arb. ``margin_m`` is how far the call is from flipping,
+    from the deciding side's view: value − salary for club, vesting and
+    mutual options and arb (the club decides), salary − value for player
+    options and opt-outs (the player decides)."""
+    if season is None:
+        return []
+    out = []
+    for p in sorted(players, key=lambda x: x["id"]):
+        by = {b["season"]: b for b in _seasons(p)}
+        for text in (p.get("contract") or {}).get("options") or []:
+            m = _OPTION_RE.match(text)
+            if m:
+                yr, kind = int(m.group(1)), m.group(2)
+                salary, buyout = float(m.group(3)), float(m.group(4) or 0.0)
+            else:
+                m = _OPT_OUT_RE.match(text)
+                if not m:
+                    continue
+                yr, kind, buyout = int(m.group(1)), "opt_out", None
+                salary = by[yr]["cost_m"] if yr in by else None
+            if yr < season:
+                continue
+            b = by.get(yr)
+            if kind == "opt_out":
+                call = "stays" if b is not None else "walks"
+            else:
+                # No modeled season: control ended earlier (an earlier option
+                # declined, a walk, or the projection ends), so this one is moot.
+                call = b["decision"] if b is not None else "moot"
+            value = b["value_m"] if b is not None else None
+            margin = None
+            if value is not None and salary is not None:
+                margin = _r1(salary - value) if kind in ("player", "opt_out") else _r1(value - salary)
+            out.append({**_row(p), "season": yr, "kind": kind if kind == "opt_out" else f"{kind}_option",
+                        "call": call, "war": None if b is None else b["war"], "value_m": value,
+                        "salary_m": salary, "buyout_m": buyout, "margin_m": margin})
+        b = by.get(season)
+        if p["contract_status"] in ROSTER_CONTRACTS and b is not None and b["status"] == "arb":
+            thin = b["value_m"] <= 0 or b["cost_m"] >= NON_TENDER_COST_SHARE * b["value_m"]
+            if b["decision"] == "non-tendered" or thin:
+                out.append({**_row(p), "season": season, "kind": "arb", "call": b["decision"], "war": b["war"],
+                            "value_m": b["value_m"], "salary_m": b["cost_m"], "buyout_m": None,
+                            "margin_m": _r1(b["value_m"] - b["cost_m"])})
+    out.sort(key=lambda r: (r["season"], r["id"], r["kind"]))
+    return out
+
+
+def decisions(s: Session, snapshot_id: int) -> dict:
+    players = _org_rows(s, snapshot_id)
+    season, _ = _next_season_means(s, snapshot_id, [])
+    return {"next_season": season, "war_dollar_rate_m": WAR_RATE_M, "items": decision_rows(players, season)}
 
 
 def free_agents(s: Session, snapshot_id: int) -> dict:
