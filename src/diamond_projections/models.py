@@ -468,6 +468,8 @@ class Contract(Base):
     # payroll note when the deal defers money, else null.
     cbt_hit = Column(Float)
     deferral_note = Column(String)
+    # FG's incentive terms (2026-12-07), one line; not valued in surplus.
+    incentive_note = Column(String)
     source = Column(String)
     as_of = Column(Date)
 
@@ -737,3 +739,17 @@ class PlayerComp(Base):
     outcome_censored = Column(Boolean, nullable=False)
     similarity = Column(Float, nullable=False)
     weight = Column(Float, nullable=False)
+
+
+class Roster40Man(Base):
+    """Current 40-man rosters from MLB StatsAPI (2026-12-07), replaced whole
+    at each ``ingest-transactions``. Drives the options block and the team
+    page's 40-man count."""
+
+    __tablename__ = "roster_40man"
+
+    mlbam_id = Column(Integer, primary_key=True, autoincrement=False)
+    org = Column(String, nullable=False)
+    status_code = Column(String)  # "A" active, "D60" 60-day IL, ...
+    position = Column(String)
+    as_of = Column(Date, nullable=False)

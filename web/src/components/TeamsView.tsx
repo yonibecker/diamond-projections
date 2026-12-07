@@ -98,6 +98,9 @@ export function TeamsView() {
                   {th("surplus_m", "Surplus", "Every org player: summed mean surplus value, $M")}
                   {th("farm_roc_war", "Farm WAR", "Top 30 prospects: summed mean rest-of-career fWAR")}
                   {th("farm_surplus_m", "Farm surplus", "Top 30 prospects: summed mean surplus value, $M")}
+                  <th scope="col" className="num" title="Ranked players on the 40-man roster (MLB StatsAPI)">
+                    40-man
+                  </th>
                   <th scope="col">Top prospect</th>
                 </tr>
               </thead>
@@ -118,6 +121,9 @@ export function TeamsView() {
                     {cell(t, "surplus_m", fmtMoney(t.surplus_m), t.surplus_m >= 0 ? "surplus-pos" : "surplus-neg")}
                     {cell(t, "farm_roc_war", fmtWar(t.farm_roc_war))}
                     {cell(t, "farm_surplus_m", fmtMoney(t.farm_surplus_m), t.farm_surplus_m >= 0 ? "surplus-pos" : "surplus-neg")}
+                    <td className={`num${(t.forty_man_count ?? 0) >= 40 ? " surplus-neg" : ""}`}>
+                      {t.forty_man_count ?? "—"}
+                    </td>
                     <td className="dim">
                       {t.top_prospect ? (
                         <Link href={`/?player=${t.top_prospect.id}`}>

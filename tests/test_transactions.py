@@ -81,3 +81,29 @@ def test_mlb_il_days_from_placements_and_activations():
     assert il[7] == 50          # Apr 4 -> May 24; the 60-day transfer continues the stint
     assert il[8] == 30          # open stint runs to season's end (Oct 1)
     assert 9 not in il.index
+
+
+def _otx(rows):
+    df = pd.DataFrame([_tx(i, d, m, c, "") for i, (d, m, c) in enumerate(rows)])
+    df["effective_date"] = None
+    return df
+
+
+def test_option_years_needs_20_days_and_spans_seasons():
+    tx = _otx([
+        ("2023-04-26", 1, "OPT"), ("2023-06-02", 1, "CU"),   # 37 days: used
+        ("2024-05-01", 1, "OPT"), ("2024-05-05", 1, "CU"),   # 4 days ...
+        ("2024-09-20", 1, "OPT"),                            # + 11 = 15 in 2024: not used
+        ("2025-04-25", 1, "CU"),                             # ... + 36 in 2025: 2025 used
+        ("2022-06-01", 2, "SE"), ("2022-06-10", 2, "OPT"), ("2022-08-01", 2, "OUT"),
+        ("2021-05-01", 3, "CU"),                             # never optioned
+    ])
+    assert TI.option_years(tx) == {1: [2023, 2025], 2: [2022]}
+    assert TI.option_years(pd.DataFrame()) == {}
+
+
+def test_options_summary():
+    o = TI.options_summary([2023, 2024], True, 2.4)
+    assert o == {"on_40man": True, "used": [2023, 2024], "left": 1, "optionable": True}
+    assert TI.options_summary([2019, 2020, 2021, 2022], True, 3.0)["left"] == 0
+    assert TI.options_summary([], True, 5.2)["optionable"] is False

@@ -155,6 +155,7 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `fa_eligible_season` | int \| null | null if already a free agent. |
 | `options` | string[] | e.g. `["2029 club option $18M"]`. |
 | `deferrals` | string \| null | FG's description of deferred money, e.g. "$68 million deferred annually, to be paid 10 years after the contract year". null when none; absent in older snapshots. |
+| `incentives` | string \| null | FG's incentive terms, one line ("; "-joined). Listed only; surplus doesn't count them. Absent in older snapshots. |
 | `guaranteed_remaining_pv_m` | number \| null | Present value of the remaining guarantee (the luxury-tax valuation of the deferrals). Set only for deals with deferrals; surplus uses it as the cost. `guaranteed_remaining_m` and `aav_m` stay nominal. |
 
 `SurplusBreakdown`:
@@ -179,6 +180,12 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 - `rule5_eligible_season`: first December Rule 5 draft (approximate).
 - `dist`: `{roc, war3, surplus_m}`, each 50 evenly spaced quantiles
   (1%..99%) of the simulated outcomes.
+- `options` (2026-12-07): `{on_40man, used, left, optionable}` or null when
+  the snapshot has no 40-man data. `on_40man` is MLB StatsAPI's current
+  40-man roster. `used` lists the seasons with 20+ days on optional
+  assignment (transactions since 2010); `left` = 3 − used, floored at 0 (no
+  fourth option year). `optionable` is false with 5+ years of service (he
+  must consent).
 
 ---
 
@@ -292,7 +299,8 @@ excluded), sorted by `name`. Totals add means, so they are expected values.
       "farm_surplus_m": 168.0,        //   … their summed surplus_m.mean
       "top_prospect": { "id": "m…", "name": "Dax Kilby", "roc_war_mean": 7.8 },  // or null
       "war_next_by_pos": { "C": 2.0, "SP": 13.5, ... },  // roster's next_season WAR by primary position
-      "payroll": [ { "season": 2027, "cost_m": 260.2, "cbt_m": 256.8 }, ... ]  // next 5 seasons
+      "payroll": [ { "season": 2027, "cost_m": 260.2, "cbt_m": 256.8 }, ... ],  // next 5 seasons
+      "forty_man_count": 38           // org players with options.on_40man; null without 40-man data
     }
   ],
   "cbt_thresholds_m": [244, 264, 284, 304]   // 2026 luxury-tax tiers, carried forward
@@ -323,16 +331,21 @@ One club's page: its `/teams` summary, projected roster and top prospects.
   "non_tender": [ { /* RankingRow */, "next": { "war": 0.7, "value_m": 5.6, "cost_m": 4.5, "decision": "controlled" } } ],
   "rule5": [ { /* RankingRow */, "rule5_eligible_season": 2025, "newly_eligible": false } ],
   "payroll_rows": [ { "id": "m…", "name": "…", "position": "LF", "contract_status": "guaranteed",
-                      "seasons": { "2027": { "cost_m": 42.5, "cbt_m": 44.75, "status": "guaranteed", "decision": "guaranteed" } } } ]
+                      "seasons": { "2027": { "cost_m": 42.5, "cbt_m": 44.75, "status": "guaranteed", "decision": "guaranteed" } } } ],
+  "forty_man": [ { /* RankingRow */, "war_next": 1.2, "options": { /* as on PlayerDetail */ } } ]
 }
 ```
 
 - `non_tender`: roster players whose `next_season` row is an arb year with
   `decision` "non-tendered", or `cost_m` ≥ 0.8 × `value_m`. Worst margin
   (value − cost) first.
-- `rule5`: players with `contract_status` minor_league, not protected (no
-  MLB service, `level` not MLB, latest move not a 40-man selection), and
+- `rule5`: players with `contract_status` minor_league, not protected, and
   `rule5_eligible_season` ≤ `next_season` − 1. Top 25 by `roc_war.mean`.
+  Protected = `options.on_40man`; in snapshots without `options`: MLB
+  service, `level` MLB, or a 40-man selection as the latest move.
+- `forty_man`: org players with `options.on_40man`. Out of options first
+  (`left` 0 and `optionable`), then by `left` ascending, then `war_next`
+  desc, then `id`; players who aren't `optionable` last.
 - `payroll_rows`: every org player with a paid season in the next 5, by
   next-season cost desc.
 
@@ -350,11 +363,22 @@ MLB free agents (`contract_status` free_agent, `status` mlb or vet), by
   "items": [
     { /* RankingRow */,
       "war_by_season": [3.7, 3.1, 2.4, 1.9, 1.5, 1.1],          // mean WAR, first 6 seasons
-      "fair_contracts": [ { "years": 1, "war": 3.7, "aav_m": 29.6 }, ... ]  // Σ WAR × rate / years (WAR floored at 0)
+      "fair_contracts": [ { "years": 1, "war": 3.7, "aav_m": 29.6 }, ... ],  // Σ WAR × rate / years (WAR floored at 0)
+      "market": { "wwar": 3.19, "aav_m": 23.7 }   // or null (below min_wwar, or no model)
     }
-  ]
+  ],
+  "market_model": { "n_deals": 70, "first_seasons": [2019, 2027], "min_wwar": 0.5,
+                    "intercept_m": 8.54, "per_war_m": 4.75 }   // or null
 }
 ```
+
+`market` (2026-12-07) is what free agents with his recent production have
+signed for: `aav_m = intercept_m + per_war_m × wwar`, where `wwar` is his
+5/4/3-weighted fWAR over the last three seasons (2020 prorated). The curve is
+fit on the free-agent deals on the saved payroll pages, i.e. deals still
+running into 2027 (deferred money at present value), with `wwar ≥ min_wwar`.
+No length is estimated: those pages miss every deal that already ended, so
+lengths in the sample run long.
 
 `war_next` is the player's mean WAR in `next_season` (0 when not projected),
 rounded half-up to 2 decimals. Rows carry `headshot_url` / `org_logo_url`
@@ -392,7 +416,13 @@ resolved since (claim, outright, signing, trade, selection), dated within
 ```
 
 `/free-agents` rows also carry `last_org` (the club he left, from that
-move) and `qo_eligible` (one club all last season; null when unknown).
+move), `qo_eligible` (one club all last season and never received a QO;
+null when unknown) and `qo_history` (below).
+
+`qo_history` (also in `PlayerDetail`, 2026-12-07): every qualifying offer the
+player received, oldest first, as `{ "offseason": 2026, "club": "SEA",
+"decision": "rejected" }`. `offseason` is the season just ended. Empty when
+none; absent in older snapshots.
 
 ## `GET /decisions`
 

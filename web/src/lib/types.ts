@@ -173,6 +173,8 @@ export interface Contract {
    * snapshots.
    */
   deferrals?: string | null;
+  /** FG's incentive terms, as listed; not valued in surplus. */
+  incentives?: string | null;
   /**
    * Present value of the remaining guarantee, $M, for deals that defer
    * money (luxury-tax valuation). Surplus uses it as the cost. Otherwise null.
@@ -238,10 +240,23 @@ export interface PlayerDetail extends RankingRow {
   rule5_eligible_season?: number | null;
   /** Outcome distributions (trade win probability). Absent in older snapshots. */
   dist?: Distribution;
+  /** Free agents: estimated market AAV (null otherwise or below the sample's range). */
+  market?: MarketEstimate | null;
+  /** 40-man and options; null without roster data, absent in older snapshots. */
+  options?: PlayerOptions | null;
   /** Latest unresolved designation / release / FA election. Absent in older snapshots. */
   availability?: Availability | null;
   last_org?: string | null;
   qo_eligible?: boolean | null;
+  /** Qualifying offers received, oldest first. Absent in older snapshots. */
+  qo_history?: QualifyingOffer[];
+}
+
+export interface QualifyingOffer {
+  /** Season just ended when the offer was made (Nov 2026 → 2026). */
+  offseason: number;
+  club: string;
+  decision: "accepted" | "rejected";
 }
 
 export interface ModelView {
@@ -400,6 +415,8 @@ export interface TeamSummary {
   war_next_by_pos: Partial<Record<Position, number>>;
   /** Expected salary and luxury-tax charge, next 5 seasons, $M. */
   payroll: PayrollSeason[];
+  /** Ranked players on the club's 40-man roster; null without roster data. */
+  forty_man_count: number | null;
 }
 
 export interface PayrollSeason {
@@ -435,6 +452,23 @@ export interface TeamResponse {
   rule5: Rule5Row[];
   /** Expected cost by season for every player with a paid season. */
   payroll_rows: PayrollRow[];
+  /** 40-man roster: out of options first, then fewest left; 5+ years of service last. */
+  forty_man: FortyManRow[];
+}
+
+export interface FortyManRow extends RosterRow {
+  options: PlayerOptions;
+}
+
+/** 40-man membership and minor-league options (StatsAPI rosters and transactions). */
+export interface PlayerOptions {
+  on_40man: boolean;
+  /** Seasons he used an option (20+ days on optional assignment), since 2010. */
+  used: number[];
+  /** Option years left of 3 (a 4th option year isn't modeled). */
+  left: number;
+  /** False with 5+ years of service: he must consent to an option. */
+  optionable: boolean;
 }
 
 export interface NonTenderRow extends RankingRow {
@@ -482,16 +516,38 @@ export interface FreeAgentRow extends RankingRow {
   war_by_season: number[];
   /** Club he left (from his release / free-agency election), or null. */
   last_org?: string | null;
-  /** One club all last season (a QO requirement); null if unknown. */
+  /** One club all last season and no QO before (QO requirements); null if unknown. */
   qo_eligible?: boolean | null;
+  qo_history?: QualifyingOffer[];
   /** For 1..6 years: summed mean WAR and the AAV at the flat $/WAR. */
   fair_contracts: { years: number; war: number; aav_m: number }[];
+  /** Estimated market AAV from recent free-agent deals; null below the sample's range. */
+  market?: MarketEstimate | null;
+}
+
+export interface MarketEstimate {
+  /** 5/4/3-weighted fWAR of the last three seasons (the model's input). */
+  wwar: number;
+  aav_m: number;
+}
+
+/** AAV = intercept_m + per_war_m × wWAR, fit on recent free-agent deals. */
+export interface MarketModel {
+  n_deals: number;
+  /** First and last starting seasons of those deals. */
+  first_seasons: [number, number];
+  /** No estimate below this weighted WAR. */
+  min_wwar: number;
+  intercept_m: number;
+  per_war_m: number;
 }
 
 export interface FreeAgentsResponse {
   first_season: number | null;
   war_dollar_rate_m: number;
   items: FreeAgentRow[];
+  /** Null without enough deals to fit (or in older snapshots). */
+  market_model?: MarketModel | null;
 }
 
 /* ---------------- History ---------------- */

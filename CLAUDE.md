@@ -253,7 +253,7 @@ snapshot. Run instructions and env vars are in the README "API" section.
     with one club all season (`qo_eligible`: no "N Tms" FG line) and a
     `last_org`; one projected season's value vs an editable QO amount
     (default $22.0M). Offer if value ≥ QO, borderline at 85-100%. Prior QOs
-    aren't tracked.
+    are tracked since 2026-12-07 (below).
   - **Free-agent fits** (team page, Needs & targets): for the three biggest
     gaps, the best free agents at that position and whether a fair 3-yr AAV
     fits under the club's tax room.
@@ -263,7 +263,7 @@ snapshot. Run instructions and env vars are in the README "API" section.
     **call-up timing** tab (`lib/service.ts`): 172 days a service year,
     186-day season assumed; day ≤14 banks a full year, 15-56 likely Super Two
     (2.130), later neither.
-  - Top bar: eight links; below 1320px the data date hides, below 1100px the
+  - Top bar: eight links (nine since the track record); below 1320px the data date hides, below 1100px the
     brand shortens, below 900px the links scroll sideways.
 - **Share images (2026-11-18)** (`lib/shareCard.ts`, `ShareImage`): a "Share
   image" button on the player panel and the trade summary draws a 1200×675
@@ -324,6 +324,61 @@ snapshot. Run instructions and env vars are in the README "API" section.
   - **Parity.** The fixture curve (`web/fixtures/draft_picks.json`, made up,
     no RNG) is served as-is; the parity test compares against that file, not
     `api_parity_golden.json` (12k quantiles).
+- **Options and the 40-man (2026-12-07)** (`RESPONSE_REVISION` 9; Alembic
+  `a8c0e2f4b6d9`):
+  - `roster_40man`: MLB StatsAPI `/teams/{id}/roster?rosterType=40Man` for
+    the 30 clubs, replaced whole by `ingest-transactions` (non-fatal; it
+    refuses a pull with fewer than 30 clubs).
+  - `transaction_ingest.option_years`: an option year is a season with 20+
+    days on optional assignment, from an `OPT` move to the next recall,
+    selection, DFA, release, claim, outright or season's end (Mar 20-Oct 1;
+    a September option carries into the next season). Transactions start in
+    2010, and the fourth option year isn't modeled.
+  - `detail_json.options` = {on_40man, used, left, optionable}; optionable is
+    false at 5+ years of service. The panel shows a "40-man" row; the team
+    Roster tab lists the 40-man, out of options first; Teams has a 40-man
+    column (`forty_man_count`, counted over the ranked population, so a
+    roster player missing from it isn't counted).
+  - The Rule 5 list now treats `options.on_40man` as protected; snapshots
+    without it keep the old guess (MLB service, MLB level, 40-man add).
+- **Market AAV for free agents (2026-12-07)** (`RESPONSE_REVISION` 10;
+  `market.py`, `detail_json.market`, `/free-agents` `market` + `market_model`):
+  - Fit at snapshot time on FanGraphs "Free Agent" contracts on the saved
+    payroll pages (70 deals with wWAR ≥ 0.5 on 2026-12-07): AAV = $8.54M +
+    $4.75M × wWAR, where wWAR is the 5/4/3-weighted fWAR of the three
+    seasons before the deal (LOO RMSE $7.1M; adding age, a square term or an
+    isotonic fit didn't help). Deferred deals use the CBT hit.
+  - **No length model.** The pages hold only deals running into 2027, so each
+    start year is missing its short deals (2026 starts all 2+ years, none
+    1-year). A length fit came out long (a 0.7-wWAR 28-year-old at 4 years),
+    so the panel compares market AAV with the fair AAV at each length.
+  - Below 0.5 wWAR there is no estimate (9 deals, median $1.8M).
+  - The fixture curve is `web/fixtures/market.json`, not `meta.json`: the
+    `/meta` parity test compares that file exactly.
+- **QO history and incentives (2026-12-07)** (`RESPONSE_REVISION` 11;
+  Alembic `b9d1f3a5c7e0`):
+  - `data/reference/qualifying_offers.csv`: every QO 2012-2026 (165 offers,
+    20 accepted), hand-compiled from MLB.com's "History of qualifying-offer
+    decisions" with MLBAM ids checked against StatsAPI. `offseason` = the
+    season just ended. **Add each November's offers by hand.**
+  - `qualifying_offers.load` → `detail_json.qo_history`; `qo_eligible` is now
+    false for anyone with a QO (a player gets one per career since 2017; this
+    offseason's offers count too). The QO view lists those players; the panel
+    shows a "Qualifying offer" row.
+  - `contract_ingest.incentive_note`: FG's `incentivesAll`/`incentives` as one
+    line in `contracts.incentive_note`, served as `contract.incentives` and
+    shown as an "Incentives" row. Not valued in surplus. Every page saved on
+    2026-11-12 had empty lists, so the item shape is unconfirmed (strings,
+    dicts by their text field, else JSON); it fills after the next re-save.
+- **Track record (2026-12-07)** (`/track-record`, nav link 9): the walk-forward
+  backtests, labelled as such (live snapshots can't be scored before the 2027
+  season ends). Static: `scripts/build_track_record.py` parses
+  `data/validation/trajectory_walk_forward.md` and `mlb_walk_forward.md` into
+  `web/src/data/track_record.json`; **rerun it after `validate-trajectory` or
+  `validate-mlb`**. Shows prospect 7-yr calibration (scatter by projected
+  bucket, stacked level), top 5% projected vs realized, 2+ WAR AUC, the
+  early-career blend vs either model, MLB next-3 by as-of year (per-season
+  corrected, plus the top 10%), and comp vs Marcel. No API change.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
@@ -466,7 +521,7 @@ extract, or a FanGraphs data agreement.
   call-up who would become Super Two isn't modeled.
 - The league minimum after 2026 carries forward the 2026 value
   ($780k), because the CBA expires Dec 2026.
-- Not modeled: incentives, cash owed from other clubs
+- Not modeled: incentives (listed since 2026-12-07, not valued), cash owed from other clubs
   (`dataOtherPayments`), and the qualifying offer. The QO is left out on
   purpose: it changes what a signing club gives up (a draft pick) and what
   the old club gets back. Surplus here is a player's value to his current

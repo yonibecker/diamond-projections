@@ -397,6 +397,35 @@ for (let i = kinds.length - 1; i > 0; i--) {
 const built = kinds.map((k, i) => makePlayer(i, k));
 const players = built.map((b) => b.detail);
 
+// 40-man and options, from the index (no RNG, so nothing else shifts):
+// everyone under club control, plus every third AAA prospect.
+players.forEach((p, i) => {
+  const on40 = ["pre_arb", "arb", "guaranteed"].includes(p.contract_status) || (p.level === "AAA" && i % 3 === 0);
+  const optionable = p.service_time.decimal < 5;
+  const nUsed = on40 && optionable ? i % 4 : 0;
+  const used = Array.from({ length: nUsed }, (_, k) => 2026 - nUsed + 1 + k);
+  p.options = { on_40man: on40, used, left: 3 - used.length, optionable };
+});
+
+// Market AAV for MLB free agents from a made-up curve and a stand-in for
+// weighted recent WAR (a third of the next-3 mean; no RNG).
+const MARKET = { n_deals: 70, first_seasons: [2022, 2027], min_wwar: 0.5, intercept_m: 8.5, per_war_m: 4.75 };
+players.forEach((p) => {
+  if (p.contract_status !== "free_agent" || p.status === "prospect") return;
+  const wwar = Math.round((p.war_3yr.mean / 3) * 100) / 100;
+  p.market =
+    wwar >= MARKET.min_wwar ? { wwar, aav_m: Math.round((MARKET.intercept_m + MARKET.per_war_m * wwar) * 10) / 10 } : null;
+});
+
+// Qualifying-offer history: every fourth MLB free agent (by id order) got
+// one, declined, from his last club (or BOS); no RNG.
+players
+  .filter((p) => p.contract_status === "free_agent" && p.status !== "prospect")
+  .forEach((p, i) => {
+    p.qo_history = i % 4 === 0 ? [{ offseason: 2023, club: p.last_org ?? "BOS", decision: "rejected" }] : [];
+    if (p.qo_history.length) p.qo_eligible = false;
+  });
+
 // Ranks over the full population, desc by mean, ties by roc_war mean then id.
 const rankBy = (key) => {
   const sorted = [...players].sort(
@@ -478,6 +507,7 @@ write("trajectories.json", trajectories);
 write("comps.json", comps);
 write("meta.json", meta);
 write("draft_picks.json", draftPicks);
+write("market.json", MARKET);
 writeFileSync(
   join(OUT, "README.md"),
   `# Fixture data — NOT real projections

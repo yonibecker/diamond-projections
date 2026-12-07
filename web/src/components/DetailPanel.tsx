@@ -7,7 +7,7 @@ import type { HistoryResponse, PlayerDetail } from "@/lib/types";
 import { useComps, useHistory, useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
 import { playerCard, slug } from "@/lib/shareCard";
 import { ShareImage } from "./ShareImage";
-import { fmtDate, fmtEra, fmtMoney, fmtWar } from "@/lib/format";
+import { fmtDate, fmtEra, fmtMoney, fmtOptions, fmtQOs, fmtWar } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { Avatar, OrgLabel, StatusChip } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
@@ -275,11 +275,34 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
               <dt>Contract</dt>
               <dd>{contractLine(p)}</dd>
               {p.contract.deferrals && <Deferrals p={p} />}
+              {p.contract.incentives && (
+                <>
+                  <dt>Incentives</dt>
+                  <dd title="As listed on the payroll page; surplus doesn't count incentives.">{p.contract.incentives}</dd>
+                </>
+              )}
               {p.latest_move && (
                 <>
                   <dt>Latest move</dt>
                   <dd title="From MLB's transactions feed. A move newer than the saved contract data also updates the org and contract status.">
                     <time dateTime={p.latest_move.date}>{fmtDate(p.latest_move.date)}</time>: {p.latest_move.description}
+                  </dd>
+                </>
+              )}
+              {p.qo_history && p.qo_history.length > 0 && (
+                <>
+                  <dt>Qualifying offer</dt>
+                  <dd title="A player can receive the qualifying offer once in his career (since 2017). From MLB.com's yearly QO decisions.">
+                    {fmtQOs(p.qo_history)}
+                  </dd>
+                </>
+              )}
+              {/* A free agent is trivially off every 40-man roster. */}
+              {p.options && p.contract_status !== "free_agent" && (
+                <>
+                  <dt>40-man</dt>
+                  <dd title="Option years: a season with 20+ days on optional assignment (MLB transactions since 2010). A fourth option year isn't modeled.">
+                    {fmtOptions(p.options)}
                   </dd>
                 </>
               )}

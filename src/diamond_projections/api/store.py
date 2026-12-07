@@ -456,6 +456,9 @@ def _summary(org: str, players: list[dict], war_next: dict, first: int | None = 
             "id": top["id"], "name": top["name"], "roc_war_mean": top["roc_war"]["mean"]},
         "war_next_by_pos": _by_position(roster, war_next),
         "payroll": _payroll(players, first),
+        # Null when the snapshot has no 40-man data (before 2026-12-07).
+        "forty_man_count": (sum(1 for p in players if _on_40_man(p))
+                            if any(p.get("options") is not None for p in players) else None),
     }
 
 
@@ -497,7 +500,23 @@ def team(s: Session, snapshot_id: int, org: str) -> dict | None:
         "non_tender": _non_tender(roster, season),
         "rule5": _rule5(players, season),
         "payroll_rows": _payroll_rows(players, season),
+        "forty_man": _forty_man(players, war_next),
     }
+
+
+def _forty_man(players: list[dict], war_next: dict) -> list[dict]:
+    """The 40-man roster with options: out of options first (they can't be
+    sent down without waivers), then fewest left; players who must consent
+    to an option (5+ years of service) last."""
+    rows = [p for p in players if (p.get("options") or {}).get("on_40man")]
+
+    def key(p):
+        o = p["options"]
+        return (o["left"] if o["optionable"] else 9, -war_next.get(p["id"], 0.0), p["id"])
+
+    rows.sort(key=key)
+    return [{**_row(p), "war_next": _round(war_next.get(p["id"], 0.0), 2), "options": p["options"]}
+            for p in rows]
 
 
 def _first_row(p: dict, season: int | None) -> dict | None:
@@ -533,9 +552,12 @@ def _rule5(players: list[dict], season: int | None) -> list[dict]:
 
 
 def _on_40_man(p: dict) -> bool:
-    """Saved payroll pages list only part of a 40-man roster, so also treat
-    anyone with MLB service time, or whose latest move added him to the
-    40-man, as protected."""
+    """The StatsAPI 40-man roster when the snapshot has it (``options``).
+    Older snapshots: saved payroll pages list only part of a 40-man roster,
+    so also treat anyone with MLB service time, or whose latest move added
+    him to the 40-man, as protected."""
+    if p.get("options") is not None:
+        return bool(p["options"]["on_40man"])
     if (p.get("service_time") or {}).get("decimal", 0) > 0 or p.get("level") == "MLB":
         return True
     move = ((p.get("latest_move") or {}).get("description") or "").lower()
@@ -628,9 +650,10 @@ def decisions(s: Session, snapshot_id: int) -> dict:
     return {"next_season": season, "war_dollar_rate_m": WAR_RATE_M, "items": decision_rows(players, season)}
 
 
-def free_agents(s: Session, snapshot_id: int) -> dict:
-    """MLB free agents with per-season mean WAR and fair contract values at
-    the flat $/WAR for each length (no market adjustment)."""
+def free_agents(s: Session, snapshot_id: int, market_model: dict | None = None) -> dict:
+    """MLB free agents with per-season mean WAR, fair contract values at the
+    flat $/WAR for each length, and the market AAV estimate (``market.py``;
+    ``market_model`` is the snapshot's fitted curve)."""
     rate = WAR_RATE_M
     rows = [json.loads(d) for (d,) in s.execute(select(PP.detail_json).where(
         PP.snapshot_id == snapshot_id, PP.contract_status == "free_agent",
@@ -654,9 +677,12 @@ def free_agents(s: Session, snapshot_id: int) -> dict:
             cum += w
             fair.append({"years": n, "war": _r1(cum), "aav_m": _r1(max(cum, 0.0) * rate / n)})
         items.append({**_row(p), "war_by_season": war, "fair_contracts": fair,
-                      "last_org": p.get("last_org"), "qo_eligible": p.get("qo_eligible")})
+                      "last_org": p.get("last_org"), "qo_eligible": p.get("qo_eligible"),
+                      "qo_history": p.get("qo_history") or [],
+                      "market": p.get("market")})
     items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
-    return {"first_season": first, "war_dollar_rate_m": rate, "items": items}
+    return {"first_season": first, "war_dollar_rate_m": rate, "items": items,
+            "market_model": market_model}
 
 
 def history(s: Session, player_key: str) -> dict:
