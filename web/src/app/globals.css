@@ -862,6 +862,14 @@ table.grid td.num .sub { font-family: var(--font-mono); }
 .team-pick select:focus-visible { border-color: var(--accent); outline: none; }
 .trade-empty { font-size: 12px; margin: 4px 0 0; }
 .trade-search { position: relative; margin-bottom: 8px; }
+.trade-extras { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 10px; font-size: 12px; }
+.trade-extras label { display: flex; align-items: center; gap: 6px; color: var(--fg-dim); }
+.trade-extras select, .trade-extras input {
+  height: 28px; padding: 0 8px; font: inherit; font-variant-numeric: tabular-nums;
+  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-ctl); color: var(--fg);
+}
+.trade-extras input { width: 72px; }
+.trade-extras select:focus-visible, .trade-extras input:focus-visible { border-color: var(--accent); outline: none; }
 .search.wide { width: 100%; box-sizing: border-box; height: 32px; }
 .trade-hits {
   position: absolute; z-index: 10; left: 0; right: 0; top: 36px; margin: 0; padding: 4px; list-style: none;

@@ -490,6 +490,14 @@ def test_decisions_parity(client):
     assert client.get("/v1/decisions").json() == GOLDEN["decisions"]
 
 
+def test_draft_picks_parity(client):
+    # fixture-api serves web/fixtures/draft_picks.json as-is, so that file is
+    # the golden output (kept out of api_parity_golden.json: 12k quantiles).
+    body = client.get("/v1/draft-picks").json()
+    assert body == json.loads((DEFAULT_FIXTURES_DIR / "draft_picks.json").read_text(encoding="utf-8"))
+    assert [i["pick"] for i in body["items"]] == list(range(1, 81))
+
+
 def test_decision_rows_calls_and_margins():
     from diamond_projections.api.store import decision_rows
 

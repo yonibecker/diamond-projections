@@ -566,6 +566,38 @@ export interface DecisionRow extends RankingRow {
   margin_m: number | null;
 }
 
+/* ---------------- Draft picks ---------------- */
+
+/**
+ * One draft slot's value to the club that picks there: the realized surplus
+ * of players taken around that slot (drafts in `DraftPicksResponse.drafts`),
+ * minus the slot's recent signing bonus. `roc_war` is their realized career
+ * fWAR, `war_3yr` the fWAR in the three seasons after the draft.
+ */
+export interface DraftPickValue {
+  /** Overall pick number, 1-80. */
+  pick: number;
+  /** Drafted players pooled for the spread at this slot. */
+  n: number;
+  /** Mean signing bonus at this slot in recent drafts, $M (already in surplus_m). */
+  bonus_m: number;
+  /** Share of players at this slot who reached MLB. */
+  p_mlb: number;
+  surplus_m: Band;
+  roc_war: Band;
+  war_3yr: Band;
+  dist: Distribution;
+}
+
+export interface DraftPicksResponse {
+  /** First and last outcome drafts; null when the snapshot has no pick values. */
+  drafts: [number, number] | null;
+  bonus_drafts: [number, number] | null;
+  data_through: number | null;
+  /** Picks 1-80 in order; empty in snapshots before 2026-12-07. */
+  items: DraftPickValue[];
+}
+
 export interface DecisionsResponse {
   next_season: number | null;
   war_dollar_rate_m: number;

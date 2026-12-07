@@ -5,31 +5,59 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { useFilters, useMeta, usePlayers, useTeams } from "@/lib/hooks";
+import { useDraftPicks, useFilters, useMeta, usePlayers, useTeams } from "@/lib/hooks";
 import { slug, tradeCard } from "@/lib/shareCard";
 import { ShareImage } from "./ShareImage";
-import { seasonCost, winProbability } from "@/lib/trade";
-import type { PlayerDetail, RankingRow } from "@/lib/types";
+import {
+  assetTotals,
+  cashAsset,
+  pickAsset,
+  playerAsset,
+  seasonCost,
+  winProbability,
+  type TradeAsset,
+} from "@/lib/trade";
+import type { DraftPickValue, PlayerDetail, RankingRow } from "@/lib/types";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { fmtMoney, fmtWar } from "@/lib/format";
-import { Avatar } from "./bits";
+import { Avatar, NumberInput } from "./bits";
 import { TopBar } from "./TopBar";
 import { KeyboardBar } from "./KeyboardBar";
 
 type Side = "a" | "b";
 const SIDES: Side[] = ["a", "b"];
 const TEAM_PARAM: Record<Side, string> = { a: "t1", b: "t2" };
+const PICK_PARAM: Record<Side, string> = { a: "pa", b: "pb" };
+const CASH_PARAM: Record<Side, string> = { a: "ca", b: "cb" };
 const MAX_PER_SIDE = 12;
+const MAX_PICKS = 4;
+const MAX_CASH_M = 100;
 
 const ids = (v: string | null) => (v ?? "").split(",").filter(Boolean).slice(0, MAX_PER_SIDE);
+const pickNums = (v: string | null) =>
+  [...new Set((v ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= 80))].slice(
+    0,
+    MAX_PICKS,
+  );
+const cashOf = (v: string | null) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_CASH_M) : 0;
+};
 const other = (s: Side): Side => (s === "a" ? "b" : "a");
 const signedWar = (n: number) => `${n >= 0 ? "+" : "−"}${fmtWar(Math.abs(n))}`;
 const pct = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
+/** Cash is typed to the half million, so show it exactly ($2.5M, not $3M). */
+const cashLabel = (m: number) => `$${Number.isInteger(m) ? m : fmtWar(m)}M`;
+const assetLabel = (x: TradeAsset) => (x.kind === "cash" ? `${cashLabel(x.surplus_m.mean)} cash` : x.name);
 
 interface TradeState {
   team: Record<Side, string | null>;
   /** Players each team sends (from its own organization). */
   sends: Record<Side, string[]>;
+  /** Overall draft picks each team sends. */
+  picks: Record<Side, number[]>;
+  /** Cash each team sends, $M. */
+  cash: Record<Side, number>;
 }
 
 function writeUrl(next: TradeState) {
@@ -40,23 +68,15 @@ function writeUrl(next: TradeState) {
     else sp.delete(TEAM_PARAM[s]);
     if (next.sends[s].length) sp.set(s, next.sends[s].join(","));
     else sp.delete(s);
+    if (next.picks[s].length) sp.set(PICK_PARAM[s], next.picks[s].join(","));
+    else sp.delete(PICK_PARAM[s]);
+    if (next.cash[s] > 0) sp.set(CASH_PARAM[s], String(next.cash[s]));
+    else sp.delete(CASH_PARAM[s]);
   }
   const qs = sp.toString().replace(/%2C/gi, ",");
   window.history.replaceState(null, "", `${window.location.pathname}${qs ? `?${qs}` : ""}`);
 }
 
-interface Totals {
-  roc: number;
-  war3: number;
-  surplus: number;
-}
-
-function totals(ps: PlayerDetail[]): Totals {
-  return ps.reduce(
-    (t, p) => ({ roc: t.roc + p.roc_war.mean, war3: t.war3 + p.war_3yr.mean, surplus: t.surplus + p.surplus_m.mean }),
-    { roc: 0, war3: 0, surplus: 0 },
-  );
-}
 
 function Search({ org, onAdd, exclude }: { org: string; onAdd: (r: RankingRow) => void; exclude: Set<string> }) {
   const [q, setQ] = useState("");
@@ -147,6 +167,11 @@ function TeamBlock({
   onAdd,
   onRemove,
   exclude,
+  pickValues,
+  picks,
+  onPicks,
+  cash,
+  onCash,
 }: {
   label: string;
   team: string | null;
@@ -158,8 +183,28 @@ function TeamBlock({
   onAdd: (r: RankingRow) => void;
   onRemove: (id: string) => void;
   exclude: Set<string>;
+  /** Pick values by overall pick; empty when the snapshot has none. */
+  pickValues: DraftPickValue[];
+  picks: number[];
+  onPicks: (picks: number[]) => void;
+  cash: number;
+  onCash: (m: number) => void;
 }) {
-  const t = totals(players);
+  const extras: TradeAsset[] = [
+    ...picks.flatMap((n) => (pickValues[n - 1] ? [pickAsset(pickValues[n - 1])] : [])),
+    ...(cash > 0 ? [cashAsset(cash)] : []),
+  ];
+  const t = assetTotals([...players.map(playerAsset), ...extras]);
+  const surplusCell = (b: TradeAsset["surplus_m"], flat = false) => (
+    <td className={`num ${b.mean >= 0 ? "surplus-pos" : "surplus-neg"}`}>
+      {flat ? `+${cashLabel(b.mean)}` : fmtMoney(b.mean)}
+      {!flat && (
+        <span className="sub-range">
+          {fmtMoney(b.p10)} to {fmtMoney(b.p90)}
+        </span>
+      )}
+    </td>
+  );
   return (
     <section className="trade-team">
       <div className="trade-team-head">
@@ -176,12 +221,46 @@ function TeamBlock({
         </select>
       </div>
       {team ? (
-        <Search org={team} onAdd={onAdd} exclude={exclude} />
+        <>
+          <Search org={team} onAdd={onAdd} exclude={exclude} />
+          <div className="trade-extras">
+            {pickValues.length > 0 && (
+              <label>
+                <span>Draft pick</span>
+                <select
+                  value=""
+                  disabled={picks.length >= MAX_PICKS}
+                  onChange={(e) => e.target.value && onPicks([...picks, Number(e.target.value)])}
+                  aria-label={`${label}: add a draft pick`}
+                  title="Only competitive balance picks (rounds A and B) can be traded in MLB"
+                >
+                  <option value="">Add…</option>
+                  {pickValues.map((v) => (
+                    <option key={v.pick} value={v.pick} disabled={picks.includes(v.pick)}>
+                      #{v.pick} · {fmtMoney(v.surplus_m.mean)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label>
+              <span>Cash $M</span>
+              <NumberInput
+                value={cash}
+                min={0}
+                max={MAX_CASH_M}
+                step={0.5}
+                onValue={onCash}
+                aria-label={`${label}: cash sent, millions`}
+              />
+            </label>
+          </div>
+        </>
       ) : (
-        <p className="dim trade-empty">Pick a team, then add the players it sends.</p>
+        <p className="dim trade-empty">Pick a team, then add the players, picks or cash it sends.</p>
       )}
       {loading && !players.length && team && <p className="dim">Loading…</p>}
-      {players.length > 0 && (
+      {(players.length > 0 || extras.length > 0) && (
         <table className="grid compact trade">
           <thead>
             <tr>
@@ -209,14 +288,34 @@ function TeamBlock({
                 </td>
                 <td className="num">{fmtWar(p.war_3yr.mean)}</td>
                 <td className="num">{fmtWar(p.roc_war.mean)}</td>
-                <td className={`num ${p.surplus_m.mean >= 0 ? "surplus-pos" : "surplus-neg"}`}>
-                  {fmtMoney(p.surplus_m.mean)}
-                  <span className="sub-range">
-                    {fmtMoney(p.surplus_m.p10)} to {fmtMoney(p.surplus_m.p90)}
-                  </span>
-                </td>
+                {surplusCell(p.surplus_m)}
                 <td>
                   <button className="icon-btn" aria-label={`Remove ${p.name}`} onClick={() => onRemove(p.id)}>
+                    ×
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {extras.map((x) => (
+              <tr key={x.key}>
+                <td>
+                  <span className="player-link">
+                    <Avatar src={null} name={x.kind === "cash" ? "$" : "#"} className="avatar sm" />
+                    <span>
+                      {x.name}
+                      <span className="sub">{x.sub}</span>
+                    </span>
+                  </span>
+                </td>
+                <td className="num">{fmtWar(x.war_3yr.mean)}</td>
+                <td className="num">{fmtWar(x.roc_war.mean)}</td>
+                {surplusCell(x.surplus_m, x.kind === "cash")}
+                <td>
+                  <button
+                    className="icon-btn"
+                    aria-label={`Remove ${x.name}`}
+                    onClick={() => (x.kind === "cash" ? onCash(0) : onPicks(picks.filter((n) => `pick:${n}` !== x.key)))}
+                  >
                     ×
                   </button>
                 </td>
@@ -245,6 +344,8 @@ export function TradeView() {
     () => ({
       team: { a: sp.get(TEAM_PARAM.a)?.toUpperCase() || null, b: sp.get(TEAM_PARAM.b)?.toUpperCase() || null },
       sends: { a: ids(sp.get("a")), b: ids(sp.get("b")) },
+      picks: { a: pickNums(sp.get(PICK_PARAM.a)), b: pickNums(sp.get(PICK_PARAM.b)) },
+      cash: { a: cashOf(sp.get(CASH_PARAM.a)), b: cashOf(sp.get(CASH_PARAM.b)) },
     }),
     [sp],
   );
@@ -259,22 +360,38 @@ export function TradeView() {
   const exclude = new Set(all);
   const update = (patch: Partial<TradeState>) => writeUrl({ ...state, ...patch });
   const setTeam = (s: Side, org: string | null) =>
-    update({ team: { ...state.team, [s]: org }, sends: { ...state.sends, [s]: [] } });
+    update({
+      team: { ...state.team, [s]: org },
+      sends: { ...state.sends, [s]: [] },
+      picks: { ...state.picks, [s]: [] },
+      cash: { ...state.cash, [s]: 0 },
+    });
+  const { data: draftPicks } = useDraftPicks();
+  const pickValues = useMemo(() => draftPicks?.items ?? [], [draftPicks]);
 
   const pa = players("a");
   const pb = players("b");
-  // Team 1 receives what team 2 sends (pb) and gives up pa.
-  const ta = totals(pa);
-  const tb = totals(pb);
+  // Everything a side sends: players, then picks, then cash.
+  const assetsOf = (s: Side, ps: PlayerDetail[]): TradeAsset[] => [
+    ...ps.map(playerAsset),
+    ...state.picks[s].flatMap((n) => (pickValues[n - 1] ? [pickAsset(pickValues[n - 1])] : [])),
+    ...(state.cash[s] > 0 ? [cashAsset(state.cash[s])] : []),
+  ];
+  const xa = assetsOf("a", pa);
+  const xb = assetsOf("b", pb);
+  // Team 1 receives what team 2 sends (xb) and gives up xa.
+  const ta = assetTotals(xa);
+  const tb = assetTotals(xb);
   const net = { surplus: tb.surplus - ta.surplus, war3: tb.war3 - ta.war3, roc: tb.roc - ta.roc };
-  const ready = !!state.team.a && !!state.team.b && pa.length > 0 && pb.length > 0 && !loading;
-  // 4,000 draws per player and metric: compute once per trade, not on every render.
+  const ready = !!state.team.a && !!state.team.b && xa.length > 0 && xb.length > 0 && !loading;
+  // 4,000 draws per asset and metric: compute once per trade, not on every render.
+  const tradeKey = [...xa.map((x) => x.key), "|", ...xb.map((x) => x.key), state.cash.a, state.cash.b].join(",");
   const odds = useMemo(() => {
     if (!ready) return null;
-    const get = (ids: string[]) => ids.map((id) => byId[id]).filter((p): p is PlayerDetail => !!p);
-    const [ga, gb] = [get(state.sends.a), get(state.sends.b)];
-    return { surplus: winProbability(gb, ga, "surplus_m"), war3: winProbability(gb, ga, "war3"), roc: winProbability(gb, ga, "roc") };
-  }, [ready, byId, state.sends]);
+    return { surplus: winProbability(xb, xa, "surplus_m"), war3: winProbability(xb, xa, "war3"), roc: winProbability(xb, xa, "roc") };
+    // xa/xb are rebuilt each render; tradeKey names their contents.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, tradeKey]);
   const winner = (x: number) => teamName(x >= 0 ? "a" : "b");
   const seasons = league?.next_season ? [0, 1, 2].map((k) => league.next_season! + k) : [];
   const teamPayroll = (s: Side, season: number) =>
@@ -315,6 +432,11 @@ export function TradeView() {
               players={players(s)}
               loading={loading}
               exclude={exclude}
+              pickValues={pickValues}
+              picks={state.picks[s]}
+              onPicks={(ps) => update({ picks: { ...state.picks, [s]: ps.slice(0, MAX_PICKS) } })}
+              cash={state.cash[s]}
+              onCash={(m) => update({ cash: { ...state.cash, [s]: Math.max(0, Math.min(MAX_CASH_M, m)) } })}
               onAdd={(r) => update({ sends: { ...state.sends, [s]: [...state.sends[s], r.id].slice(0, MAX_PER_SIDE) } })}
               onRemove={(id) => update({ sends: { ...state.sends, [s]: state.sends[s].filter((x) => x !== id) } })}
             />
@@ -325,8 +447,8 @@ export function TradeView() {
           {!ready ? (
             <div className="empty">
               {state.team.a && state.team.b
-                ? "Add at least one player on each side."
-                : "Pick two teams and the players each one sends."}
+                ? "Add at least one player, pick or cash on each side."
+                : "Pick two teams and what each one sends."}
             </div>
           ) : (
             <>
@@ -337,8 +459,7 @@ export function TradeView() {
                     : `${winner(net.surplus)} gain ${fmtMoney(Math.abs(net.surplus)).replace(/^[+−]/, "")}`}
                 </h2>
                 <div className="d-sub">
-                  {teamName("a")} get {pb.map((p) => p.name).join(", ")} · {teamName("b")} get{" "}
-                  {pa.map((p) => p.name).join(", ")}
+                  {teamName("a")} get {xb.map(assetLabel).join(", ")} · {teamName("b")} get {xa.map(assetLabel).join(", ")}
                 </div>
                 {meta && (
                   <div style={{ marginTop: 10 }}>
@@ -347,8 +468,8 @@ export function TradeView() {
                       render={() =>
                         tradeCard(
                           {
-                            a: { name: teamName("a"), org: state.team.a, logo: logoOf("a"), gets: pb },
-                            b: { name: teamName("b"), org: state.team.b, logo: logoOf("b"), gets: pa },
+                            a: { name: teamName("a"), org: state.team.a, logo: logoOf("a"), gets: xb },
+                            b: { name: teamName("b"), org: state.team.b, logo: logoOf("b"), gets: xa },
                             net,
                             oddsA: odds?.surplus ?? null,
                           },
@@ -404,7 +525,10 @@ export function TradeView() {
                 </tbody>
               </table>
               <div className="foot-note">
-                Each player&rsquo;s outcome is drawn from his own projected range, independently of the others.
+                Each player&rsquo;s outcome is drawn from his own projected range, independently of the others. A
+                pick&rsquo;s range is what players drafted around that slot (drafts{" "}
+                {draftPicks?.drafts ? `${draftPicks.drafts[0]}-${draftPicks.drafts[1]}` : "2005-2015"}) gave their club,
+                net of the signing bonus; cash counts at face value.
               </div>
 
               {seasons.length > 0 && (
@@ -450,7 +574,10 @@ export function TradeView() {
                     </tbody>
                   </table>
                   {lux != null && (
-                    <div className="foot-note">First luxury-tax threshold ${lux}M (2026&rsquo;s, carried forward).</div>
+                    <div className="foot-note">
+                      First luxury-tax threshold ${lux}M (2026&rsquo;s, carried forward). Picks and cash aren&rsquo;t in
+                      payroll.
+                    </div>
                   )}
                 </>
               )}

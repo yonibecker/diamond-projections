@@ -15,8 +15,9 @@ import players from "../fixtures/players.json";
 import trajectories from "../fixtures/trajectories.json";
 import comps from "../fixtures/comps.json";
 import meta from "../fixtures/meta.json";
+import draftPicks from "../fixtures/draft_picks.json";
 
-const data = { players, trajectories, comps, meta } as unknown as fx.FixtureData;
+const data = { players, trajectories, comps, meta, draftPicks } as unknown as fx.FixtureData;
 
 const CASES: Record<string, string>[] = [
   {},

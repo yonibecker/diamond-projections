@@ -8,6 +8,7 @@ import type {
   ApiError,
   AvailableResponse,
   DecisionsResponse,
+  DraftPicksResponse,
   CompsResponse,
   FiltersResponse,
   FreeAgentsResponse,
@@ -54,18 +55,20 @@ async function http<T>(path: string): Promise<T> {
 let fixturePromise: Promise<{ api: typeof import("./fixture-api"); data: FixtureData }> | null = null;
 function fixtures() {
   fixturePromise ??= (async () => {
-    const [api, players, trajectories, comps, meta] = await Promise.all([
+    const [api, players, trajectories, comps, meta, draftPicks] = await Promise.all([
       import("./fixture-api"),
       import("../../fixtures/players.json"),
       import("../../fixtures/trajectories.json"),
       import("../../fixtures/comps.json"),
       import("../../fixtures/meta.json"),
+      import("../../fixtures/draft_picks.json"),
     ]);
     const base = {
       players: players.default,
       trajectories: trajectories.default,
       comps: comps.default,
       meta: meta.default,
+      draftPicks: draftPicks.default,
     } as unknown as FixtureData;
     const rows = Number(process.env.NEXT_PUBLIC_FIXTURE_ROWS ?? 0);
     return { api, data: api.inflate(base, rows) };
@@ -119,6 +122,10 @@ export const api = {
   signals(): Promise<SignalsResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.signals(data));
     return http(`/signals`);
+  },
+  draftPicks(): Promise<DraftPicksResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.draftPicks(data));
+    return http(`/draft-picks`);
   },
   decisions(): Promise<DecisionsResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.decisions(data));

@@ -347,6 +347,13 @@ def meta(s: Session, snap: Snapshot) -> dict:
     }
 
 
+def draft_picks(snap: Snapshot) -> dict:
+    """Surplus value of a draft pick by slot, as ``build-snapshot`` wrote it
+    (``pick_value.pick_values``). Snapshots before 2026-12-07 have none."""
+    return snap.meta.get("draft_picks") or {
+        "drafts": None, "bonus_drafts": None, "data_through": None, "items": []}
+
+
 # ---------------------------------------------------------------------------
 # Teams
 # ---------------------------------------------------------------------------
