@@ -283,7 +283,8 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
                   </dd>
                 </>
               )}
-              {p.options && (
+              {/* A free agent is trivially off every 40-man roster. */}
+              {p.options && p.contract_status !== "free_agent" && (
                 <>
                   <dt>40-man</dt>
                   <dd title="Option years: a season with 20+ days on optional assignment (MLB transactions since 2010). A fourth option year isn't modeled.">
