@@ -65,6 +65,9 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         <Link href="/decisions" className={path.startsWith("/decisions") ? "active" : undefined}>
           Decisions
         </Link>
+        <Link href="/track-record" className={path.startsWith("/track-record") ? "active" : undefined}>
+          Track record
+        </Link>
       </nav>
       {/* Pushes page-specific tools right, so the nav sits in the same place on every page. */}
       <span className="topbar-spacer" aria-hidden="true" />
