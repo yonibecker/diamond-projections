@@ -678,6 +678,7 @@ def free_agents(s: Session, snapshot_id: int, market_model: dict | None = None) 
             fair.append({"years": n, "war": _r1(cum), "aav_m": _r1(max(cum, 0.0) * rate / n)})
         items.append({**_row(p), "war_by_season": war, "fair_contracts": fair,
                       "last_org": p.get("last_org"), "qo_eligible": p.get("qo_eligible"),
+                      "qo_history": p.get("qo_history") or [],
                       "market": p.get("market")})
     items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
     return {"first_season": first, "war_dollar_rate_m": rate, "items": items,

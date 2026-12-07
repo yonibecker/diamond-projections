@@ -313,6 +313,26 @@ class TestDeferrals:
             "Deferrals lower AAV"
 
 
+class TestIncentives:
+    def test_empty_lists_give_none(self):
+        assert ci.incentive_note({"incentives": [], "incentivesAll": []}) is None
+        assert ci.incentive_note({}) is None
+
+    def test_strings_and_dicts_joined(self):
+        rec = {"incentivesAll": ["$250K for 150 IP", {"Description": "$500K for Cy Young"},
+                                 "$250K for 150 IP"]}
+        assert ci.incentive_note(rec) == "$250K for 150 IP; $500K for Cy Young"
+
+    def test_unknown_dict_kept_as_json(self):
+        assert ci.incentive_note({"incentives": [{"amt": 1}]}) == '{"amt": 1}'
+
+    def test_stored_on_every_season_row(self):
+        rec = TestDeferrals()._rec()
+        rec["incentivesAll"] = ["$1M for 500 PA"]
+        rows, _ = ci.parse_contract_records([rec], "t", 2027)
+        assert rows[0]["incentive_note"] == "$1M for 500 PA"
+
+
 def test_contract_fields_report_cash_and_present_value():
     from diamond_projections.snapshot import contract_fields
     rows = [ContractYear(season=s, status=V.STATUS_GUARANTEED, salary=46_000_000,

@@ -459,6 +459,7 @@ export function freeAgents(data: FixtureData): FreeAgentsResponse {
         fair_contracts: fair,
         last_org: p.last_org ?? null,
         qo_eligible: p.qo_eligible ?? null,
+        qo_history: p.qo_history ?? [],
         market: p.market ?? null,
       };
     })

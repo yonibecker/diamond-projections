@@ -173,6 +173,8 @@ export interface Contract {
    * snapshots.
    */
   deferrals?: string | null;
+  /** FG's incentive terms, as listed; not valued in surplus. */
+  incentives?: string | null;
   /**
    * Present value of the remaining guarantee, $M, for deals that defer
    * money (luxury-tax valuation). Surplus uses it as the cost. Otherwise null.
@@ -246,6 +248,15 @@ export interface PlayerDetail extends RankingRow {
   availability?: Availability | null;
   last_org?: string | null;
   qo_eligible?: boolean | null;
+  /** Qualifying offers received, oldest first. Absent in older snapshots. */
+  qo_history?: QualifyingOffer[];
+}
+
+export interface QualifyingOffer {
+  /** Season just ended when the offer was made (Nov 2026 → 2026). */
+  offseason: number;
+  club: string;
+  decision: "accepted" | "rejected";
 }
 
 export interface ModelView {
@@ -505,8 +516,9 @@ export interface FreeAgentRow extends RankingRow {
   war_by_season: number[];
   /** Club he left (from his release / free-agency election), or null. */
   last_org?: string | null;
-  /** One club all last season (a QO requirement); null if unknown. */
+  /** One club all last season and no QO before (QO requirements); null if unknown. */
   qo_eligible?: boolean | null;
+  qo_history?: QualifyingOffer[];
   /** For 1..6 years: summed mean WAR and the AAV at the flat $/WAR. */
   fair_contracts: { years: number; war: number; aav_m: number }[];
   /** Estimated market AAV from recent free-agent deals; null below the sample's range. */

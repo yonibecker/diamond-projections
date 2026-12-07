@@ -253,7 +253,7 @@ snapshot. Run instructions and env vars are in the README "API" section.
     with one club all season (`qo_eligible`: no "N Tms" FG line) and a
     `last_org`; one projected season's value vs an editable QO amount
     (default $22.0M). Offer if value ≥ QO, borderline at 85-100%. Prior QOs
-    aren't tracked.
+    are tracked since 2026-12-07 (below).
   - **Free-agent fits** (team page, Needs & targets): for the three biggest
     gaps, the best free agents at that position and whether a fair 3-yr AAV
     fits under the club's tax room.
@@ -355,6 +355,21 @@ snapshot. Run instructions and env vars are in the README "API" section.
   - Below 0.5 wWAR there is no estimate (9 deals, median $1.8M).
   - The fixture curve is `web/fixtures/market.json`, not `meta.json`: the
     `/meta` parity test compares that file exactly.
+- **QO history and incentives (2026-12-07)** (`RESPONSE_REVISION` 11;
+  Alembic `b9d1f3a5c7e0`):
+  - `data/reference/qualifying_offers.csv`: every QO 2012-2026 (165 offers,
+    20 accepted), hand-compiled from MLB.com's "History of qualifying-offer
+    decisions" with MLBAM ids checked against StatsAPI. `offseason` = the
+    season just ended. **Add each November's offers by hand.**
+  - `qualifying_offers.load` → `detail_json.qo_history`; `qo_eligible` is now
+    false for anyone with a QO (a player gets one per career since 2017; this
+    offseason's offers count too). The QO view lists those players; the panel
+    shows a "Qualifying offer" row.
+  - `contract_ingest.incentive_note`: FG's `incentivesAll`/`incentives` as one
+    line in `contracts.incentive_note`, served as `contract.incentives` and
+    shown as an "Incentives" row. Not valued in surplus. Every page saved on
+    2026-11-12 had empty lists, so the item shape is unconfirmed (strings,
+    dicts by their text field, else JSON); it fills after the next re-save.
 - **Parity.** `fixture-api.ts` implements `teams`, `team`, `free-agents`, `signals`, `available`, `decisions` and `history` as
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
@@ -497,7 +512,7 @@ extract, or a FanGraphs data agreement.
   call-up who would become Super Two isn't modeled.
 - The league minimum after 2026 carries forward the 2026 value
   ($780k), because the CBA expires Dec 2026.
-- Not modeled: incentives, cash owed from other clubs
+- Not modeled: incentives (listed since 2026-12-07, not valued), cash owed from other clubs
   (`dataOtherPayments`), and the qualifying offer. The QO is left out on
   purpose: it changes what a signing club gives up (a draft pick) and what
   the old club gets back. Surplus here is a player's value to his current

@@ -369,6 +369,13 @@ def qo_one_club(inp: "Inputs", mlbam) -> bool | None:
     return not rows["team"].astype(str).str.contains("Tms").any()
 
 
+def qo_eligible(inp: "Inputs", mlbam) -> bool | None:
+    """QO candidate: one club all season and no QO received before."""
+    if mlbam is not None and inp.qo.get(int(mlbam)):
+        return False
+    return qo_one_club(inp, mlbam)
+
+
 def rule5_first_eligible(signed_year: int | None, age_at_signing: float | None) -> int | None:
     """First December Rule 5 draft a player is eligible for: four drafts
     after signing if he signed at 18 or younger, three if 19 or older."""
@@ -411,6 +418,9 @@ class Inputs:
         self.moves = latest_moves(tx)
         from diamond_projections.transaction_ingest import availability
         self.available = availability(tx)
+        # Qualifying offers received (hand-kept list; a player gets one once).
+        from diamond_projections import qualifying_offers as QO
+        self.qo = QO.load()
         # Minor-league options (every optional assignment since 2010) and the
         # current 40-man rosters; both empty before their tables exist.
         from diamond_projections.transaction_ingest import option_years
@@ -457,6 +467,13 @@ class Inputs:
         d = self.contracts[(self.contracts["mlb_id"] == int(mlbam))
                            & self.contracts["deferral_note"].notna()]
         return None if d.empty else str(d.sort_values("season").iloc[-1]["deferral_note"])
+
+    def incentive_note(self, mlbam) -> str | None:
+        if mlbam is None or pd.isna(mlbam) or "incentive_note" not in self.contracts:
+            return None
+        d = self.contracts[(self.contracts["mlb_id"] == int(mlbam))
+                           & self.contracts["incentive_note"].notna()]
+        return None if d.empty else str(d.sort_values("season").iloc[-1]["incentive_note"])
 
     def contract_rows(self, mlbam) -> list[V.ContractYear]:
         if mlbam is None or pd.isna(mlbam):
@@ -928,6 +945,8 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
     # FG's note on deferred money ("$68 million deferred annually, ..."),
     # listed even when no remaining season is affected.
     cf["deferrals"] = inp.deferral_note(mlbam) if contract else None
+    # FG's incentive terms; listed only, not valued.
+    cf["incentives"] = inp.incentive_note(mlbam) if contract else None
 
     # --- service / status ---
     srv_rows = inp.contracts[(inp.contracts["mlb_id"] == mlbam) & inp.contracts["service_years"].notna()] \
@@ -1066,9 +1085,11 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         "last_org": ((inp.available.get(int(mlbam)) or {}).get("from_org")
                      if mlbam is not None and contract_status == "free_agent" else None),
         # Qualifying offer: only for a player with one club all season (an
-        # "N Tms" FanGraphs line means he was traded). Whether he already got a
-        # QO before isn't known.
-        "qo_eligible": (qo_one_club(inp, mlbam) if contract_status == "free_agent" else None),
+        # "N Tms" FanGraphs line means he was traded) who never received one
+        # (this offseason's offers included).
+        "qo_eligible": (qo_eligible(inp, mlbam) if contract_status == "free_agent" else None),
+        # Every QO he received: [{offseason, club, decision}], oldest first.
+        "qo_history": (inp.qo.get(int(mlbam), []) if mlbam is not None else []),
         "dist": dist_summary(S.sum(axis=1), S[:, :3].sum(axis=1), sur_samples),
         # Free agents: estimated market AAV from recent deals (market.py).
         "market": (MK.estimate(inp.market, MK.weighted_war(inp.market_war, int(mlbam), first))

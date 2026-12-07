@@ -1073,3 +1073,7 @@ ul.pkg .tag {
 @media (max-width: 640px) {
   table.grid.finder th:nth-child(3), table.grid.finder td:nth-child(3) { display: none; }
 }
+
+/* A button that reads as an inline text link (lists inside notes). */
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--fg); cursor: pointer; text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+.link-btn:hover { text-decoration-color: currentColor; }
