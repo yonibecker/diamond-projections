@@ -274,7 +274,8 @@ snapshot. Run instructions and env vars are in the README "API" section.
 - **Redesign (2026-12-06)** (`web/DESIGN.md`): Linear-style surfaces with one
   emerald accent; every muted text color ≥4.5:1. Accessibility fixes from an
   audit against Vercel's Web Interface Guidelines: the trade and plan summaries
-  stay visible below 900px; skip link, one `<h1>` and a main landmark per page;
+  stay visible below 900px; one `<h1>` and a main landmark per page (the skip
+  link was removed 2026-12-06 at the user's request);
   clickable rows hold a real button; the share preview and the phone player
   sheet are focus-trapped dialogs (`lib/useModal.ts`); player searches are
   ARIA comboboxes with arrow keys (`lib/useCombo.ts`); number fields can be

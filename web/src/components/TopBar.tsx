@@ -27,10 +27,6 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
   const path = usePathname();
   const { data: meta } = useMeta();
   return (
-    <>
-    <a className="skip-link" href="#content">
-      Skip to content
-    </a>
     <header className="topbar">
       <Link href="/" className="brand">
         <span className="mark" aria-hidden="true" />
@@ -73,6 +69,5 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
       {meta && <DataUpdated meta={meta} />}
       <ThemeToggle />
     </header>
-    </>
   );
 }

@@ -1021,12 +1021,6 @@ table.grid tr.removed td:last-child { opacity: 1; text-decoration: none; }
 .share-actions .dim + .dim { margin-right: 0; }
 
 /* ---- Redesign layer (2026-12-06): see web/DESIGN.md ---- */
-.skip-link {
-  position: absolute; left: 16px; top: -48px; z-index: 100;
-  padding: 8px 12px; border-radius: var(--r-ctl);
-  background: var(--accent); color: var(--accent-fg); font-weight: 600; text-decoration: none;
-}
-.skip-link:focus { top: 10px; }
 /* A real button inside clickable rows, so the keyboard and screen readers reach them. */
 .row-btn {
   background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-align: left;

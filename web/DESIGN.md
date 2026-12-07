@@ -70,6 +70,6 @@ they never compete with the accent.
 
 - Sticky top bar (brand, nav, page tools), a filter bar, then the content and
   a 400 px right-hand panel. Every page has one `<h1>` (visually hidden on
-  table pages) inside `<main id="content">`, and a skip link.
+  table pages) inside `<main id="content">`.
 - Below 900 px the panel stacks: the player panel becomes a bottom sheet,
   while summaries (trade, plan) stay in the page flow.
