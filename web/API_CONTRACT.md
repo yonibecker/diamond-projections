@@ -155,6 +155,7 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `fa_eligible_season` | int \| null | null if already a free agent. |
 | `options` | string[] | e.g. `["2029 club option $18M"]`. |
 | `deferrals` | string \| null | FG's description of deferred money, e.g. "$68 million deferred annually, to be paid 10 years after the contract year". null when none; absent in older snapshots. |
+| `incentives` | string \| null | FG's incentive terms, one line ("; "-joined). Listed only; surplus doesn't count them. Absent in older snapshots. |
 | `guaranteed_remaining_pv_m` | number \| null | Present value of the remaining guarantee (the luxury-tax valuation of the deferrals). Set only for deals with deferrals; surplus uses it as the cost. `guaranteed_remaining_m` and `aav_m` stay nominal. |
 
 `SurplusBreakdown`:
@@ -415,7 +416,13 @@ resolved since (claim, outright, signing, trade, selection), dated within
 ```
 
 `/free-agents` rows also carry `last_org` (the club he left, from that
-move) and `qo_eligible` (one club all last season; null when unknown).
+move), `qo_eligible` (one club all last season and never received a QO;
+null when unknown) and `qo_history` (below).
+
+`qo_history` (also in `PlayerDetail`, 2026-12-07): every qualifying offer the
+player received, oldest first, as `{ "offseason": 2026, "club": "SEA",
+"decision": "rejected" }`. `offseason` is the season just ended. Empty when
+none; absent in older snapshots.
 
 ## `GET /decisions`
 

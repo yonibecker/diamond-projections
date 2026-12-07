@@ -4,7 +4,7 @@ import { useUrlParam } from "@/lib/urlState";
 import { useEffect, useMemo, useState } from "react";
 import { useFreeAgents } from "@/lib/hooks";
 import type { FreeAgentRow, MarketModel } from "@/lib/types";
-import { fmtMoney, fmtWar } from "@/lib/format";
+import { fmtMoney, fmtQOs, fmtWar } from "@/lib/format";
 import { Avatar, NumberInput } from "./bits";
 import { DetailPanel } from "./DetailPanel";
 import { TopBar } from "./TopBar";
@@ -198,6 +198,15 @@ export function FreeAgentsView() {
         .slice(0, 60),
     [items],
   );
+  // Free agents who already received a QO (ineligible for another), best first.
+  const hadQO = useMemo(
+    () =>
+      items
+        .filter((r) => (r.qo_history?.length ?? 0) > 0)
+        .sort((a, b) => (b.war_by_season[0] ?? 0) - (a.war_by_season[0] ?? 0) || (a.id < b.id ? -1 : 1))
+        .slice(0, 12),
+    [items],
+  );
   const id = selected ?? (view === "qo" ? qoRows[0]?.id : items[0]?.id) ?? null;
   const row = data?.items.find((r) => r.id === id);
   const first = data?.first_season;
@@ -273,8 +282,22 @@ export function FreeAgentsView() {
                 Free agents who spent all of last season with one club, best first. A club offers when one projected
                 season is worth at least the QO salary, so an acceptance is still a fair one-year deal; a decline
                 returns draft-pick compensation (not valued here). Set the QO amount for this offseason above.
-                Players who already received a QO once can&rsquo;t get another, and that history isn&rsquo;t tracked.
+                Players who already received a QO (this offseason included) can&rsquo;t get another and are left out.
               </p>
+              {hadQO.length > 0 && (
+                <p className="note">
+                  Already received a QO:{" "}
+                  {hadQO.map((r, i) => (
+                    <span key={r.id}>
+                      {i > 0 && " · "}
+                      <button type="button" className="link-btn" onClick={() => pick(r.id)}>
+                        {r.name}
+                      </button>{" "}
+                      <span className="dim">({fmtQOs(r.qo_history!.slice(-1))})</span>
+                    </span>
+                  ))}
+                </p>
+              )}
             </>
           )}
           {data && view === "board" && (

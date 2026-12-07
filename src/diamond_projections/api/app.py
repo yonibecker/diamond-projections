@@ -125,8 +125,9 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 # 3: Band.mean, rankings sorted by mean; 4: /teams, player history;
 # 5: payroll, non-tenders, Rule 5, /free-agents, detail by_season + dist;
 # 6: /signals, /available, FA last_org + qo_eligible; 7: /decisions;
-# 8: /draft-picks; 9: options, team forty_man; 10: free-agent market AAV).
-RESPONSE_REVISION = 10
+# 8: /draft-picks; 9: options, team forty_man; 10: free-agent market AAV;
+# 11: qo_history, contract incentives).
+RESPONSE_REVISION = 11
 
 
 def _etag(snap: store.Snapshot) -> str:

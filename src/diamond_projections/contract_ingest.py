@@ -249,6 +249,38 @@ def deferral_note(summ: dict) -> str | None:
     return (long or short).strip() or None
 
 
+_INCENTIVE_TEXT_KEYS = ("description", "Description", "note", "Note", "Notes",
+                        "incentive", "Incentive", "text", "Text")
+
+
+def incentive_note(record: dict) -> str | None:
+    """FG's incentive terms for a contract, as one line, else None.
+
+    FG lists them in the record's ``incentivesAll`` (falling back to
+    ``incentives``). Every page saved on 2026-11-12 had both empty, so the
+    item shape is unconfirmed: strings are used as they are, dicts by their
+    first text-like field, and anything else as its JSON.
+    """
+    items = record.get("incentivesAll") or record.get("incentives") or []
+    if isinstance(items, (str, dict)):
+        items = [items]
+    parts: list[str] = []
+    for it in items:
+        if isinstance(it, str):
+            text = it
+        elif isinstance(it, dict):
+            text = next((str(it[k]) for k in _INCENTIVE_TEXT_KEYS
+                         if isinstance(it.get(k), str) and it[k].strip()), None)
+            if text is None:
+                text = json.dumps(it, sort_keys=True)
+        else:
+            text = json.dumps(it)
+        text = text.strip()
+        if text and text not in parts:
+            parts.append(text)
+    return "; ".join(parts) or None
+
+
 def parse_contract_records(records: list[dict], team: str,
                            page_season: int | None) -> tuple[list[dict], Counter]:
     """Flatten FG records into ``contracts`` row dicts.
@@ -268,6 +300,7 @@ def parse_contract_records(records: list[dict], team: str,
         svc_raw = summ.get("servicetime") or summ.get("servicetimeFallback")
         svc = V.parse_service_time(svc_raw)
         deferral = deferral_note(summ)
+        incentives = incentive_note(r)
         for y in r["contractYears"]:
             raw_type = (y.get("Type") or "").strip()
             mapped = _TYPE_MAP.get(raw_type.upper())
@@ -313,6 +346,7 @@ def parse_contract_records(records: list[dict], team: str,
                 "cbt_hit": (float(y["TotalCBTHit"])
                             if y.get("TotalCBTHit") is not None else None),
                 "deferral_note": deferral,
+                "incentive_note": incentives,
                 "source": SOURCE,
             })
     return rows, skipped

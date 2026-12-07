@@ -468,6 +468,8 @@ class Contract(Base):
     # payroll note when the deal defers money, else null.
     cbt_hit = Column(Float)
     deferral_note = Column(String)
+    # FG's incentive terms (2026-12-07), one line; not valued in surplus.
+    incentive_note = Column(String)
     source = Column(String)
     as_of = Column(Date)
 

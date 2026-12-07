@@ -17958,7 +17958,14 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null,
+    "qo_eligible": false,
+    "qo_history": [
+     {
+      "offseason": 2023,
+      "club": "BOS",
+      "decision": "rejected"
+     }
+    ],
     "market": {
      "wwar": 0.63,
      "aav_m": 11.5
@@ -18048,7 +18055,14 @@
      }
     ],
     "last_org": null,
-    "qo_eligible": null,
+    "qo_eligible": false,
+    "qo_history": [
+     {
+      "offseason": 2023,
+      "club": "BOS",
+      "decision": "rejected"
+     }
+    ],
     "market": null
    },
    {
@@ -18136,6 +18150,7 @@
     ],
     "last_org": null,
     "qo_eligible": null,
+    "qo_history": [],
     "market": null
    },
    {
@@ -18223,6 +18238,7 @@
     ],
     "last_org": null,
     "qo_eligible": null,
+    "qo_history": [],
     "market": null
    },
    {
@@ -18310,6 +18326,7 @@
     ],
     "last_org": null,
     "qo_eligible": null,
+    "qo_history": [],
     "market": null
    }
   ],

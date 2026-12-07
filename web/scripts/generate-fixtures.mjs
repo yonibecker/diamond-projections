@@ -417,6 +417,15 @@ players.forEach((p) => {
     wwar >= MARKET.min_wwar ? { wwar, aav_m: Math.round((MARKET.intercept_m + MARKET.per_war_m * wwar) * 10) / 10 } : null;
 });
 
+// Qualifying-offer history: every fourth MLB free agent (by id order) got
+// one, declined, from his last club (or BOS); no RNG.
+players
+  .filter((p) => p.contract_status === "free_agent" && p.status !== "prospect")
+  .forEach((p, i) => {
+    p.qo_history = i % 4 === 0 ? [{ offseason: 2023, club: p.last_org ?? "BOS", decision: "rejected" }] : [];
+    if (p.qo_history.length) p.qo_eligible = false;
+  });
+
 // Ranks over the full population, desc by mean, ties by roc_war mean then id.
 const rankBy = (key) => {
   const sorted = [...players].sort(

@@ -54,6 +54,13 @@ export const fmtDate = (iso: string, opts: Intl.DateTimeFormatOptions = { month:
   new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, opts);
 
 /** "1 option left (used 2023, 2024)", "Out of options", or the consent note. */
+/** "Declined SEA's, 2026" / "Accepted NYY's, 2025; …", oldest first. */
+export function fmtQOs(qos: { offseason: number; club: string; decision: string }[]): string {
+  return qos
+    .map((q) => `${q.decision === "accepted" ? "Accepted" : "Declined"} ${q.club}'s, ${q.offseason}`)
+    .join("; ");
+}
+
 export function fmtOptions(o: { on_40man: boolean; used: number[]; left: number; optionable: boolean }): string {
   if (!o.on_40man) return "Not on the 40-man roster";
   if (!o.optionable) return "On the 40-man · 5+ years of service: he can refuse an option";
