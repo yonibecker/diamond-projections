@@ -263,8 +263,11 @@ snapshot. Run instructions and env vars are in the README "API" section.
     **call-up timing** tab (`lib/service.ts`): 172 days a service year,
     186-day season assumed; day ≤14 banks a full year, 15-56 likely Super Two
     (2.130), later neither.
-  - Top bar: eight links (nine since the track record); below 1320px the data date hides, below 1100px the
-    brand shortens, below 900px the links scroll sideways.
+  - Top bar: nine links (since the track record). Links never wrap; below
+    1680px the data date hides, below 1360px the brand shortens and links
+    tighten, below 1020px the links scroll sideways. The breakpoints come from
+    measured widths (see the comment in `globals.css`); re-measure when a link
+    is added.
 - **Share images (2026-11-18)** (`lib/shareCard.ts`, `ShareImage`): a "Share
   image" button on the player panel and the trade summary draws a 1200×675
   PNG (rendered at 2×) on a canvas, always dark theme, with a preview and
