@@ -433,23 +433,3 @@ def ingest_contracts(teams: tuple[str, ...] = TEAM_SLUGS, *,
     finally:
         sess.close()
     return counts
-
-
-def contract_years_for_player(session, mlb_id: int,
-                              from_season: int | None = None) -> list[V.ContractYear]:
-    """Load a player's ``contracts`` rows as ``value.ContractYear``
-    objects, ready for ``value.surplus_value``. Returns [] when the
-    player has no contract on file. The valuation then models a
-    default control schedule."""
-    q = session.query(Contract).filter(Contract.mlb_id == mlb_id)
-    if from_season is not None:
-        q = q.filter(Contract.season >= from_season)
-    out: dict[int, V.ContractYear] = {}
-    for c in q.order_by(Contract.season, Contract.fg_contract_id.desc()).all():
-        if c.season in out:  # overlapping contracts: keep the newest
-            continue
-        out[c.season] = V.ContractYear(
-            season=c.season, status=c.status, salary=c.salary,
-            buyout=c.option_buyout or 0.0, arb_year=c.arb_year,
-        )
-    return [out[s] for s in sorted(out)]

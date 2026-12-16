@@ -73,12 +73,11 @@ export function TeamsView() {
           </p>
         </header>
         {error && <div className="error-box">Couldn’t load teams: {error.message}</div>}
-        <div className="sort-group team-tabs" role="tablist" aria-label="View">
+        <div className="sort-group team-tabs" role="group" aria-label="View">
           {VIEWS.map((v) => (
             <button
               key={v}
-              role="tab"
-              aria-selected={view === v}
+              aria-pressed={view === v}
               className={`sort-btn${view === v ? " active" : ""}`}
               onClick={() => setView(v)}
             >

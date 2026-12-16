@@ -138,12 +138,15 @@ def _etag(snap: store.Snapshot) -> str:
 
 
 def _cached(request: Request, snap: store.Snapshot, body) -> Response:
-    """JSON response with snapshot-keyed caching; 304 on a matching If-None-Match."""
+    """JSON response with snapshot-keyed caching; 304 on a matching If-None-Match.
+    ``body`` may be a callable, built only when the client's copy is stale."""
     etag = _etag(snap)
     headers = {"Cache-Control": CACHE_CONTROL, "ETag": etag}
     inm = request.headers.get("if-none-match")
     if inm and (inm.strip() == "*" or etag in [t.strip().removeprefix("W/") for t in inm.split(",")]):
         return Response(status_code=304, headers=headers)
+    if callable(body):
+        body = body()
     content = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
     return Response(content=content, media_type="application/json", headers=headers)
 
@@ -216,7 +219,7 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
         sort = _enum(request, "sort", SORTS, "roc_war")
         order = _enum(request, "order", ORDERS, "desc")
         limit = _int(request, "limit", 200, 1, 1000)
-        offset = _int(request, "offset", 0, 0, None)
+        offset = _int(request, "offset", 0, 0, 10**9)  # SQLite overflows past int64
         if f.age_min is not None and f.age_max is not None and f.age_min > f.age_max:
             raise _invalid("age_min", "age_min must be <= age_max")
         if f.service_min is not None and f.service_max is not None and f.service_min > f.service_max:
@@ -266,8 +269,8 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
     def teams(request: Request):
         with Session(engine) as s:
             snap = store.current_snapshot(s)
-            body = store.teams(s, snap.id)
-        return _cached(request, snap, body)
+            # League-wide: parses every detail_json, so skip it on a 304.
+            return _cached(request, snap, lambda: store.teams(s, snap.id))
 
     @v1.get("/teams/{org}")
     def team(request: Request, org: str):
@@ -282,15 +285,15 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
     def signals(request: Request):
         with Session(engine) as s:
             snap = store.current_snapshot(s)
-            body = store.signals(s, snap.id)
-        return _cached(request, snap, body)
+            # League-wide: parses every detail_json, so skip it on a 304.
+            return _cached(request, snap, lambda: store.signals(s, snap.id))
 
     @v1.get("/decisions")
     def decisions(request: Request):
         with Session(engine) as s:
             snap = store.current_snapshot(s)
-            body = store.decisions(s, snap.id)
-        return _cached(request, snap, body)
+            # League-wide: parses every detail_json, so skip it on a 304.
+            return _cached(request, snap, lambda: store.decisions(s, snap.id))
 
     @v1.get("/draft-picks")
     def draft_picks(request: Request):
@@ -309,8 +312,8 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
     def free_agents(request: Request):
         with Session(engine) as s:
             snap = store.current_snapshot(s)
-            body = store.free_agents(s, snap.id, snap.meta.get("market"))
-        return _cached(request, snap, body)
+            # League-wide: parses every detail_json, so skip it on a 304.
+            return _cached(request, snap, lambda: store.free_agents(s, snap.id, snap.meta.get("market")))
 
     @v1.get("/filters")
     def filters(request: Request):

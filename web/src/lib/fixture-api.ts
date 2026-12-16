@@ -382,7 +382,8 @@ export function decisions(data: FixtureData): DecisionsResponse {
   const items: DecisionRow[] = [];
   if (season !== null) {
     for (const p of data.players.filter((x) => x.org).sort(byId)) {
-      const by = new Map(seasonsOf(p).map((b) => [b.season, b]));
+      // A walk leaves an "opted-out" row with value and cost 0; treat it as no season.
+      const by = new Map(seasonsOf(p).filter((b) => b.decision !== "opted-out").map((b) => [b.season, b]));
       for (const text of p.contract?.options ?? []) {
         let yr: number, kind: string, salary: number | null, buyout: number | null;
         const m = OPTION_RE.exec(text);

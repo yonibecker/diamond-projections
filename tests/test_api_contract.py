@@ -227,6 +227,7 @@ def test_limit_bounds_accepted(client):
         ({"limit": "1.5"}, "limit"),
         ({"offset": -1}, "offset"),
         ({"offset": "x"}, "offset"),
+        ({"offset": str(10**30)}, "offset"),
         ({"age_min": "old"}, "age_min"),
         ({"age_max": "nan"}, "age_max"),
         ({"service_min": "inf"}, "service_min"),
@@ -353,7 +354,8 @@ def test_image_urls():
 # ---------------------------------------------------------------------------
 
 ENDPOINTS = ["/v1/rankings", "/v1/players/fx-0001", "/v1/players/fx-0001/trajectory",
-             "/v1/players/fx-0001/comps", "/v1/filters", "/v1/meta"]
+             "/v1/players/fx-0001/comps", "/v1/filters", "/v1/meta", "/v1/teams", "/v1/decisions",
+             "/v1/signals", "/v1/free-agents"]
 
 
 @pytest.mark.parametrize("path", ENDPOINTS)
@@ -516,17 +518,28 @@ def test_decision_rows_calls_and_margins():
     ps = [
         player("m1", ["2028 club option $25.0M ($4.0M buyout)", "2029 club option $26.0M", "2026 club option $9.0M"],
                seasons, status="arb"),
+        # value.surplus_value writes a walk as an "opted-out" row with value and cost 0.
         player("m2", ["2028 player option $20.0M", "2027 opt-out"],
-               [{"season": 2028, "status": "player_option", "decision": "exercised", "war": 1.0,
+               [{"season": 2027, "status": "opt_out", "decision": "opted-out", "war": 5.0,
+                 "value_m": 0.0, "cost_m": 0.0},
+                {"season": 2028, "status": "player_option", "decision": "exercised", "war": 1.0,
                  "value_m": 8.0, "cost_m": 20.0}]),
+        player("m3", ["2027 opt-out", "2028 club option"],
+               [{"season": 2027, "status": "opt_out", "decision": "stays", "war": 1.0,
+                 "value_m": 8.0, "cost_m": 12.0}]),
     ]
     rows = {(r["id"], r["season"], r["kind"]): r for r in decision_rows(ps, 2027)}
     assert set(rows) == {("m1", 2028, "club_option"), ("m1", 2029, "club_option"), ("m1", 2027, "arb"),
-                         ("m2", 2028, "player_option"), ("m2", 2027, "opt_out")}
+                         ("m2", 2028, "player_option"), ("m2", 2027, "opt_out"),
+                         ("m3", 2027, "opt_out"), ("m3", 2028, "club_option")}
     club = rows[("m1", 2028, "club_option")]
     assert (club["call"], club["salary_m"], club["buyout_m"], club["margin_m"]) == ("declined", 25.0, 4.0, -17.0)
     assert rows[("m1", 2029, "club_option")]["call"] == "moot"
     assert rows[("m1", 2027, "arb")]["margin_m"] == -0.4
     assert rows[("m2", 2028, "player_option")]["margin_m"] == 12.0  # salary − value: he opts in
-    assert rows[("m2", 2027, "opt_out")]["call"] == "walks"
+    walk = rows[("m2", 2027, "opt_out")]
+    assert (walk["call"], walk["salary_m"], walk["value_m"]) == ("walks", None, None)
+    stay = rows[("m3", 2027, "opt_out")]
+    assert (stay["call"], stay["salary_m"], stay["margin_m"]) == ("stays", 12.0, 4.0)
+    assert rows[("m3", 2028, "club_option")]["salary_m"] is None  # no salary still listed
     assert decision_rows(ps, None) == []

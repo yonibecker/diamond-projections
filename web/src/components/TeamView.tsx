@@ -603,12 +603,11 @@ export function TeamView() {
               </div>
             </div>
 
-            <div className="sort-group team-tabs" role="tablist" aria-label="Team sections">
+            <div className="sort-group team-tabs" role="group" aria-label="Team sections">
               {TABS.map((x) => (
                 <button
                   key={x}
-                  role="tab"
-                  aria-selected={tab === x}
+                  aria-pressed={tab === x}
                   className={`sort-btn${tab === x ? " active" : ""}`}
                   onClick={() => setTab(x)}
                 >

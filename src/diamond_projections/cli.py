@@ -711,7 +711,8 @@ def validate_trajectory_cmd(cache_dir: str | None):
 @click.option("--as-of", "as_of", default=None, help="as_of_date (YYYY-MM-DD; default today).")
 @click.option("--draws", type=int, default=1000, help="Joint trajectory draws per player.")
 @click.option("--limit", type=int, default=None,
-              help="Debug: project only a random N players per type.")
+              help="Debug: project only a random N players per type. The partial "
+                   "snapshot is written but never made current, and it prunes nothing.")
 @click.option("--keep", type=int, default=2,
               help="Snapshots to retain (0 = all). Deltas need only the previous one; "
                    "each snapshot is ~55 MB in the DB.")

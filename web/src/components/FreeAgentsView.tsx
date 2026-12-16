@@ -221,7 +221,7 @@ export function FreeAgentsView() {
       <TopBar />
       <div className="filters">
         <span className="filter-label">Free agents</span>
-        <div className="sort-group" role="tablist" aria-label="View" style={{ marginLeft: 0 }}>
+        <div className="sort-group" role="group" aria-label="View" style={{ marginLeft: 0 }}>
           {(
             [
               ["board", "Board"],
@@ -230,8 +230,7 @@ export function FreeAgentsView() {
           ).map(([v, label]) => (
             <button
               key={v}
-              role="tab"
-              aria-selected={view === v}
+              aria-pressed={view === v}
               className={`sort-btn${view === v ? " active" : ""}`}
               onClick={() => {
                 setView(v);
@@ -242,12 +241,11 @@ export function FreeAgentsView() {
             </button>
           ))}
         </div>
-        <div className="sort-group" role="tablist" aria-label="Player type" style={{ marginLeft: 0 }}>
+        <div className="sort-group" role="group" aria-label="Player type" style={{ marginLeft: 0 }}>
           {KINDS.map((k) => (
             <button
               key={k}
-              role="tab"
-              aria-selected={kind === k}
+              aria-pressed={kind === k}
               className={`sort-btn${kind === k ? " active" : ""}`}
               onClick={() => setKind(k)}
             >
@@ -328,15 +326,14 @@ export function FreeAgentsView() {
                     key={r.id}
                     className={`data${r.id === id ? " sel" : ""}`}
                     onClick={() => pick(r.id)}
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === "Enter" && pick(r.id)}
                   >
                     <td className="num dim">{i + 1}</td>
                     <td>
                       <span className="player-link">
                         <Avatar src={r.headshot_url} name={r.name} className="avatar sm" />
                         <span>
-                          {r.name}
+                          {/* Focus + Enter/Space; the click bubbles to the row's onClick. */}
+                          <button type="button" className="row-btn">{r.name}</button>
                           <span className="sub">
                             {r.position} · {fmtWar(r.age)}
                           </span>

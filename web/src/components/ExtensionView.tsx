@@ -145,10 +145,10 @@ function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }
 
       <section className="trade-team">
         <div className="trade-team-head">
-          <span className="section-title" style={{ margin: 0 }}>
+          <span className="section-title">
             1 · Pick a length
           </span>
-          <span className="dim" style={{ fontSize: 11 }}>
+          <span className="dim">
             click a row
           </span>
         </div>
@@ -205,7 +205,7 @@ function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }
 
       <section className="trade-team">
         <div className="trade-team-head">
-          <span className="section-title" style={{ margin: 0 }}>
+          <span className="section-title">
             2 · What a {years}-year deal covers
           </span>
           <span className="legend-inline">
@@ -257,7 +257,7 @@ function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }
 
       <section className="trade-team">
         <div className="trade-team-head">
-          <span className="section-title" style={{ margin: 0 }}>
+          <span className="section-title">
             3 · Try an offer
           </span>
         </div>
@@ -343,10 +343,10 @@ function CallupTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }) {
       </section>
       <section className="trade-team">
         <div className="trade-team-head">
-          <span className="section-title" style={{ margin: 0 }}>
+          <span className="section-title">
             Call-up: day {day} of {first} ({week(day)})
           </span>
-          <span className="dim" style={{ fontSize: 11 }}>
+          <span className="dim">
             {plan.super_two ? "Super Two" : "not Super Two"} · free agent {plan.fa_season}
           </span>
         </div>
@@ -388,7 +388,7 @@ function CallupTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }) {
       </section>
       <section className="trade-team">
         <div className="trade-team-head">
-          <span className="section-title" style={{ margin: 0 }}>
+          <span className="section-title">
             Season by season
           </span>
         </div>
@@ -437,12 +437,11 @@ export function ExtensionView() {
       <div className="filters">
         <span className="filter-label">Contracts</span>
         <PlayerSearch />
-        <div className="sort-group" role="tablist" aria-label="Tool" style={{ marginLeft: 0 }}>
+        <div className="sort-group" role="group" aria-label="Tool" style={{ marginLeft: 0 }}>
           {TABS.map((x) => (
             <button
               key={x}
-              role="tab"
-              aria-selected={tab === x}
+              aria-pressed={tab === x}
               className={`sort-btn${tab === x ? " active" : ""}`}
               onClick={() => setParam("tab", x === "Extension" ? "extension" : "callup")}
             >

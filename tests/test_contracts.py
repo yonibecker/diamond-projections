@@ -165,8 +165,9 @@ class TestIngestPersistence:
 
         s = Sess()
         assert s.query(Contract).filter_by(season=2035).count() == 0
-        cy = ci.contract_years_for_player(s, 519317, from_season=2027)
-        assert [c.status for c in cy] == ["guaranteed", "club_option"]
+        rows = (s.query(Contract).filter(Contract.mlb_id == 519317, Contract.season >= 2027)
+                .order_by(Contract.season).all())
+        assert [c.status for c in rows] == ["guaranteed", "club_option"]
         assert s.query(Contract).filter_by(mlb_id=519317).first().player_id == 1
         s.close()
 
@@ -353,6 +354,16 @@ def test_deferred_deal_costs_present_value_in_surplus():
     cash = surplus_value(war, [ContractYear(2027, V.STATUS_GUARANTEED, salary=70_000_000)],
                          start_season=2027)
     assert pv.point == pytest.approx(cash.point + 24.0)   # $70M cash vs $46M present value
+
+
+def test_super_two_inferred_for_players_who_cross_into_the_band():
+    # 1.9 years (1 yr 155 days) reaches 2.9 after 2027, Super Two: 2028 is arb year 1.
+    s = V.default_control_schedule(2027, service_years=1.9)
+    assert [c.status for c in s] == ["pre_arb", "arb", "arb", "arb", "arb", "free_agent"]
+    # 1.5 years reaches 2.5: not Super Two, three pre-arb years in all.
+    s = V.default_control_schedule(2027, service_years=1.5)
+    assert [c.status for c in s][:3] == ["pre_arb", "pre_arb", "arb"]
+    assert [c.arb_year for c in s if c.status == "arb"] == [1, 2, 3]
 
 
 def test_super_two_inferred_from_service():

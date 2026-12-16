@@ -415,8 +415,8 @@ the data. Rejected sources:
   salaries are in the block comment in `value.py`.
 - Only controlled seasons count. FA seasons are assumed to be priced
   at market, so their surplus is 0.
-- The legacy prospect calculator `value_projection` ($10M/WAR, behind
-  `diamond value`) is untouched in the same module.
+- The legacy prospect calculator `value_projection` ($10M/WAR) had no
+  callers and was deleted 2026-12-16.
 
 **Coverage: 30 of 30 teams (2026-11-12), from browser-saved pages.**
 FanGraphs is behind Cloudflare. After the first few scripted requests
@@ -518,7 +518,9 @@ extract, or a FanGraphs data agreement.
 - **Super Two (inferred 2026-11-15).** For modeled players,
   `value.is_super_two`: service of 2.130 or more but under 3 years after the
   season gives a 4th arb year (`SUPER_TWO_CUTOFF`; the real cutoff has
-  ranged 2.115-2.140). The 86-days-in-the-prior-season rule isn't checked.
+  ranged 2.115-2.140). The modeled schedule also catches players who will
+  cross into the band: 1.140 (1 year 140 days) reaches 2.140 after a season (fixed
+  2026-12-16; before, only players already in the band got it). The 86-days-in-the-prior-season rule isn't checked.
   Payroll-page players already carry FG's own arb labels. Not inferred for
   prospects' future debuts: the draws use whole seasons, so a mid-season
   call-up who would become Super Two isn't modeled.

@@ -1190,7 +1190,9 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
         # /draft-picks: surplus value of a draft pick by slot (pick_value.py).
         "draft_picks": _draft_picks(engine, inp.data_through),
     }
-    snap_id = write_snapshot(engine, items, meta, as_of, keep_snapshots=keep_snapshots)
+    # A --limit run is partial: never make it current, prune or add history from it.
+    snap_id = write_snapshot(engine, items, meta, as_of, keep_snapshots=keep_snapshots,
+                             current=not limit)
     t_end = time.time()
     return {"snapshot_id": snap_id, "n": len(items), "meta": meta, "items": items,
             "timing_s": {"total": round(t_end - t0, 1), "projection": round(t_proj - t0, 1),
@@ -1289,8 +1291,9 @@ def history_rows(snap_id: int, as_of: date, model_version: str, proj_rows: list[
 
 
 def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
-                   keep_snapshots: int = 2) -> int:
-    """Insert everything and flip ``is_current`` inside one transaction."""
+                   keep_snapshots: int = 2, current: bool = True) -> int:
+    """Insert everything and flip ``is_current`` inside one transaction.
+    ``current=False`` (a partial debug run) only inserts the rows."""
     from diamond_projections.models import (
         PlayerComp, PlayerProjection, PlayerProjectionHistory, PlayerTrajectoryPoint,
         ProjectionSnapshot,
@@ -1364,6 +1367,8 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
             conn.execute(PlayerTrajectoryPoint.__table__.insert(), pt_rows)
         if comp_rows:
             conn.execute(PlayerComp.__table__.insert(), comp_rows)
+        if not current:
+            return int(snap_id)
         last = {k: (a, b, c, v) for k, a, b, c, v in conn.execute(text(
             "select h.player_key, h.roc_mean, h.war3_mean, h.surplus_mean, h.model_version "
             "from player_projection_history h join (select player_key, max(id) as id "
