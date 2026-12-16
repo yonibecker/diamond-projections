@@ -368,7 +368,7 @@ function payrollRows(players: PlayerDetail[], season: number | null): PayrollRow
   return rows.sort((a, b) => (b.seasons[first]?.cost_m ?? 0) - (a.seasons[first]?.cost_m ?? 0) || byId(a, b));
 }
 
-const OPTION_RE = /^(\d{4}) (club|player|mutual|vesting) option \$([\d.]+)M(?: \(\$([\d.]+)M buyout\))?$/;
+const OPTION_RE = /^(\d{4}) (club|player|mutual|vesting) option(?: \$([\d.]+)M)?(?: \(\$([\d.]+)M buyout\))?$/;
 const OPT_OUT_RE = /^(\d{4}) opt-out$/;
 
 /** Draft-pick values: stored whole in the snapshot, served as-is. */
@@ -388,7 +388,7 @@ export function decisions(data: FixtureData): DecisionsResponse {
         let yr: number, kind: string, salary: number | null, buyout: number | null;
         const m = OPTION_RE.exec(text);
         if (m) {
-          [yr, kind, salary, buyout] = [Number(m[1]), m[2], Number(m[3]), Number(m[4] ?? 0)];
+          [yr, kind, salary, buyout] = [Number(m[1]), m[2], m[3] ? Number(m[3]) : null, Number(m[4] ?? 0)];
         } else {
           const o = OPT_OUT_RE.exec(text);
           if (!o) continue;

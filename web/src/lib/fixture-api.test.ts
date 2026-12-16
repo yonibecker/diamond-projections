@@ -118,3 +118,13 @@ describe("player endpoints", () => {
     expect(r.at(-1)).toBe(1200);
   });
 });
+
+describe("GET /decisions semantics", () => {
+  it("lists an option that has no salary, like the API", () => {
+    const p = data.players.find((x) => x.org && x.contract)!;
+    const yr = fx.decisions(data).next_season! + 1;
+    const one = { ...data, players: [{ ...p, contract: { ...p.contract!, options: [`${yr} club option`] } }] };
+    const row = fx.decisions(one).items.find((r) => r.kind === "club_option");
+    expect(row?.salary_m).toBeNull();
+  });
+});
