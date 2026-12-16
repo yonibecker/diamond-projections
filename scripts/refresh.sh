@@ -39,6 +39,15 @@ for arg in "$@"; do
   esac
 done
 
+# Keep the Mac awake for the whole run. Under launchd the job used to stall
+# whenever the Mac idled into sleep: 25 minutes of work took 2-4 hours
+# (Dec 2026 logs; pmset showed deep idle in the gaps). caffeinate -i holds
+# off idle sleep only until the script exits.
+if [ -z "${DIAMOND_CAFFEINATED:-}" ] && command -v caffeinate >/dev/null 2>&1; then
+  export DIAMOND_CAFFEINATED=1
+  exec caffeinate -i /bin/bash "$0" "$@"
+fi
+
 PROJECT_DIR="${DIAMOND_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$PROJECT_DIR"
 
@@ -113,10 +122,15 @@ fi
   # promotes them to the main prospect board, sometimes a year+ after
   # signing. Without backfilling prior years, their FV stays NULL and
   # the comp model's FV-prior nudge can't fire.
+  # One failure skips the other years: since 2026-11 FanGraphs answers every
+  # scripted request with a Cloudflare challenge (403), so the rest would
+  # fail the same way.
   for AY in "$CURRENT_YEAR" "$((CURRENT_YEAR - 1))" "$((CURRENT_YEAR - 2))"; do
     echo "--- ingest-amateur-class --year $AY"
-    $PY -m diamond_projections.cli ingest-amateur-class --year "$AY" \
-        || echo "ingest-amateur-class --year $AY failed (non-fatal)"
+    if ! $PY -m diamond_projections.cli ingest-amateur-class --year "$AY"; then
+      echo "ingest-amateur-class --year $AY failed (non-fatal); skipping the older boards"
+      break
+    fi
   done
   echo "--- ingest-pipeline-class --year $CURRENT_YEAR"
   $PY -m diamond_projections.cli ingest-pipeline-class --year "$CURRENT_YEAR" \

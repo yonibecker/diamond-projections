@@ -148,3 +148,33 @@ class TestAsteriskDedup:
             name_lookup=name_lookup,
         )
         assert found is real_player
+
+
+class TestFetchBlocked:
+    """A 403 is FanGraphs' Cloudflare challenge: fail at once, no retries."""
+
+    def _run(self, monkeypatch, code: str):
+        import subprocess
+        from diamond_projections import amateur_ingest as ai
+
+        calls, sleeps = [], []
+
+        def fake_run(args, **kw):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout="<html>" + code, stderr="")
+
+        monkeypatch.setattr(ai.subprocess, "run", fake_run)
+        monkeypatch.setattr(ai.time, "sleep", sleeps.append)
+        return ai, calls, sleeps
+
+    def test_403_raises_without_retry(self, monkeypatch):
+        ai, calls, sleeps = self._run(monkeypatch, "403")
+        with pytest.raises(ai.BoardBlockedError):
+            ai._fetch_draft_board(2026)
+        assert len(calls) == 1 and sleeps == []
+
+    def test_other_errors_still_retry(self, monkeypatch):
+        ai, calls, sleeps = self._run(monkeypatch, "503")
+        with pytest.raises(RuntimeError):
+            ai._fetch_draft_board(2026)
+        assert len(calls) == ai._RETRY_ATTEMPTS
