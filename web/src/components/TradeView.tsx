@@ -208,7 +208,7 @@ function TeamBlock({
   return (
     <section className="trade-team">
       <div className="trade-team-head">
-        <span className="section-title" style={{ margin: 0 }}>
+        <span className="section-title">
           {label} sends
         </span>
         <select value={team ?? ""} onChange={(e) => onTeam(e.target.value || null)} aria-label={`${label}: team`}>

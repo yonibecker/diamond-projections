@@ -408,6 +408,15 @@ def test_write_snapshot_flips_current_and_deltas():
     with eng.connect() as c:
         assert c.execute(text("select count(*) from projection_snapshots")).scalar() == 1
         assert c.execute(text("select count(distinct snapshot_id) from player_projections")).scalar() == 1
+    # a partial (--limit) run is written but stays non-current and prunes nothing
+    s4 = SN.write_snapshot(eng, items2[:1], {"model_version": "t"}, date(2026, 11, 15),
+                           keep_snapshots=1, current=False)
+    with eng.connect() as c:
+        assert c.execute(text("select count(*) from projection_snapshots")).scalar() == 2
+        cur = c.execute(text("select id from projection_snapshots where is_current=1")).scalar()
+        assert cur != s4
+        assert c.execute(text("select count(*) from player_projection_history "
+                              "where snapshot_id=:s"), {"s": s4}).scalar() == 0
 
 
 def test_short_callup_position_falls_back():

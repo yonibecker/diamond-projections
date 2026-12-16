@@ -38,7 +38,8 @@ function PlayerCell({ r }: { r: { name: string; headshot_url: string | null; pos
     <span className="player-link">
       <Avatar src={r.headshot_url} name={r.name} className="avatar sm" />
       <span>
-        {r.name}
+        {/* Focus + Enter/Space; the click bubbles to the row's onClick. */}
+        <button type="button" className="row-btn">{r.name}</button>
         <span className="sub">
           {r.position} · {r.org ?? "FA"} · {fmtWar(r.age)}
         </span>
@@ -63,7 +64,7 @@ function SignalTable({ rows, last, next, sel, pick }: { rows: SignalRow[]; last:
       </thead>
       <tbody>
         {rows.map((r, i) => (
-          <tr key={r.id} className={`data${r.id === sel ? " sel" : ""}`} onClick={() => pick(r.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && pick(r.id)}>
+          <tr key={r.id} className={`data${r.id === sel ? " sel" : ""}`} onClick={() => pick(r.id)}>
             <td className="num dim">{i + 1}</td>
             <td><PlayerCell r={r} /></td>
             <td className="num">{fmtWar(r.last_war)}</td>
@@ -96,7 +97,7 @@ function WaiverTable({ rows, sel, pick }: { rows: AvailableRow[]; sel: string | 
       </thead>
       <tbody>
         {rows.map((r) => (
-          <tr key={r.id} className={`data${r.id === sel ? " sel" : ""}`} onClick={() => pick(r.id)} tabIndex={0} onKeyDown={(e) => e.key === "Enter" && pick(r.id)}>
+          <tr key={r.id} className={`data${r.id === sel ? " sel" : ""}`} onClick={() => pick(r.id)}>
             <td><PlayerCell r={{ ...r, org: r.availability.from_org ?? r.org }} /></td>
             <td className={r.availability.kind === "designated" ? "surplus-neg" : "dim"} title={r.availability.description}>
               {KIND_LABEL[r.availability.kind]}
@@ -143,12 +144,11 @@ export function MarketView() {
       <TopBar />
       <div className="filters">
         <span className="filter-label">Market</span>
-        <div className="sort-group" role="tablist" aria-label="List" style={{ marginLeft: 0 }}>
+        <div className="sort-group" role="group" aria-label="List" style={{ marginLeft: 0 }}>
           {TABS.map((t) => (
             <button
               key={t.key}
-              role="tab"
-              aria-selected={tab === t.key}
+              aria-pressed={tab === t.key}
               className={`sort-btn${tab === t.key ? " active" : ""}`}
               onClick={() => {
                 setTab(t.key);

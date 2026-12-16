@@ -253,8 +253,8 @@ export function PlannerView() {
             <>
               <section className="trade-team">
                 <div className="trade-team-head">
-                  <span className="section-title" style={{ margin: 0 }}>Sign free agents</span>
-                  <span className="dim" style={{ fontSize: 11 }}>salary defaults to his fair 3-year AAV</span>
+                  <span className="section-title">Sign free agents</span>
+                  <span className="dim">salary defaults to his fair 3-year AAV</span>
                 </div>
                 <AddSearch
                   placeholder="Search free agents…"
@@ -329,8 +329,8 @@ export function PlannerView() {
 
               <section className="trade-team">
                 <div className="trade-team-head">
-                  <span className="section-title" style={{ margin: 0 }}>Acquire by trade</span>
-                  <span className="dim" style={{ fontSize: 11 }}>any controlled player on another club</span>
+                  <span className="section-title">Acquire by trade</span>
+                  <span className="dim">any controlled player on another club</span>
                 </div>
                 <AddSearch placeholder="Search other clubs' players…" find={findTargets} onAdd={(id) => update({ inn: [...plan.inn, id] })} />
                 {acquired.length > 0 && (
@@ -368,8 +368,8 @@ export function PlannerView() {
 
               <section className="trade-team">
                 <div className="trade-team-head">
-                  <span className="section-title" style={{ margin: 0 }}>Current roster</span>
-                  <span className="dim" style={{ fontSize: 11 }}>remove: trade away, release or non-tender</span>
+                  <span className="section-title">Current roster</span>
+                  <span className="dim">remove: trade away, release or non-tender</span>
                 </div>
                 <table className="grid compact">
                   <thead>

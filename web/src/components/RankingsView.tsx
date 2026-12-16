@@ -163,7 +163,7 @@ export function RankingsView() {
         }
         return;
       }
-      if (helpOpen || compareOpen) return;
+      if (helpOpen || compareOpen || document.querySelector('[aria-modal="true"]')) return;
       const k = e.key === "/" && e.shiftKey ? "?" : e.key;
       if (k === "j" || k === "ArrowDown") {
         e.preventDefault();

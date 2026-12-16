@@ -23,6 +23,18 @@ function DataUpdated({ meta }: { meta: MetaResponse }) {
   );
 }
 
+const NAV = [
+  ["/", "Rankings"],
+  ["/teams", "Teams"],
+  ["/planner", "Planner"],
+  ["/trade", "Trade"],
+  ["/market", "Market"],
+  ["/free-agents", "Free agents"],
+  ["/extension", "Contracts"],
+  ["/decisions", "Decisions"],
+  ["/track-record", "Track record"],
+] as const;
+
 export function TopBar({ children }: { children?: React.ReactNode }) {
   const path = usePathname();
   const { data: meta } = useMeta();
@@ -41,33 +53,14 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         )}
       </Link>
       <nav className="nav" aria-label="Primary">
-        <Link href="/" className={path === "/" ? "active" : undefined}>
-          Rankings
-        </Link>
-        <Link href="/teams" className={path.startsWith("/teams") ? "active" : undefined}>
-          Teams
-        </Link>
-        <Link href="/planner" className={path.startsWith("/planner") ? "active" : undefined}>
-          Planner
-        </Link>
-        <Link href="/trade" className={path.startsWith("/trade") ? "active" : undefined}>
-          Trade
-        </Link>
-        <Link href="/market" className={path.startsWith("/market") ? "active" : undefined}>
-          Market
-        </Link>
-        <Link href="/free-agents" className={path.startsWith("/free-agents") ? "active" : undefined}>
-          Free agents
-        </Link>
-        <Link href="/extension" className={path.startsWith("/extension") ? "active" : undefined}>
-          Contracts
-        </Link>
-        <Link href="/decisions" className={path.startsWith("/decisions") ? "active" : undefined}>
-          Decisions
-        </Link>
-        <Link href="/track-record" className={path.startsWith("/track-record") ? "active" : undefined}>
-          Track record
-        </Link>
+        {NAV.map(([href, label]) => {
+          const active = href === "/" ? path === "/" : path.startsWith(href);
+          return (
+            <Link key={href} href={href} className={active ? "active" : undefined} aria-current={active ? "page" : undefined}>
+              {label}
+            </Link>
+          );
+        })}
       </nav>
       {/* Pushes page-specific tools right, so the nav sits in the same place on every page. */}
       <span className="topbar-spacer" aria-hidden="true" />

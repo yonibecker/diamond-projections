@@ -33,7 +33,7 @@ Sources
   joint structure; averaging paths would shrink the spread.
 
 Corrections (``Corrections``) put both sources on the realized-fWAR scale
-before the blend. Prospect draws are tilted so their 7-yr mean hits a
+before the blend. Prospect draws are scaled so their 7-yr mean hits a
 linear stack of the comps' own 7-yr mean and the WAR regressor;
 MLB draws are rescaled season by season, with one curve per age bucket and
 forward-season group. They come from the walk-forward scale
@@ -53,8 +53,8 @@ N_DRAWS = 1000
 MAX_HOPS = 4
 
 # Gray-zone ramp: mlb_model_weight = clip((vol - lo) / (hi - lo), 0, 1),
-# vol = career MLB PA (hitters) / IP (pitchers). Chosen by the walk-forward
-# ramp sweep in ``validate_trajectory`` (see CLAUDE.md for the numbers).
+# vol = career MLB PA (hitters) / IP (pitchers). Fallback only: production
+# reads the ramp from trajectory_corrections.json (150 PA / 20 IP; see CLAUDE.md).
 RAMP = {"hitter": (0.0, 600.0), "pitcher": (0.0, 150.0)}
 
 
@@ -377,8 +377,8 @@ class Corrections:
     * ``prospect[pt]``: a linear stack ``{intercept, comp, gbm}`` for the
       realized ``PROSPECT_TILT_WINDOW``-season fWAR from the comps' own
       W-season mean and the WAR regressor's career prediction. The draws
-      are exponentially tilted so their W-season mean hits it, then
-      resampled (every draw stays a real comp path).
+      are scaled (``prospect_scale``, capped at ``PROSPECT_MAX_SCALE``) so
+      their W-season mean hits it; the share of zero draws is unchanged.
     * ``mlb[pt][age bucket][offset group]``: one curve per forward season
       group (age at the anchor season). Each season's draws are rescaled
       (``rescale_season``) so its mean hits ``g(projected mean that

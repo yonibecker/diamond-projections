@@ -114,12 +114,11 @@ export function DecisionsView() {
       <TopBar />
       <div className="filters">
         <span className="filter-label">Decisions</span>
-        <div className="sort-group" role="tablist" aria-label="Decision type" style={{ marginLeft: 0 }}>
+        <div className="sort-group" role="group" aria-label="Decision type" style={{ marginLeft: 0 }}>
           {KINDS.map((k) => (
             <button
               key={k}
-              role="tab"
-              aria-selected={kind === k}
+              aria-pressed={kind === k}
               className={`sort-btn${kind === k ? " active" : ""}`}
               onClick={() => setKind(k)}
             >

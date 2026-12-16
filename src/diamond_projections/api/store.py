@@ -523,6 +523,13 @@ def _first_row(p: dict, season: int | None) -> dict | None:
     return next((b for b in _seasons(p) if b["season"] == season), None)
 
 
+def _close_arb_call(b: dict) -> bool:
+    """An arb season the model non-tenders, or whose expected salary is close
+    to or above its expected value (shared by the team page and /decisions)."""
+    thin = b["value_m"] <= 0 or b["cost_m"] >= NON_TENDER_COST_SHARE * b["value_m"]
+    return b["decision"] == "non-tendered" or thin
+
+
 def _non_tender(roster: list[dict], season: int | None) -> list[dict]:
     """Arb-eligible players next season whose expected salary is close to or
     above their expected value."""
@@ -531,8 +538,7 @@ def _non_tender(roster: list[dict], season: int | None) -> list[dict]:
         b = _first_row(p, season)
         if b is None or b["status"] != "arb":
             continue
-        thin = b["value_m"] <= 0 or b["cost_m"] >= NON_TENDER_COST_SHARE * b["value_m"]
-        if b["decision"] == "non-tendered" or thin:
+        if _close_arb_call(b):
             out.append({**_row(p), "next": {k: b[k] for k in ("war", "value_m", "cost_m", "decision")}})
     out.sort(key=lambda r: (r["next"]["value_m"] - r["next"]["cost_m"], r["id"]))
     return out
@@ -586,7 +592,7 @@ def _payroll_rows(players: list[dict], season: int | None) -> list[dict]:
 
 # "2028 club option $25.0M ($10.0M buyout)", "2030 opt-out" (contract.options).
 _OPTION_RE = re.compile(
-    r"^(\d{4}) (club|player|mutual|vesting) option \$([\d.]+)M(?: \(\$([\d.]+)M buyout\))?$")
+    r"^(\d{4}) (club|player|mutual|vesting) option(?: \$([\d.]+)M)?(?: \(\$([\d.]+)M buyout\))?$")
 _OPT_OUT_RE = re.compile(r"^(\d{4}) opt-out$")
 
 
@@ -605,12 +611,14 @@ def decision_rows(players: list[dict], season: int | None) -> list[dict]:
         return []
     out = []
     for p in sorted(players, key=lambda x: x["id"]):
-        by = {b["season"]: b for b in _seasons(p)}
+        # A walk leaves an "opted-out" row with value and cost 0; treat it as no season.
+        by = {b["season"]: b for b in _seasons(p) if b["decision"] != "opted-out"}
         for text in (p.get("contract") or {}).get("options") or []:
             m = _OPTION_RE.match(text)
             if m:
                 yr, kind = int(m.group(1)), m.group(2)
-                salary, buyout = float(m.group(3)), float(m.group(4) or 0.0)
+                salary = float(m.group(3)) if m.group(3) else None
+                buyout = float(m.group(4) or 0.0)
             else:
                 m = _OPT_OUT_RE.match(text)
                 if not m:
@@ -634,12 +642,11 @@ def decision_rows(players: list[dict], season: int | None) -> list[dict]:
                         "call": call, "war": None if b is None else b["war"], "value_m": value,
                         "salary_m": salary, "buyout_m": buyout, "margin_m": margin})
         b = by.get(season)
-        if p["contract_status"] in ROSTER_CONTRACTS and b is not None and b["status"] == "arb":
-            thin = b["value_m"] <= 0 or b["cost_m"] >= NON_TENDER_COST_SHARE * b["value_m"]
-            if b["decision"] == "non-tendered" or thin:
-                out.append({**_row(p), "season": season, "kind": "arb", "call": b["decision"], "war": b["war"],
-                            "value_m": b["value_m"], "salary_m": b["cost_m"], "buyout_m": None,
-                            "margin_m": _r1(b["value_m"] - b["cost_m"])})
+        if (p["contract_status"] in ROSTER_CONTRACTS and b is not None and b["status"] == "arb"
+                and _close_arb_call(b)):
+            out.append({**_row(p), "season": season, "kind": "arb", "call": b["decision"], "war": b["war"],
+                        "value_m": b["value_m"], "salary_m": b["cost_m"], "buyout_m": None,
+                        "margin_m": _r1(b["value_m"] - b["cost_m"])})
     out.sort(key=lambda r: (r["season"], r["id"], r["kind"]))
     return out
 

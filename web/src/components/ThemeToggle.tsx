@@ -30,6 +30,7 @@ export function ThemeToggle() {
     if (e.key !== "t" || e.metaKey || e.ctrlKey || e.altKey) return;
     const t = e.target;
     if (t instanceof HTMLElement && t.closest("input, textarea, select, [contenteditable]")) return;
+    if (document.querySelector('[aria-modal="true"]')) return;
     toggleTheme();
   }, []);
   useEffect(() => {
