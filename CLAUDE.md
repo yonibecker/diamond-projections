@@ -1311,6 +1311,14 @@ daily 7:30 AM PT). Migrations: Alembic, baseline `0d2b81f7d58b_baseline.py`.
 - **November-February the daily run skips `ingest-stats`** (2026-11-15).
   With no games, the pull walked about 19.5k players for about 5 h and found
   nothing. `DIAMOND_FORCE_STATS=1` forces it.
+- **Kept awake (2026-12-16).** `refresh.sh` re-runs itself under
+  `caffeinate -i`. Before, the Mac idled into sleep mid-run: ~25 min of work
+  took 2-4 h (the snapshot and API deploy landed 10-11:40 AM).
+- **FanGraphs draft boards** 403 (Cloudflare) on every scripted request since
+  2026-11. A 403 isn't retried, and one failed year skips the older boards.
+- **Deploys:** the local `/deploy` skill (`.claude/skills/deploy/`,
+  gitignored) holds the merge check → pull `main` → deploy → live check
+  steps, including the stacked-PR check.
 - **Logs.** Every run is also tee'd to stdout, which launchd appends to
   `data/logs/launchd_stdout.log`; that file had reached 2.2 GB. The script
   now trims the launchd logs to their last 5 MB once they pass 100 MB, and

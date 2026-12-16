@@ -93,6 +93,10 @@ _DRAFT_SLUG_TEMPLATE = "{year}-mlb-draft"
 # ---------------------------------------------------------------------------
 # Fetching
 # ---------------------------------------------------------------------------
+class BoardBlockedError(RuntimeError):
+    """FanGraphs answered 403 (its Cloudflare challenge)."""
+
+
 def _fetch_draft_board(year: int, timeout_s: float = 30.0) -> str:
     """Fetch the FG amateur-draft board HTML for ``year``.
 
@@ -122,9 +126,14 @@ def _fetch_draft_board(year: int, timeout_s: float = 30.0) -> str:
                 code = int(code_str)
             except ValueError:
                 raise RuntimeError(f"curl trailer not numeric: {code_str!r}")
+            if code == 403:
+                # Cloudflare's bot challenge: retrying won't clear it.
+                raise BoardBlockedError(f"HTTP 403 fetching {url}")
             if code >= 400:
                 raise RuntimeError(f"HTTP {code} fetching {url}")
             return body
+        except BoardBlockedError:
+            raise
         except (subprocess.CalledProcessError, RuntimeError) as e:
             last_err = e
             wait = 2 ** (attempt + 1)
