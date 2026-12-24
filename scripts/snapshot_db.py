@@ -6,6 +6,9 @@ checkout. Instead, we publish the DB as a release asset on each
 ``--offseason`` refresh; the deployed app downloads the latest snapshot
 at startup via ``db_bootstrap.ensure_db()``.
 
+WARNING: the repo is public and the full DB holds FanGraphs data. Use
+``scripts/backup_db.py`` for backups instead.
+
 Usage (local, after a refresh):
 
     gh auth login              # one-time setup
