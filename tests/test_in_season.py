@@ -249,3 +249,10 @@ def test_backup_retention():
     assert "notes.txt" in left and "diamond-2026-12-28.db.gz" in left
     assert "diamond-2026-07-01.db.gz" in left and "diamond-2026-06-01.db.gz" in gone
     assert len(left) == 1 + 5 + 5   # notes, the five newest, five other months' firsts
+
+
+def test_backup_stays_out_of_icloud_by_default(monkeypatch, tmp_path):
+    monkeypatch.delenv("DIAMOND_BACKUP_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / "Library/Mobile Documents/com~apple~CloudDocs").mkdir(parents=True)
+    assert _backup_module().backup_dir() == tmp_path / "Diamond Projections backups"

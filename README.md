@@ -135,7 +135,8 @@ scripts/refresh.sh --offseason          # ingest, retrain, build-snapshot
 ```
 
 **Back up the database.** `python scripts/backup_db.py` (also run by the daily
-refresh) keeps private copies in iCloud Drive, or in `DIAMOND_BACKUP_DIR`.
+refresh) keeps private copies in `~/Diamond Projections backups`, or in
+`DIAMOND_BACKUP_DIR` (use an external drive to survive losing the Mac).
 Don't publish the full database: this repo is public and the database holds
 licensed data, so `scripts/snapshot_db.py` should not be run on it.
 
@@ -145,7 +146,7 @@ licensed data, so `scripts/snapshot_db.py` should not be run on it.
 | Env var | Default | Meaning |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///data/diamond.db` | Pipeline database |
-| `DIAMOND_BACKUP_DIR` | iCloud Drive, "Diamond Projections backups" | Where `backup_db.py` writes |
+| `DIAMOND_BACKUP_DIR` | `~/Diamond Projections backups` | Where `backup_db.py` writes |
 | `DIAMOND_API_DB` | `data/diamond.db` | SQLite file the API serves (read-only); `--db` overrides it |
 | `DIAMOND_API_CORS_ORIGINS` | none | Extra allowed origins, comma-separated |
 | `NEXT_PUBLIC_API_URL` | none (fixtures) | API base URL for the website |

@@ -1,11 +1,15 @@
 #!/usr/bin/env python
-"""Back up ``data/diamond.db`` to a private folder off this Mac (iCloud Drive).
+"""Back up ``data/diamond.db`` to a private local folder.
 
 The DB holds data that can't be pulled again (hand-saved payroll pages, the
 projection history), and it is gitignored. ``refresh.sh`` runs this daily.
 
-    python scripts/backup_db.py            # skips if there is no iCloud Drive
-    DIAMOND_BACKUP_DIR=/path python scripts/backup_db.py
+    python scripts/backup_db.py            # ~/Diamond Projections backups
+    DIAMOND_BACKUP_DIR=/Volumes/Drive/diamond python scripts/backup_db.py
+
+The default folder sits directly in the home folder, not in Desktop or
+Documents, because iCloud can sync those. It covers a damaged or deleted DB
+but not a lost Mac: point ``DIAMOND_BACKUP_DIR`` at an external drive for that.
 
 It never uploads anywhere public: the GitHub repo is public and the DB holds
 licensed FanGraphs data, so don't put it in a release.
@@ -30,18 +34,15 @@ from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-ICLOUD = Path.home() / "Library/Mobile Documents/com~apple~CloudDocs"
 # Rebuilt by build-snapshot; ~60% of the DB. The projection history stays.
 REBUILT = ("player_comps", "player_trajectory_points", "player_projections", "projection_snapshots")
 KEEP_DAILY, KEEP_MONTHLY = 5, 6
 _NAME = re.compile(r"^diamond-(\d{4}-\d{2}-\d{2})\.db\.gz$")
 
 
-def backup_dir() -> Path | None:
+def backup_dir() -> Path:
     env = os.environ.get("DIAMOND_BACKUP_DIR")
-    if env:
-        return Path(env).expanduser()
-    return ICLOUD / "Diamond Projections backups" if ICLOUD.is_dir() else None
+    return Path(env).expanduser() if env else Path.home() / "Diamond Projections backups"
 
 
 def back_up(db: Path, dest: Path, today: date) -> Path:
@@ -86,9 +87,6 @@ def main() -> int:
     ap.add_argument("--db", type=Path, default=ROOT / "data" / "diamond.db")
     a = ap.parse_args()
     dest = backup_dir()
-    if dest is None:
-        print("backup_db: no iCloud Drive folder; set DIAMOND_BACKUP_DIR to back up", file=sys.stderr)
-        return 1
     out = back_up(a.db, dest, date.today())
     print(f"Backed up to {out} ({out.stat().st_size / 1e6:.0f} MB)")
     for n in stale([p.name for p in dest.iterdir()]):

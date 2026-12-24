@@ -424,7 +424,8 @@ Model 4.3.0, `RESPONSE_REVISION` 12, Alembic `c0e2a4b6d8f1` (`mlb_standings`).
   loss, an injury) aren't captured. An injured player's rest of season isn't
   cut. Prospects without an MLB line move only through their MiLB features.
 - **Backup.** `scripts/backup_db.py`, run daily by `refresh.sh`, keeps 5 recent
-  and 6 monthly private copies in iCloud Drive (or `DIAMOND_BACKUP_DIR`). Never
+  and 6 monthly private copies in `~/Diamond Projections backups` (or
+  `DIAMOND_BACKUP_DIR`). Nothing goes to iCloud (user request). Never
   put the DB in a GitHub release (`scripts/snapshot_db.py` does): the repo is
   public and the DB holds FanGraphs data.
 

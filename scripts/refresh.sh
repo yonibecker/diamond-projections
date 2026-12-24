@@ -275,10 +275,10 @@ fi
   "$PROJECT_DIR/scripts/deploy_vercel.sh" --api-only || \
     echo "deploy_vercel failed (non-fatal); live site keeps the previous snapshot"
 
-  # 6c. Private backup of the DB to iCloud Drive (or DIAMOND_BACKUP_DIR).
+  # 6c. Private backup of the DB to ~/Diamond Projections backups (or DIAMOND_BACKUP_DIR).
   echo "--- backup_db"
   if ! $PY "$PROJECT_DIR/scripts/backup_db.py"; then
-    echo "backup_db failed (non-fatal); the DB has no fresh off-Mac copy"
+    echo "backup_db failed (non-fatal); the DB has no fresh backup"
     osascript -e 'display notification "Database backup failed. See the refresh log." with title "Diamond Projections"' 2>/dev/null || true
   fi
 
