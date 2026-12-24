@@ -49,8 +49,7 @@ class TestVerifyDbIntegrity:
         # Create the full set of core tables the bootstrap requires.
         # Schema details don't matter here — just the table names.
         for tbl in ("players", "seasons", "batting_stats", "pitching_stats",
-                    "mlb_outcomes", "league_season_factors",
-                    "cached_prospects_table"):
+                    "mlb_outcomes", "league_season_factors"):
             conn.execute(f"CREATE TABLE {tbl} (id INTEGER PRIMARY KEY)")
         conn.commit()
         conn.close()
@@ -101,8 +100,7 @@ class TestEnsureDbFastPath:
         # expects, so the fast path doesn't fall through to bootstrap.
         conn = sqlite3.connect(str(db))
         for tbl in ("players", "seasons", "batting_stats", "pitching_stats",
-                    "mlb_outcomes", "league_season_factors",
-                    "cached_prospects_table"):
+                    "mlb_outcomes", "league_season_factors"):
             conn.execute(f"CREATE TABLE {tbl} (id INTEGER PRIMARY KEY)")
         conn.commit()
         conn.close()
