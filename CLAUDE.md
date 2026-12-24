@@ -61,8 +61,9 @@ the headline number, the rank and the API sort key.
   similarity-weighted comps plus a WAR regressor, with no tiers and no
   scouting grades (see "Stats-only prospect WAR model" under Phase 2). The
   tier pipeline described under Phase 3 below (comp → GBM → Platt → FV
-  prior) no longer drives any number on the site. It still exists for
-  `prebuild-prospects` and its validation history.
+  prior) no longer drives any number on the site. **Retired from the code
+  2026-12-16** (see "Tier pipeline retired" under Phase 2); its history is
+  in `docs/model-history.md` and git.
 - A new **MLB comp model** uses kNN over historical `(player, age,
   season)` rows with known rest-of-career outcomes. Features: wRC+,
   FIP-, Statcast, defense, injury, position, age. Pool: **1995+**
@@ -610,8 +611,8 @@ extract, or a FanGraphs data agreement.
   --keep]`: population → routing → corrections → surplus → one
   transaction that inserts the snapshot and flips `is_current`. It keeps
   the last 2 snapshots (each is ~55 MB in the DB, mostly 394k comp rows;
-  the gzipped DB went from ~24 MB to ~49 MB). It is a non-fatal step in `refresh.sh
-  --offseason`, after `prebuild-prospects`.
+  the gzipped DB went from ~24 MB to ~49 MB). It is a non-fatal step in both `refresh.sh`
+  modes.
 - Small additive hooks in Phase 1/3 code:
   - `MLBCompModel.project` also returns `played_samples`.
   - `build_mlb_pool(min_anchor_vol=)` builds query rows for low-volume
@@ -621,8 +622,27 @@ extract, or a FanGraphs data agreement.
 **Population** (main DB, as-of 2026-11-12): **13,124 players**.
 - By status: 11,793 prospect, 1,093 mlb, 238 vet.
 - By model source: 11,299 prospect, 1,651 mlb, 174 blend.
-- Inputs: the prospect table (11,926 players) ∪ every player with an FG
-  MLB season in 2025-26 ∪ every player with a `contracts` row.
+- Inputs: the prospect population (11,926 players,
+  `app_data.prospect_population`) ∪ every player with an FG MLB season in
+  2025-26 ∪ every player with a `contracts` row.
+- **Tier pipeline retired (2026-12-16).** The population used to come from
+  `prebuild-prospects`, which ran the whole tier model (comp → GBM → Platt →
+  FV prior) on every prospect daily (~5-6 min awake) and stored
+  `cached_prospects_table`; the snapshot read only the rows, `player_type`
+  and `latest_age`. `prospect_population` applies the same filters to the
+  feature tables directly: on 2026-12-16 it gave the same 11,926 players,
+  types and ages as the stored table. Removed with it: `calibrate.py`,
+  `ensemble.py`, the tier half of `validate.py` (`validate_model`, the e2e /
+  stratified runs and knob sweeps; the walk-forward cohort helpers stay for
+  `validate_trajectory`), `app_data`'s projection and prebuilt-table code,
+  `model.py`'s save/load, `predict_prospects`, `headline` and odds history,
+  the CLI commands `train-comp-models`, `predict`, `fit-ensemble`,
+  `fit-calibration`, `prebuild-prospects` and `validate`, four tier sweep
+  scripts, and the six `data/models/*.pkl` files (32 MB). The
+  `scikit-learn<1.9` cap existed only to unpickle those GBMs. `/meta`
+  `pool.n_prospect_rows` now counts the live production pool, not the May
+  2026 pickles. `CompModel.project` still computes tier probabilities nobody
+  reads; `prospect_war` uses only its comps.
 - 104 are excluded as *presumed retired*: last MLB season 2025, no 2026
   MLB or MiLB line, and no contract season ≥ 2027. There is no
   retirement feed, so this is a proxy.
@@ -650,7 +670,7 @@ extract, or a FanGraphs data agreement.
     - Hitters: −0.14 + 0.91·comp + 0.19·gbm.
     - Pitchers: −0.07 + 0.45·comp + 0.31·gbm.
   - **Production pool.** Drafts 1995 … newest − 10, fit at snapshot time
-    in seconds. The pickled comp model (drafts 2005-2016) is not used.
+    in seconds.
   - **Tilt floor (removed with the tilt, 2026-11-15).** The tilt kept an
     effective sample of at least 50 of 1,000 draws. Without it, a prospect
     whose comps almost never reached MLB had every draw collapse onto one
@@ -1457,9 +1477,9 @@ Everything about the retired tier prospect model now lives in
 2026-11-15: Phase 3 (comp → GBM → Platt → FV prior), its walk-forward AUCs and
 audits (Paths A/B, the per-stage audit, Tiers 1-8), the post-overhaul
 improvement scan, and the old Roadmap (Waves 2-6). That pipeline no longer drives
-any number on the site (see "Stats-only prospect WAR model" above), but
-`prebuild-prospects` still runs it, and the history explains features and
-weights the comp model still uses.
+any number on the site (see "Stats-only prospect WAR model" above), and its
+code was removed on 2026-12-16. The history explains features and weights the
+comp model still uses.
 
 ---
 

@@ -1,5 +1,5 @@
-"""Tests for the player-eligibility flags used to bound the prospects
-table.
+"""Tests for ``app_data.eligibility_flags``, which bounds the prospect
+population.
 
 Covers the 2026-05-13 audit-fix rules:
   - ``is_rookie_eligible``: bilateral PA + IP check (catches converters).
@@ -21,40 +21,7 @@ def _df(rows: list[dict]) -> pd.DataFrame:
 
 
 def _apply_flags(df: pd.DataFrame, cur_year: int = 2026) -> pd.DataFrame:
-    """Re-run just the eligibility-flag block on a synthetic df,
-    bypassing the full pipeline.
-
-    Mirrors the relevant block in `build_prospects_table`. Inline so
-    the test stays insulated from upstream changes in the build path.
-    """
-    df = df.copy()
-    df["years_since_mlb_debut"] = (
-        cur_year - df["mlb_debut_year"]
-    ).clip(lower=0)
-    df["is_rookie_eligible"] = (
-        (df["mlb_pa"] <= ad.ROOKIE_PA_LIMIT)
-        & (df["mlb_ip"] <= ad.ROOKIE_IP_LIMIT)
-    )
-    df["is_strict_prospect"] = (
-        (df["mlb_pa"] <= ad.STRICT_PROSPECT_PA_LIMIT)
-        & (df["mlb_ip"] <= ad.STRICT_PROSPECT_IP_LIMIT)
-    )
-    df["is_young_player"] = (
-        (df["is_rookie_eligible"]
-         | (df["years_since_mlb_debut"].fillna(0) <= ad.YOUNG_SERVICE_YEARS))
-        & (df["latest_age"].fillna(99) <= ad.YOUNG_AGE_CAP)
-    )
-    is_hitter = df["player_type"] == "hitter"
-    is_pitcher = df["player_type"] == "pitcher"
-    df["is_graduated_mlb"] = (
-        ((is_hitter & (df["mlb_pa"] > ad.ROOKIE_PA_LIMIT))
-         | (is_pitcher & (df["mlb_ip"] > ad.ROOKIE_IP_LIMIT)))
-        & (
-            (df["latest_age"].fillna(0) >= ad.YOUNG_AGE_CAP)
-            | (df["years_since_mlb_debut"].fillna(0) > ad.YOUNG_SERVICE_YEARS)
-        )
-    )
-    return df
+    return ad.eligibility_flags(df, cur_year)
 
 
 def _row(name, age, mlb_pa=0, mlb_ip=0.0, debut_year=None, ptype="hitter"):
@@ -69,7 +36,6 @@ class TestRookieEligibility:
     def test_pure_prospect(self):
         df = _apply_flags(_df([_row("teen", 19)]))
         assert df.iloc[0]["is_rookie_eligible"] == True
-        assert df.iloc[0]["is_strict_prospect"] == True
 
     def test_just_under_pa_cap(self):
         df = _apply_flags(_df([_row("griffin", 20, mlb_pa=144)]))

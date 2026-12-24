@@ -234,7 +234,7 @@ def _verify_db_integrity(db_path: Path) -> None:
 
     expected = {
         "players", "seasons", "batting_stats", "pitching_stats",
-        "mlb_outcomes", "league_season_factors", "cached_prospects_table",
+        "mlb_outcomes", "league_season_factors",
     }
     missing = expected - present
     if missing:

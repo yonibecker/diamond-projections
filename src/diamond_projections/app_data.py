@@ -1,18 +1,15 @@
-"""Data layer for the Streamlit app.
+"""Prospect population and the per-player lookups the snapshot shares.
 
-Builds the full prospects DataFrame the app's table view consumes.
-Mirrors the per-prospect projection logic from
-``cli.rankings`` but returns ALL current prospects (not just top N) so
-that the UI can sort + filter freely.
-
-Heavy work — feature build, comp-model load, per-prospect projection —
-should be wrapped by the caller with ``@st.cache_data`` /
-``@st.cache_resource``.
+``prospect_population`` picks the players the prospect model projects:
+everyone with a recent minor-league feature row who is still young and
+not an established big-leaguer. It used to be the side effect of
+``build_prospects_table``, which also ran the retired tier model (comp →
+GBM → Platt → FV prior) on every row; the snapshot only ever read the
+rows, ``player_type`` and ``latest_age``.
 """
 
 from __future__ import annotations
 
-import functools
 import json
 import logging
 from pathlib import Path
@@ -22,21 +19,10 @@ from sqlalchemy import func, select
 
 from diamond_projections.config import DATA_DIR
 from diamond_projections.db import Session
-from diamond_projections.features import build_hitter_features, build_pitcher_features
-from diamond_projections.model import (
-    headline,
-    load_comp_model,
-    predict_prospects,
-)
-from diamond_projections.milbe import MIN_IP_PITCHING, MIN_PA_BATTING
-from diamond_projections.models import (
-    BattingStats,
-    PitchingStats,
-    Player,
-    Season,
-)
+from diamond_projections.models import Player, Season
 
 logger = logging.getLogger(__name__)
+
 
 _TEAM_PARENT_MAP_PATH: Path = Path(DATA_DIR) / "cache" / "team_parent_map.json"
 # `parentOrgName` for college / amateur teams. Treat as no-affiliation —
@@ -62,12 +48,6 @@ _LEVEL_RANK = {"MLB": 7, "AAA": 6, "AA": 5, "A+": 4, "A": 3, "Rookie": 2, "Colle
 ROOKIE_PA_LIMIT = 145
 ROOKIE_IP_LIMIT = 50
 
-# Stricter "actual prospect" cutoff — anyone whose MLB time is more than
-# a brief debut stint falls off the list. Useful when the user wants to
-# exclude even rookie-eligible players who've already had a meaningful
-# big-league look.
-STRICT_PROSPECT_PA_LIMIT = 50
-STRICT_PROSPECT_IP_LIMIT = 20
 
 # Service-time-based "young player" definition (replaces the prior
 # PA/IP-only cap). A prospect counts as "young" if:
@@ -82,10 +62,7 @@ STRICT_PROSPECT_IP_LIMIT = 20
 # in the pool — those are now correctly filtered by the age cap.
 YOUNG_SERVICE_YEARS = 3   # ≈ pre-arb window
 YOUNG_AGE_CAP = 27        # backstop against AAAA / fringe-MLB veterans
-# Kept for back-compat with code paths that haven't migrated to the
-# service-time definition yet.
-YOUNG_PA_LIMIT = 500
-YOUNG_IP_LIMIT = 200
+
 
 
 def load_mlb_service() -> pd.DataFrame:
@@ -106,8 +83,6 @@ def load_mlb_service() -> pd.DataFrame:
     "young player still developing" rather than just MLB PA volume
     (the prior brittle threshold dropped fast-tracked teen rookies).
     """
-    from sqlalchemy import func, select as sa_select
-
     from diamond_projections.models import (
         BattingStats, PitchingStats, Season,
     )
@@ -115,19 +90,19 @@ def load_mlb_service() -> pd.DataFrame:
     sess = Session()
     try:
         h_rows = sess.execute(
-            sa_select(Season.player_id, func.sum(BattingStats.pa).label("mlb_pa"))
+            select(Season.player_id, func.sum(BattingStats.pa).label("mlb_pa"))
             .join(Season.batting)
             .where(Season.level == "MLB")
             .group_by(Season.player_id)
         ).all()
         p_rows = sess.execute(
-            sa_select(Season.player_id, func.sum(PitchingStats.ip).label("mlb_ip"))
+            select(Season.player_id, func.sum(PitchingStats.ip).label("mlb_ip"))
             .join(Season.pitching)
             .where(Season.level == "MLB")
             .group_by(Season.player_id)
         ).all()
         debut_rows = sess.execute(
-            sa_select(Season.player_id,
+            select(Season.player_id,
                       func.min(Season.year).label("mlb_debut_year"))
             .where(Season.level == "MLB")
             .group_by(Season.player_id)
@@ -199,82 +174,6 @@ _PROMOTION_MIN_PA = 100.0
 _PROMOTION_MIN_IP = 25.0
 
 
-def _is_trusted_stage(row: pd.Series) -> bool:
-    pa = row.get("total_pa")
-    if pd.notna(pa) and float(pa) >= _TRUSTED_STAGE_MIN_PA:
-        return True
-    ip = row.get("total_ip")
-    if pd.notna(ip) and float(ip) >= _TRUSTED_STAGE_MIN_IP:
-        return True
-    return False
-
-
-def _is_promotion_stage(row: pd.Series, prior_max_level: int) -> bool:
-    """A thin-sample stage counts as trusted IF it represents a
-    promotion to a higher level than the player has reached at any
-    fully-sampled stage. Lets Josue De Paula's mid-May AA sample
-    (147 PA) be picked over his stall year at A+, while leaving
-    Mayer's 121 MLB PA in 2026 alone (he was already at MLB in his
-    Draft+4 stage with 329 trusted PA, so it's not a promotion).
-    """
-    lvl = row.get("highest_level_rank")
-    if lvl is None or pd.isna(lvl):
-        return False
-    if int(lvl) <= prior_max_level:
-        return False
-    pa = row.get("total_pa")
-    if pd.notna(pa) and float(pa) >= _PROMOTION_MIN_PA:
-        return True
-    ip = row.get("total_ip")
-    if pd.notna(ip) and float(ip) >= _PROMOTION_MIN_IP:
-        return True
-    return False
-
-
-def _pick_projection_row(player_feat: pd.DataFrame) -> pd.Series:
-    """Pick a single feature row for one player to feed into the comp
-    model.
-
-    Selection rules (in order):
-      1. Latest stage if it's a thin-sample PROMOTION to a higher
-         level than any earlier trusted stage. Lets De Paula's
-         mid-season AA promotion override his prior-year A+ stall.
-      2. Highest-rank dev_stage that clears the standard volume
-         floor (200 PA / 50 IP).
-      3. Fallback: absolute max-rank row.
-    """
-    if player_feat.empty:
-        raise ValueError("empty player_feat")
-    sorted_g = player_feat.sort_values("dev_stage_rank", ascending=False)
-
-    # Pass 1: standard volume-floor pick.
-    trusted_pick = None
-    for _, row in sorted_g.iterrows():
-        if _is_trusted_stage(row):
-            trusted_pick = row
-            break
-
-    # Pass 2: does the player have a later, thin-sample stage at a
-    # HIGHER level than `trusted_pick`? If yes, prefer the promotion.
-    prior_max_level = 0
-    if trusted_pick is not None:
-        lvl = trusted_pick.get("highest_level_rank")
-        if lvl is not None and not pd.isna(lvl):
-            prior_max_level = int(lvl)
-    # Walk from most-recent down to the trusted pick's stage.
-    for _, row in sorted_g.iterrows():
-        if trusted_pick is not None and (
-            row["dev_stage_rank"] <= trusted_pick["dev_stage_rank"]
-        ):
-            break
-        if _is_promotion_stage(row, prior_max_level):
-            return row
-
-    if trusted_pick is not None:
-        return trusted_pick
-    return sorted_g.iloc[0]
-
-
 def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
     """Pick one feature row per player for projection — the highest-rank
     dev_stage that clears the volume floor (or the max-rank stage if
@@ -318,6 +217,7 @@ def _latest_per_player(feat: pd.DataFrame) -> pd.DataFrame:
     )
     out = pd.concat([trusted, fallback]).drop(columns="_trusted")
     return out.sort_index()
+
 
 
 def load_player_meta() -> pd.DataFrame:
@@ -389,693 +289,79 @@ def load_player_meta() -> pd.DataFrame:
     return out
 
 
-def _apply_recent_injury_penalty(
-    tier_probs: dict[str, float],
-    recent_il_days: float | None,
-) -> dict[str, float]:
-    """Shift mass from MLBer tiers toward Bust based on recent IL days.
 
-    Recent-injury status is a strong pitcher signal that the kNN can't
-    learn directly (historical pool's pre-2010 injury coverage gap),
-    so apply it post-comp. Schedule:
-      - 0-30 days recent IL:   no penalty
-      - 30-180 days:           linear ramp from 0 to 0.20 mass shift
-      - 180+ days:             plateau at 0.20
+def eligibility_flags(df: pd.DataFrame, cur_year: int) -> pd.DataFrame:
+    """Add ``is_rookie_eligible``, ``is_young_player`` and ``is_graduated_mlb``.
 
-    The shifted mass leaves Elite/All-Star/Starter/Platoon-Bench
-    proportionally and lands on Bust.
+    Needs ``player_type``, ``mlb_pa``, ``mlb_ip``, ``mlb_debut_year`` and
+    ``latest_age``.
+
+    - Rookie-eligible: BOTH MLB PA and MLB IP under the rookie cap, whatever
+      the player type, so a hitter-turned-pitcher (Tyler Naquin) with 2,000
+      career PA isn't rookie-eligible.
+    - Young: rookie-eligible OR pre-arb by years since debut, AND under the
+      age cap in both branches (keeps out a 39-year-old career minor leaguer
+      with a brief call-up).
+    - Graduated MLB: past rookie status AND (at the age cap OR debuted more
+      than ``YOUNG_SERVICE_YEARS`` ago).
     """
-    if recent_il_days is None or pd.isna(recent_il_days):
-        return tier_probs
-    days = float(recent_il_days)
-    if days <= 30:
-        return tier_probs
-    # Linear ramp 30→180; plateau at 0.20
-    penalty = min(0.20, (days - 30) / 750.0)
-    if penalty <= 0:
-        return tier_probs
-    out = dict(tier_probs)
-    bust = out.get("Bust", 0.0)
-    non_bust = sum(v for k, v in out.items() if k != "Bust")
-    if non_bust <= 0:
-        return out
-    # Move ``penalty * non_bust`` total mass from non-Bust tiers to Bust,
-    # scaling each non-Bust tier by (1 - penalty).
-    for k in out:
-        if k != "Bust":
-            out[k] = out[k] * (1.0 - penalty)
-    out["Bust"] = bust + penalty * non_bust
-    return out
-
-
-def _calibrated_project(
-    comp_model,
-    gbm,
-    calibrator,
-    row: pd.Series,
-    *,
-    n_comps: int = 30,
-    player_type: str | None = None,
-) -> dict:
-    """Single-player projection with the GBM blend + calibrator
-    pipeline that the rendered card uses, so app numbers match the card.
-
-    Phase 3 (2026-05-07): Tier 8 observed-outcome adjustment removed.
-    The pipeline is now: comp model → GBM blend (stage-conditional
-    comp_weight; hitter Draft+3/+4/+5+ uses 0.8, all others 0.4) →
-    per-bucket Platt calibrator → FV prior. Under YOUNG cap the Tier 8
-    hard floor was unreachable and the soft Bayesian update on small
-    MLB samples added more noise than signal.
-    """
-    from diamond_projections.ensemble import predict_ensemble
-
-    level_rank_now = row.get("highest_level_rank")
-
-    if gbm is not None:
-        proj = predict_ensemble(comp_model, gbm, row, n_comps=n_comps,
-                                comp_weight=None, player_type=player_type)
-        # Reconcile the tier distribution with the blended scalars
-        # (matches cli.generate_cards).
-        tp = dict(proj["tier_probs"])
-        raw_star = (tp.get("Elite", 0) or 0) + (tp.get("All-Star", 0) or 0)
-        if raw_star > 0 and proj["p_star"] >= 0:
-            k = proj["p_star"] / raw_star
-            tp["Elite"] = (tp.get("Elite", 0) or 0) * k
-            tp["All-Star"] = (tp.get("All-Star", 0) or 0) * k
-        new_mid = max(0.0, proj["p_mlber"] - proj["p_star"])
-        raw_mid = (tp.get("Starter", 0) or 0) + (tp.get("Platoon-Bench", 0) or 0)
-        if raw_mid > 0:
-            k2 = new_mid / raw_mid
-            tp["Starter"] = (tp.get("Starter", 0) or 0) * k2
-            tp["Platoon-Bench"] = (tp.get("Platoon-Bench", 0) or 0) * k2
-        tp["Bust"] = max(0.0, 1.0 - proj["p_mlber"])
-        s = sum(tp.values())
-        if s > 0:
-            tp = {k: v / s for k, v in tp.items()}
-        proj["tier_probs"] = tp
-    else:
-        proj = comp_model.project(row, n_comps=n_comps)
-
-    if calibrator is not None:
-        # Pass fv_blend (mean of FG + Pipeline FVs) for the FV prior
-        # lookup; falls back to fg_fv when blend is NaN. The calibrator's
-        # FV prior was originally fit on fg_fv values, but the LUT key
-        # is "FV bucket" which is source-agnostic — feeding the blend
-        # lets prospects benefit from Pipeline's input where it
-        # disagrees with FG.
-        fv_for_prior = row.get("fv_blend")
-        if fv_for_prior is None or pd.isna(fv_for_prior):
-            fv_for_prior = row.get("fg_fv")
-        proj["tier_probs"] = calibrator.transform_tier_probs(
-            proj["tier_probs"],
-            level_rank=level_rank_now,
-            fg_fv=fv_for_prior,
-            dev_stage=row.get("dev_stage"),
-            position_group=row.get("position_group"),
-            player_type=player_type,
-        )
-
-    # Recent-injury post-comp adjustment (pitcher only). The kNN
-    # captures career tj_history but treats "TJ 8 years ago, healthy
-    # since" identically to "TJ this year." Apply a mass-shift toward
-    # Bust scaled by recent IL days; sidesteps the historical-pool
-    # injury-coverage asymmetry that killed the kNN-feature attempt.
-    if player_type == "pitcher":
-        proj["tier_probs"] = _apply_recent_injury_penalty(
-            proj["tier_probs"], row.get("injury_recent_il_days", 0.0),
-        )
-
-    proj["p_mlber"] = 1.0 - proj["tier_probs"].get("Bust", 0.0)
-    proj["p_star"] = (
-        proj["tier_probs"].get("Elite", 0.0)
-        + proj["tier_probs"].get("All-Star", 0.0)
-    )
-    if proj["tier_probs"]:
-        proj["role_tier"] = max(proj["tier_probs"], key=proj["tier_probs"].get)
-
-    return proj
-
-
-_AUTO = object()
-
-
-def _calibrated_predict_prospects(
-    comp_model,
-    gbm,
-    calibrator,
-    prospects_df: pd.DataFrame,
-    *,
-    n_comps: int = 30,
-    player_type: str | None = None,
-) -> pd.DataFrame:
-    """Drop-in replacement for ``model.predict_prospects`` that applies
-    the same blend+calibrate steps as the rendered card.
-
-    Phase 3 (2026-05-07): Tier 8 observed-outcome adjustment removed.
-    Under the YOUNG cap (≤500 PA / ≤200 IP) for the prospects table,
-    the hard floor (≥500 PA / 200 IP) basically can't fire and the
-    soft Bayesian update on small-sample MLB rate stats added more
-    noise than signal. The model is now pure comp + GBM + per-bucket
-    Platt + FV prior.
-    """
-    rows = []
-    for _, row in prospects_df.iterrows():
-        proj = _calibrated_project(comp_model, gbm, calibrator, row,
-                                   n_comps=n_comps,
-                                   player_type=player_type)
-        probs = proj["tier_probs"]
-        out = {
-            "player_id": int(row["player_id"]),
-            "dev_stage": row["dev_stage"],
-            "year": row.get("year"),
-            "p_elite":   probs.get("Elite", 0.0) or 0.0,
-            "p_allstar": probs.get("All-Star", 0.0) or 0.0,
-            "p_starter": probs.get("Starter", 0.0) or 0.0,
-            "p_platoon": probs.get("Platoon-Bench", 0.0) or 0.0,
-            "p_bust":    probs.get("Bust", 0.0) or 0.0,
-            "p_mlber":   proj["p_mlber"],
-            "p_star":    proj["p_star"],
-            "projected_career_war": proj["projected_career_war"],
-            "projected_peak_war":   proj["projected_peak_war"],
-            "role_tier":    proj["role_tier"],
-            "n_comps_used": proj["n_comps_used"],
-        }
-        # Distributional WAR output — surface the comp-pool quantiles
-        # alongside the mean so the table view exposes uncertainty.
-        # For a "projected 8 WAR" prospect, a (p10=1, p50=5, p90=22)
-        # spread says "bust or star, with the mean dragged up by the
-        # tail"; (p10=6, p50=8, p90=11) says "tight comp distribution,
-        # the 8 is a real estimate". Conservative-path ship 2026-05-19.
-        cw_b = proj.get("career_war_bands") or {}
-        pk_b = proj.get("peak_war_bands") or {}
-        out["career_war_p10"] = float(cw_b.get("p10", 0.0) or 0.0)
-        out["career_war_p50"] = float(cw_b.get("p50", 0.0) or 0.0)
-        out["career_war_p90"] = float(cw_b.get("p90", 0.0) or 0.0)
-        out["peak_war_p10"] = float(pk_b.get("p10", 0.0) or 0.0)
-        out["peak_war_p50"] = float(pk_b.get("p50", 0.0) or 0.0)
-        out["peak_war_p90"] = float(pk_b.get("p90", 0.0) or 0.0)
-        for k in ("milbe_woba", "milbe_fip", "k_pct", "bb_pct",
-                  "age_vs_level", "highest_level",
-                  "primary_league", "total_pa", "total_ip",
-                  "effective_draft_year", "years_since_draft"):
-            if k in row.index:
-                out[k] = row[k]
-        rows.append(out)
-    return pd.DataFrame(rows)
-
-
-def _attach_headline(df: pd.DataFrame) -> pd.DataFrame:
-    def _hl(r):
-        tp = {
-            "Elite": r["p_elite"],
-            "All-Star": r["p_allstar"],
-            "Starter": r["p_starter"],
-            "Platoon-Bench": r["p_platoon"],
-            "Bust": r["p_bust"],
-        }
-        h, t = headline(tp)
-        return pd.Series({"headline": h, "headline_tier": t})
-
-    df[["headline", "headline_tier"]] = df.apply(_hl, axis=1)
+    df = df.copy()
+    since_debut = (cur_year - df["mlb_debut_year"]).clip(lower=0).fillna(0)
+    df["is_rookie_eligible"] = (
+        (df["mlb_pa"] <= ROOKIE_PA_LIMIT) & (df["mlb_ip"] <= ROOKIE_IP_LIMIT))
+    df["is_young_player"] = (
+        (df["is_rookie_eligible"] | (since_debut <= YOUNG_SERVICE_YEARS))
+        & (df["latest_age"].fillna(99) <= YOUNG_AGE_CAP))
+    past_rookie = (((df["player_type"] == "hitter") & (df["mlb_pa"] > ROOKIE_PA_LIMIT))
+                   | ((df["player_type"] == "pitcher") & (df["mlb_ip"] > ROOKIE_IP_LIMIT)))
+    df["is_graduated_mlb"] = past_rookie & (
+        (df["latest_age"].fillna(0) >= YOUNG_AGE_CAP) | (since_debut > YOUNG_SERVICE_YEARS))
     return df
 
 
-def _current_feature_year(features_df: pd.DataFrame) -> int:
-    """Most recent year present in the feature parquet — same as the
-    ``cur_year`` derived inside ``build_prospects_table``."""
-    if features_df.empty:
-        from datetime import datetime
-        return datetime.now().year
-    return int(features_df["year"].max())
+def prospect_population(hitters: pd.DataFrame, pitchers: pd.DataFrame, *,
+                        prospect_window: int = PROSPECT_WINDOW_YEARS) -> pd.DataFrame:
+    """One row per prospect: ``player_id``, ``player_type``, ``latest_age``.
 
-
-@functools.lru_cache(maxsize=8)
-
-
-@functools.lru_cache(maxsize=8)
-def _qualifying_sample_table(year: int) -> pd.DataFrame:
-    """Cached per-year DataFrame from ``_current_year_sample_flags``.
-    Card-payload code calls the per-player check on every render; the
-    bulk DataFrame is computed once and looked up per-player after.
-    Audit fix 2026-05-03 — replaces 2 SQL round-trips per card with
-    a single dict lookup after the first build."""
-    return _current_year_sample_flags(year).set_index("player_id")
-
-
-def _player_has_current_year_qualifying_sample(
-    player_id: int, player_type: str, year: int,
-) -> bool:
-    """Cheap per-player lookup against the cached bulk table."""
-    table = _qualifying_sample_table(year)
-    if player_id not in table.index:
-        return False
-    row = table.loc[player_id]
-    if player_type == "hitter":
-        return int(row.get("current_year_pa", 0)) >= MIN_PA_BATTING
-    return float(row.get("current_year_ip", 0.0)) >= MIN_IP_PITCHING
-
-
-def _current_year_sample_flags(year: int) -> pd.DataFrame:
-    """Per-player current-year PA / IP totals + qualifying-sample flag.
-
-    Tier 6B #10 — a 2026 prospect with 30 PA falls below the MiLBe
-    sample floor (`milbe.MIN_PA_BATTING=50`) and gets translated stats
-    that are dominated by their 2025 stint instead. Their card looks
-    like a 2026 projection but internally is a 2025 projection
-    re-skinned. This flag lets the card render a "Pre-July 2026
-    sample" badge so the reader can downweight the projection until
-    real 2026 sample accumulates.
-
-    Different signal from ``milbe_factor_is_fallback`` which fires on
-    league-level fallback factors (cell missing transitions), not on
-    individual sample size.
+    From the feature tables: each player's projection row
+    (``_latest_per_player``) in the last ``prospect_window`` seasons, one side
+    per player, then kept only if young and not graduated
+    (``eligibility_flags``).
     """
-    sess = Session()
-    try:
-        bat = pd.DataFrame(sess.execute(
-            select(Season.player_id, func.coalesce(func.sum(BattingStats.pa), 0))
-            .join(BattingStats, BattingStats.season_id == Season.id)
-            .where(Season.year == year)
-            .group_by(Season.player_id)
-        ).all(), columns=["player_id", "current_year_pa"])
-        pit = pd.DataFrame(sess.execute(
-            select(Season.player_id, func.coalesce(func.sum(PitchingStats.ip), 0.0))
-            .join(PitchingStats, PitchingStats.season_id == Season.id)
-            .where(Season.year == year)
-            .group_by(Season.player_id)
-        ).all(), columns=["player_id", "current_year_ip"])
-    finally:
-        sess.close()
-
-    merged = bat.merge(pit, on="player_id", how="outer")
-    merged["current_year_pa"] = merged["current_year_pa"].fillna(0).astype(int)
-    merged["current_year_ip"] = merged["current_year_ip"].fillna(0.0).astype(float)
-    return merged
-
-
-def build_prospects_table(
-    *,
-    n_comps: int = 30,
-    prospect_window: int = PROSPECT_WINDOW_YEARS,
-) -> pd.DataFrame:
-    """Project every player with recent activity; return one ranked
-    row per player.
-
-    Lower bound (qualification): drafted player with at least one
-    MiLB dev_stage row — enforced upstream by ``build_*_features``
-    via the ``MIN_PA_STAGE_*`` floors.
-
-    Upper bound (recency): the player's latest dev_stage row's
-    ``year`` is within ``prospect_window`` years of the most recent
-    year present in features — i.e. they've played somewhere
-    recently. Excludes long-retired players. Importantly NOT keyed
-    on ``effective_draft_year``, which would have excluded all
-    pre-2020-draft active MLBers (Mike Trout, Aaron Judge, etc.)
-    and made the "All players" sidebar scope effectively useless.
-
-    The sidebar's prospect-scope filter narrows further (rookie-
-    eligible by default; "All players" to see everyone here).
-    """
-    hitters = build_hitter_features(use_cache=True)
-    pitchers = build_pitcher_features(use_cache=True)
-    if hitters.empty and pitchers.empty:
-        return pd.DataFrame()
-
-    cur_year = int(
-        max(
-            hitters["year"].max() if not hitters.empty else 0,
-            pitchers["year"].max() if not pitchers.empty else 0,
-        )
-    )
+    cur_year = int(max(hitters["year"].max() if not hitters.empty else 0,
+                       pitchers["year"].max() if not pitchers.empty else 0))
     cutoff = cur_year - prospect_window
 
     h_lat = _latest_per_player(hitters)
     h_lat = h_lat[h_lat["year"] >= cutoff]
-    # Pitchers who took incidental ABs (NL pitcher batting era) get a
-    # hitter feature row built off those ABs. They aren't real hitter
-    # prospects — drop the row when the latest stage's primary position
-    # is "P". Catches Corbin Burnes / Aaron Nola / Adam Wainwright-class
-    # players who have 50-200 PA from pitcher hitting and would otherwise
-    # rank as hitter prospects with display_position = "P".
+    # Pitchers who batted (the NL pitcher-hitting era) get a hitter feature
+    # row from those PA; they aren't hitter prospects.
     if "position" in h_lat.columns:
-        h_lat = h_lat[
-            h_lat["position"].fillna("").astype(str).str.upper() != "P"
-        ]
+        h_lat = h_lat[h_lat["position"].fillna("").astype(str).str.upper() != "P"]
     p_lat = _latest_per_player(pitchers)
     p_lat = p_lat[p_lat["year"] >= cutoff]
-    # Mirror: drop pitcher feature rows where the player's actual
-    # primary position is a hitter slot. (Rare — a position player
-    # who threw 1 emergency inning would otherwise show up as a
-    # "pitcher prospect".)
+    # And a position player who threw an emergency inning isn't a pitcher
+    # prospect.
     if "position" in p_lat.columns:
-        p_lat = p_lat[
-            p_lat["position"].fillna("P").astype(str).str.upper().isin(
-                ["P", "RHP", "LHP", "SP", "RP", ""]
-            )
-        ]
-    # Final dedup — if a player still appears in both (true two-way
-    # below the 1000/200 threshold, e.g., college two-way prospects),
-    # pick the side with more volume.
-    overlap = set(h_lat["player_id"]) & set(p_lat["player_id"])
-    if overlap:
-        for pid in list(overlap):
-            h_vol = h_lat[h_lat["player_id"] == pid]["total_pa"].sum() if "total_pa" in h_lat.columns else 0
-            p_vol = p_lat[p_lat["player_id"] == pid]["total_ip"].sum() if "total_ip" in p_lat.columns else 0
-            # 1 IP ~ 4.3 PA; treat 1 IP ~ 3 PA for volume comparison.
-            if h_vol >= p_vol * 3:
-                p_lat = p_lat[p_lat["player_id"] != pid]
-            else:
-                h_lat = h_lat[h_lat["player_id"] != pid]
+        p_lat = p_lat[p_lat["position"].fillna("P").astype(str).str.upper().isin(
+            ["P", "RHP", "LHP", "SP", "RP", ""])]
+    # Still on both sides (a two-way amateur): keep the side with more
+    # volume, 1 IP counted as 3 PA.
+    h_vol = h_lat.groupby("player_id")["total_pa"].sum()
+    p_vol = p_lat.groupby("player_id")["total_ip"].sum()
+    both = h_vol.index.intersection(p_vol.index)
+    keep_hitter = h_vol[both] >= p_vol[both] * 3
+    p_lat = p_lat[~p_lat["player_id"].isin(keep_hitter.index[keep_hitter])]
+    h_lat = h_lat[~h_lat["player_id"].isin(keep_hitter.index[~keep_hitter])]
 
-    from diamond_projections.calibrate import load_calibrator
-    from diamond_projections.ensemble import load_gbm
-
-    h_model = load_comp_model("hitter")
-    p_model = load_comp_model("pitcher")
-    if h_model is None or p_model is None:
-        raise RuntimeError("Comp models missing — run `diamond train-comp-models` first.")
-
-    h_gbm = load_gbm("hitter")
-    p_gbm = load_gbm("pitcher")
-    h_calibrator = load_calibrator("hitter")
-    p_calibrator = load_calibrator("pitcher")
-
-    # Throws lookup for LHP / RHP labels on pitchers.
-    sess = Session()
-    try:
-        throws_rows = sess.execute(
-            select(Player.id, Player.throws)
-        ).all()
-    finally:
-        sess.close()
-    throws_map = {int(pid): (t or "R") for pid, t in throws_rows}
-
-    parts: list[pd.DataFrame] = []
-    if not h_lat.empty:
-        # Use the calibrated pipeline so the table's headline / probabilities
-        # match what the rendered card displays. (Pre-fix: raw uncalibrated
-        # comp output had Drohan at 82% MLBer; the card said 3%.)
-        h_pred = _calibrated_predict_prospects(
-            h_model, h_gbm, h_calibrator, h_lat, n_comps=n_comps,
-            player_type="hitter",
-        )
-        h_pred["player_type"] = "hitter"
-        # Hitter display position: actual primary position from the
-        # latest dev-stage row (C / SS / 2B / etc). Falls back to the
-        # broader position_group ("OF") when ``position`` is None.
-        h_lat = h_lat.copy()
-        h_lat["display_position"] = h_lat["position"].where(
-            h_lat["position"].notna(), h_lat["position_group"]
-        )
-        h_pred = h_pred.merge(
-            h_lat[["player_id", "position_group", "display_position"]],
-            on="player_id", how="left",
-        )
-        parts.append(h_pred)
-    if not p_lat.empty:
-        p_pred = _calibrated_predict_prospects(
-            p_model, p_gbm, p_calibrator, p_lat, n_comps=n_comps,
-            player_type="pitcher",
-        )
-        p_pred["player_type"] = "pitcher"
-        # Pitcher display position: LHP / RHP based on Player.throws.
-        # The SP / RP split is preserved in ``position_group`` for
-        # filtering; the display field is just LHP/RHP since the
-        # SP/RP designation is implied by the rankings sidebar's
-        # position-group filter and shown there explicitly.
-        sp_rp = p_lat[["player_id", "is_starter"]].copy()
-        sp_rp["position_group"] = sp_rp["is_starter"].apply(
-            lambda v: "SP" if pd.notna(v) and float(v) >= 0.5 else "RP"
-        )
-        sp_rp["display_position"] = sp_rp["player_id"].apply(
-            lambda pid: "LHP" if throws_map.get(int(pid), "R") == "L" else "RHP"
-        )
-        p_pred = p_pred.merge(
-            sp_rp[["player_id", "position_group", "display_position"]],
-            on="player_id", how="left",
-        )
-        parts.append(p_pred)
-
-    df = pd.concat(parts, ignore_index=True)
-    # Upside composite. The WAR terms are now gated by calibrated P(MLBer)
-    # so high comp-pool career WAR + low calibrated P(MLBer) (e.g. Drohan
-    # at 16.6 WAR / 3% MLBer) don't artificially rank above genuine
-    # prospects. Pre-calibration, P(Star) was inflated so the original
-    # formula `career * 0.5 + peak * 2 + star * 10` worked fine; with
-    # calibrated probabilities, P(Star) maxes out around 15-25% so the
-    # star-bonus coefficient was bumped to keep its share.
-    df["upside"] = (
-        (df["projected_career_war"] * 0.5
-         + df["projected_peak_war"] * 2.0) * df["p_mlber"]
-        + df["p_star"] * 25.0
-    )
-    df = _attach_headline(df)
-
-    fallback_pieces: list[pd.DataFrame] = []
-    for src in (h_lat, p_lat):
-        if "milbe_factor_is_fallback" in src.columns:
-            fallback_pieces.append(src[["player_id", "milbe_factor_is_fallback"]])
-    if fallback_pieces:
-        fb = pd.concat(fallback_pieces, ignore_index=True).drop_duplicates("player_id")
-        df = df.merge(fb, on="player_id", how="left")
-
-    df = df.merge(load_player_meta(), on="player_id", how="left")
-
-    # MLB service so the app can exclude already-established big-leaguers
-    svc = load_mlb_service()
-    df = df.merge(svc, on="player_id", how="left")
+    df = pd.concat([h_lat[["player_id"]].assign(player_type="hitter"),
+                    p_lat[["player_id"]].assign(player_type="pitcher")],
+                   ignore_index=True)
+    df["player_id"] = df["player_id"].astype(int)
+    df = df.merge(load_player_meta()[["player_id", "latest_age"]], on="player_id", how="left")
+    df = df.merge(load_mlb_service(), on="player_id", how="left")
     df["mlb_pa"] = df["mlb_pa"].fillna(0).astype(int)
     df["mlb_ip"] = df["mlb_ip"].fillna(0.0).astype(float)
-    # Years since MLB debut — approximation of service time. NaN
-    # debut_year means "never debuted" → treat as 0 service years.
-    df["years_since_mlb_debut"] = (
-        cur_year - df["mlb_debut_year"]
-    ).clip(lower=0)
-
-    # Current-year qualifying-sample flag (Tier 6B #10). Hitters
-    # qualify by PA, pitchers by IP — same floors MiLBe uses to
-    # accept a (player, year, league) cell into the equivalency fit.
-    cy_samples = _current_year_sample_flags(cur_year)
-    df = df.merge(cy_samples, on="player_id", how="left")
-    df["current_year_pa"] = df["current_year_pa"].fillna(0).astype(int)
-    df["current_year_ip"] = df["current_year_ip"].fillna(0.0).astype(float)
-    df["has_current_year_qualifying_sample"] = (
-        ((df["player_type"] == "hitter")
-         & (df["current_year_pa"] >= MIN_PA_BATTING))
-        | ((df["player_type"] == "pitcher")
-           & (df["current_year_ip"] >= MIN_IP_PITCHING))
-    )
-
-    # Rookie-eligibility flags. Require BOTH MLB PA AND MLB IP to be
-    # below the rookie cap, regardless of player_type. Hitters
-    # naturally have 0 IP so the IP check is a no-op; pitchers
-    # naturally have low PA so the PA check is a no-op. The bilateral
-    # check catches HITTER → pitcher converters (e.g., Tyler Naquin
-    # — primary_position now 'P' so we classify him as pitcher, but
-    # he has 2153 career hitter PA from his earlier OF career). A
-    # pitcher-only IP check incorrectly flagged him as rookie-
-    # eligible because his pitching IP is near zero.
-    is_hitter = df["player_type"] == "hitter"
-    is_pitcher = df["player_type"] == "pitcher"
-    df["is_rookie_eligible"] = (
-        (df["mlb_pa"] <= ROOKIE_PA_LIMIT)
-        & (df["mlb_ip"] <= ROOKIE_IP_LIMIT)
-    )
-    df["is_strict_prospect"] = (
-        (df["mlb_pa"] <= STRICT_PROSPECT_PA_LIMIT)
-        & (df["mlb_ip"] <= STRICT_PROSPECT_IP_LIMIT)
-    )
-    # "Young player" — (rookie-eligible OR pre-arb by service time)
-    # AND under the age cap. The age cap applies in BOTH branches:
-    # without it, 35-39yo career-MiLB players with brief MLB callups
-    # (e.g., Ali Solis age 39, debut 2012, brief MLB time) slip
-    # through the rookie-eligible leg because their mlb_pa stays
-    # under the 145-PA cap. The age cap is the backstop against any
-    # "technically rookie-eligible by paperwork but clearly post-
-    # prospect by every other measure" cases.
-    df["is_young_player"] = (
-        (df["is_rookie_eligible"]
-         | (df["years_since_mlb_debut"].fillna(0) <= YOUNG_SERVICE_YEARS))
-        & (df["latest_age"].fillna(99) <= YOUNG_AGE_CAP)
-    )
-
-    # "Graduated MLB" — past rookie status AND (age past prospect age
-    # OR debuted more than ``YOUNG_SERVICE_YEARS`` ago). The
-    # service-time arm catches established big-leaguers under 27 (e.g.
-    # a 25yo three-year MLB regular); the age arm catches older fringe
-    # MLB / AAAA types regardless of how long ago they debuted.
-    df["is_graduated_mlb"] = (
-        ((is_hitter & (df["mlb_pa"] > ROOKIE_PA_LIMIT))
-         | (is_pitcher & (df["mlb_ip"] > ROOKIE_IP_LIMIT)))
-        & (
-            (df["latest_age"].fillna(0) >= YOUNG_AGE_CAP)
-            | (df["years_since_mlb_debut"].fillna(0) > YOUNG_SERVICE_YEARS)
-        )
-    )
-
-    # Outer cap — established MLBers and "graduated MLB" veterans
-    # don't enter the prospects database at all. The comp pool is
-    # unaffected (Trout / Judge / Scherzer / Kershaw are still in the
-    # historical pool — that's where they belong).
-    df = df[df["is_young_player"] & ~df["is_graduated_mlb"]].copy()
-
-    df = df.sort_values("upside", ascending=False).reset_index(drop=True)
-    df.insert(0, "rank", df.index + 1)
-    return df
-
-
-# ---------------------------------------------------------------------------
-# Pre-built table (offline path) — populated by ``cli prebuild-prospects``
-# during the offseason refresh and persisted as a SQLite table inside
-# ``data/diamond.db``. Streamlit Cloud cold-boots from the DB snapshot,
-# so on first page load we read this prebuilt table in ~5s instead of
-# running ``build_prospects_table`` (~3 minutes for 9000 prospects).
-# ---------------------------------------------------------------------------
-_PREBUILT_TABLE = "cached_prospects_table"
-_PREBUILT_META_TABLE = "cached_prospects_meta"
-
-_MODEL_ARTIFACT_PATHS = (
-    "data/models/hitter_comp_model.pkl",
-    "data/models/pitcher_comp_model.pkl",
-    "data/models/hitter_calibrator.pkl",
-    "data/models/pitcher_calibrator.pkl",
-    "data/models/hitter_gbm.pkl",
-    "data/models/pitcher_gbm.pkl",
-)
-
-
-def model_artifact_stamp() -> str:
-    """Content-based stamp for the comp / calibrator / GBM model pkls.
-
-    Used to:
-      1. Cache-bust Streamlit-cached projections/cards when the user
-         retrains models locally.
-      2. Detect when the prebuilt prospects table in the DB is stale
-         relative to the current pkls on disk (see
-         ``load_prebuilt_prospects``).
-
-    Content-based, not mtime-based: ``git clone`` resets file mtimes
-    on every Streamlit Cloud cold start, which would otherwise make
-    every cold boot flag the prebuilt as stale and trigger a 3-minute
-    live rebuild. Hashing file sizes + first/last 1KB of each pkl is
-    fast (sub-ms) and invariant across clones.
-    """
-    import hashlib
-    import os
-    h = hashlib.md5()
-    for p in _MODEL_ARTIFACT_PATHS:
-        try:
-            size = os.path.getsize(p)
-            h.update(p.encode())
-            h.update(str(size).encode())
-            with open(p, "rb") as f:
-                h.update(f.read(1024))
-                if size > 2048:
-                    f.seek(-1024, 2)
-                    h.update(f.read(1024))
-        except OSError:
-            h.update(b"missing")
-    return h.hexdigest()[:16]
-
-
-def save_prebuilt_prospects(df: pd.DataFrame) -> None:
-    """Persist ``df`` into the SQLite DB as ``cached_prospects_table``,
-    plus a one-row ``cached_prospects_meta`` recording the model
-    artifact stamp at build time so ``load_prebuilt_prospects`` can
-    detect staleness."""
-    from diamond_projections.db import engine
-    df.to_sql(_PREBUILT_TABLE, engine, if_exists="replace", index=False)
-    stamp = model_artifact_stamp()
-    pd.DataFrame([{"key": "model_artifact_stamp", "value": stamp}]).to_sql(
-        _PREBUILT_META_TABLE, engine, if_exists="replace", index=False,
-    )
-
-
-# Columns the deployed Streamlit pages assume are present on the
-# prospects table. If a stale prebuilt table from a prior schema
-# is missing any of these, treat it as invalid and fall back to a
-# fresh ``build_prospects_table`` call.
-_PROSPECTS_REQUIRED_COLS = (
-    "player_id", "name", "player_type", "upside",
-    "is_rookie_eligible", "is_strict_prospect", "is_young_player",
-)
-
-
-# Columns that should be bool-typed but come back as int64 from SQLite
-# (SQLite has no native bool type). Pandas 3.x is strict: ``df[int_series]``
-# is label-indexing, not boolean masking, so streamlit pages like
-# ``df[df["is_rookie_eligible"]]`` fail unless we coerce here.
-_PROSPECTS_BOOL_COLS = (
-    "is_rookie_eligible", "is_strict_prospect", "is_young_player",
-    "milbe_factor_is_fallback", "has_current_year_qualifying_sample",
-)
-
-
-def _prebuilt_stamp(engine) -> str | None:
-    """Return the model_artifact_stamp recorded at prebuild time, or
-    None if the meta table is missing / unreadable."""
-    from sqlalchemy import inspect
-    if not inspect(engine).has_table(_PREBUILT_META_TABLE):
-        return None
-    try:
-        meta = pd.read_sql(
-            f"SELECT value FROM {_PREBUILT_META_TABLE} "
-            f"WHERE key='model_artifact_stamp'",
-            engine,
-        )
-        if meta.empty:
-            return None
-        return str(meta.iloc[0]["value"])
-    except Exception:  # noqa: BLE001
-        return None
-
-
-def load_prebuilt_prospects() -> pd.DataFrame | None:
-    """Read the prebuilt prospects table if present AND fresh; else None.
-    Caller should fall back to ``build_prospects_table`` on None.
-
-    Freshness check: the prebuilt table is stamped with the model-
-    artifact content hash at build time. If the current pkls hash to
-    something different, the prebuilt's projections are stale relative
-    to what the card render / live widgets will produce — return None
-    so the caller rebuilds live, preventing the table-vs-card divergence
-    users see when models have been retrained since the last prebuild.
-    """
-    from diamond_projections.db import engine
-    from sqlalchemy import inspect
-    try:
-        if not inspect(engine).has_table(_PREBUILT_TABLE):
-            return None
-        prebuilt_stamp = _prebuilt_stamp(engine)
-        current_stamp = model_artifact_stamp()
-        if prebuilt_stamp is None:
-            logger.warning(
-                "Prebuilt prospects table has no model_artifact_stamp "
-                "meta — treating as stale and rebuilding live."
-            )
-            return None
-        if prebuilt_stamp != current_stamp:
-            logger.warning(
-                "Prebuilt prospects table is stale (stamp %s vs current "
-                "%s) — rebuilding live so the table matches the card / "
-                "live widgets.",
-                prebuilt_stamp, current_stamp,
-            )
-            return None
-        df = pd.read_sql(f"SELECT * FROM {_PREBUILT_TABLE}", engine)
-        if df.empty:
-            return None
-        missing = [c for c in _PROSPECTS_REQUIRED_COLS if c not in df.columns]
-        if missing:
-            logger.warning(
-                "Prebuilt prospects table missing %s — discarding and "
-                "rebuilding live.", missing,
-            )
-            return None
-        for c in _PROSPECTS_BOOL_COLS:
-            if c in df.columns:
-                df[c] = df[c].fillna(0).astype(bool)
-        return df
-    except Exception as e:  # noqa: BLE001
-        logger.warning("load_prebuilt_prospects failed: %s", e)
-        return None
+    df = eligibility_flags(df, cur_year)
+    df = df[df["is_young_player"] & ~df["is_graduated_mlb"]]
+    return df[["player_id", "player_type", "latest_age"]].reset_index(drop=True)

@@ -32,7 +32,6 @@ DEFAULT_TEST_START = 2016
 DEFAULT_TEST_END = 2020   # exclusive
 DEFAULT_CONCURRENCY = 20
 DEFAULT_BATCH_SIZE = 200
-DEFAULT_TOP_N = 50
 
 # --- Feature thresholds ---
 MIN_PA_HITTER = 30        # Minimum PA per season to include in features

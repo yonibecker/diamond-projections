@@ -9,8 +9,9 @@ follow ``web/API_CONTRACT.md``.
 
 Population (``build_population``)
 ---------------------------------
-* every player in the Streamlit prospect table (``app_data``: young players,
-  rookie-eligible or ≤3 years since debut, age ≤ 27, recent activity),
+* every player in the prospect population (``app_data.prospect_population``:
+  young players, rookie-eligible or ≤3 years since debut, age ≤ 27, recent
+  activity),
 * plus every player with an MLB season (FanGraphs) in 2025-2026,
 * plus every player with a ``contracts`` row.
 
@@ -1286,7 +1287,7 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
                    n_draws: int = T.N_DRAWS, limit: int | None = None,
                    keep_snapshots: int = 2, engine=None) -> dict:
     """Project the population and write one snapshot. Returns a summary."""
-    from diamond_projections.app_data import build_prospects_table, load_prebuilt_prospects
+    from diamond_projections.app_data import prospect_population
     from diamond_projections.db import engine as default_engine
     from diamond_projections.features import build_hitter_features, build_pitcher_features
 
@@ -1298,11 +1299,9 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
     inp.load_season(engine, as_of)
     if inp.progress.active:
         logger.info("season %d underway: %.0f%% left", first, 100 * inp.progress.remaining)
-    prospects = load_prebuilt_prospects()
-    if prospects is None:
-        prospects = build_prospects_table()
     feats = {"hitter": build_hitter_features(use_cache=True),
              "pitcher": build_pitcher_features(use_cache=True)}
+    prospects = prospect_population(feats["hitter"], feats["pitcher"])
     pop, excl = build_population(inp, prospects, feats)
     logger.info("population %d (excluded %s) in %.0fs", len(pop), excl, time.time() - t0)
     corrections, ramp, corr_json = _load_corrections()
@@ -1412,12 +1411,8 @@ def _pool_meta(recs, inp: Inputs, feats: dict) -> dict:
     for r in recs:
         if r["model"] is not None and r["model"].player_type not in seen:
             seen[r["model"].player_type] = len(r["model"].meta)
-    n_pros = 0
-    from diamond_projections.model import load_comp_model
-    for pt in ("hitter", "pitcher"):
-        cm = load_comp_model(pt)
-        if cm is not None:
-            n_pros += sum(len(m) for m in cm.pool_meta.values())
+    from diamond_projections.prospect_war import production_pool
+    n_pros = sum(len(production_pool(feats[pt], pt)) for pt in ("hitter", "pitcher"))
     return {"first_debut_season": int(pool_debuts.min()), "last_debut_season": int(pool_debuts.max()),
             "n_mlb_rows": int(sum(seen.values())), "n_prospect_rows": int(n_pros)}
 

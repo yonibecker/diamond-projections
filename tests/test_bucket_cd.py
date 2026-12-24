@@ -153,29 +153,3 @@ class TestAgeAdjustment:
         p_young = model.project(young, n_comps=30, age_adjust=True)
         p_old   = model.project(old, n_comps=30, age_adjust=True)
         assert p_young["projected_career_war"] > p_old["projected_career_war"]
-
-
-# ---------------------------------------------------------------------------
-# Cumulative-probability headline (regression)
-# ---------------------------------------------------------------------------
-class TestHeadlineCumulative:
-    def test_returns_tuple_text_tier(self):
-        from diamond_projections.model import headline
-        out = headline({"Elite": 0.22, "All-Star": 0.18,
-                        "Starter": 0.15, "Platoon-Bench": 0.15, "Bust": 0.30})
-        assert isinstance(out, tuple) and len(out) == 2
-        text, tier = out
-        assert tier == "Elite"
-        assert "Likely" in text or "Probable" in text
-
-
-# ---------------------------------------------------------------------------
-# Model version hash
-# ---------------------------------------------------------------------------
-class TestModelVersionHash:
-    def test_differs_per_player_type(self):
-        from diamond_projections.model import model_version_hash
-        h = model_version_hash("hitter")
-        p = model_version_hash("pitcher")
-        assert h != p
-        assert len(h) == 8 and len(p) == 8

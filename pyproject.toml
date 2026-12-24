@@ -15,14 +15,10 @@ dependencies = [
     "click>=8.1",
     "python-dotenv>=1.0",
     "pyarrow>=15.0",
-    # Floors kept in lockstep with requirements.txt — pickles under
-    # data/models/*.pkl reference numpy._core.multiarray (numpy 2.0+)
-    # and are authored on sklearn 1.8.x. sklearn 1.9 broke forward
-    # pickle-compat for HistGradientBoostingClassifier — deserializing
-    # a 1.8 pickle on 1.9 raises ``ModuleNotFoundError: No module
-    # named '_loss'``. Upper bound MUST stay <1.9 until GBM pickles
-    # are retrained under 1.9+.
-    "scikit-learn>=1.8,<1.9",
+    # Floors kept in lockstep with requirements.txt. The <1.9 sklearn cap
+    # existed only to unpickle the tier pipeline's GBMs (removed
+    # 2026-12-16); every model is now fit at snapshot time.
+    "scikit-learn>=1.8",
     "numpy>=2.0",
 ]
 

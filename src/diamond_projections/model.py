@@ -15,47 +15,22 @@ A prospect's projection is:
     Prob(tier T) = sum(w_i * 1[comp_i.tier == T]) / sum(w_i)
     where w_i = similarity_i ^ similarity_power.
 
-The "headline" projection combines the top tiers into a short sentence like
-"Likely Starter", "Possible All-Star", or "Unlikely MLBer".
+Since 2026-11-13 only the comp search is live: ``prospect_war`` uses
+``CompModel`` for each prospect's nearest comps, and ``build_historical_pool``
+for its pool. The tier probabilities are still computed but read by nothing.
 """
 
 from __future__ import annotations
 
 import logging
-import pickle
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
 from sklearn.impute import SimpleImputer
 from sklearn.preprocessing import StandardScaler
 
-from diamond_projections.config import MODEL_DIR
-
-
-def model_version_hash(player_type: str = "hitter") -> str:
-    """Short content-addressed hash of the live model configuration.
-
-    Covers feature columns + feature weights + tier thresholds so any
-    card rendered can be traced back to the exact model setup.
-    """
-    import hashlib
-    parts = [
-        "v2",
-        player_type,
-        ",".join(HITTER_COMP_FEATURES if player_type == "hitter"
-                 else PITCHER_COMP_FEATURES),
-        str(sorted((HITTER_FEATURE_WEIGHTS if player_type == "hitter"
-                    else PITCHER_FEATURE_WEIGHTS).items())),
-        str(sorted(TIER_CAREER_THRESHOLDS_HITTER.items())),
-        str(sorted(TIER_PEAK_THRESHOLDS_HITTER.items())),
-        str(sorted(TIER_CAREER_THRESHOLDS_PITCHER.items())),
-        str(sorted(TIER_PEAK_THRESHOLDS_PITCHER.items())),
-    ]
-    blob = "||".join(parts).encode()
-    return hashlib.sha1(blob).hexdigest()[:8]
-
 logger = logging.getLogger(__name__)
+
 
 # ---------------------------------------------------------------------------
 # Tier definitions
@@ -1307,154 +1282,3 @@ class CompModel:
             "comps": comps,
             "n_comps_used": len(comps),
         }
-
-
-# ---------------------------------------------------------------------------
-# Save / load
-# ---------------------------------------------------------------------------
-def save_comp_model(model: CompModel, player_type: str) -> Path:
-    MODEL_DIR.mkdir(parents=True, exist_ok=True)
-    path = MODEL_DIR / f"{player_type}_comp_model.pkl"
-    with open(path, "wb") as f:
-        pickle.dump(model, f)
-    logger.info("Saved comp model to %s", path)
-    return path
-
-
-def load_comp_model(player_type: str) -> CompModel | None:
-    path = MODEL_DIR / f"{player_type}_comp_model.pkl"
-    if not path.exists():
-        return None
-    with open(path, "rb") as f:
-        return pickle.load(f)
-
-
-# ---------------------------------------------------------------------------
-# Batch prediction
-# ---------------------------------------------------------------------------
-def predict_prospects(
-    model: CompModel,
-    prospects_df: pd.DataFrame,
-    n_comps: int = 30,
-    similarity_power: float = 2.0,
-) -> pd.DataFrame:
-    """Project each row in `prospects_df`."""
-    rows = []
-    for _, row in prospects_df.iterrows():
-        proj = model.project(row, n_comps=n_comps,
-                             similarity_power=similarity_power)
-        probs = proj["tier_probs"]
-        out = {
-            "player_id": int(row["player_id"]),
-            "dev_stage": row["dev_stage"],
-            "year": row.get("year"),
-            "p_elite": probs["Elite"],
-            "p_allstar": probs["All-Star"],
-            "p_starter": probs["Starter"],
-            "p_platoon": probs["Platoon-Bench"],
-            "p_bust": probs["Bust"],
-            "p_mlber": proj["p_mlber"],
-            "p_star": proj["p_star"],
-            "projected_career_war": proj["projected_career_war"],
-            "projected_peak_war": proj["projected_peak_war"],
-            "role_tier": proj["role_tier"],
-            "n_comps_used": proj["n_comps_used"],
-        }
-        for k in ("milbe_woba", "milbe_fip", "k_pct", "bb_pct",
-                  "age_vs_level", "highest_level",
-                  "primary_league", "total_pa", "total_ip",
-                  "effective_draft_year", "years_since_draft"):
-            if k in row.index:
-                out[k] = row[k]
-        rows.append(out)
-    return pd.DataFrame(rows)
-
-
-# ---------------------------------------------------------------------------
-# Odds history and headline
-# ---------------------------------------------------------------------------
-def build_odds_history(
-    model: CompModel,
-    features_df: pd.DataFrame,
-    player_id: int,
-    n_comps: int = 30,
-    similarity_power: float = 2.0,
-) -> list[dict]:
-    """Return one tier-probability row per dev stage the player has reached."""
-    rows = features_df[features_df["player_id"] == player_id].copy()
-    if rows.empty:
-        return []
-    rows = rows.sort_values("dev_stage_rank")
-    out = []
-    for _, row in rows.iterrows():
-        proj = model.project(row, n_comps=n_comps,
-                             similarity_power=similarity_power)
-        probs = proj["tier_probs"]
-        out.append({
-            "dev_stage": row["dev_stage"],
-            "dev_stage_rank": int(row["dev_stage_rank"]),
-            "year": int(row["year"]),
-            "highest_level": row["highest_level"],
-            "p_elite": probs["Elite"],
-            "p_allstar": probs["All-Star"],
-            "p_starter": probs["Starter"],
-            "p_platoon": probs["Platoon-Bench"],
-            "p_bust": probs["Bust"],
-        })
-    return out
-
-
-_HIGH_BUST_THRESHOLD = 0.65
-
-
-def headline(tier_probs: dict[str, float]) -> tuple[str, str]:
-    """Short WTS-style projection sentence from tier probabilities.
-
-    Uses **cumulative** probabilities — scouts think in terms of "at least
-    Starter upside", not "modal outcome is Platoon". So we check tiers from
-    highest to lowest and headline the best tier whose cumulative prob
-    crosses that tier's threshold. A pitcher with 3% Elite / 9% All-Star /
-    18% Starter / 20% Platoon / 50% Bust has P(Starter+)=30%, which reads
-    as "Probable Starter" — not "Potential Platoon-Bench".
-
-    Returns (headline_text, headline_tier) so callers can color the headline
-    by the tier it advertises, not the modal tier.
-
-    **Bust gating** (CLAUDE.md Tier 6C #14). When ``P(Bust) >=
-    0.65`` we tighten how the upside tier is advertised:
-
-      * "Possible {tier}" claims drop entirely — a 5% Elite chance
-        is a footnote on a Bust prediction, not a meaningful upside
-        signal. We fall through to "Potential MLBer".
-      * "Probable {tier}" claims keep the tier label but pick up a
-        " · risky" suffix so the contradiction is surfaced rather
-        than hidden.
-      * "Likely {tier}" can't co-occur with Bust >= 0.65 in practice
-        (the cumulative thresholds and Bust together exceed 1.0).
-    """
-    p_elite = tier_probs.get("Elite", 0.0)
-    p_allstar_plus = p_elite + tier_probs.get("All-Star", 0.0)
-    p_starter_plus = p_allstar_plus + tier_probs.get("Starter", 0.0)
-    p_mlber = p_starter_plus + tier_probs.get("Platoon-Bench", 0.0)
-    p_bust = tier_probs.get("Bust", 0.0)
-    high_bust = p_bust >= _HIGH_BUST_THRESHOLD
-
-    if p_mlber < 0.20:
-        return "Unlikely MLBer", "Bust"
-
-    tier_checks = [
-        ("Elite",         p_elite,         {"Likely": 0.18, "Probable": 0.10, "Possible": 0.05}),
-        ("All-Star",      p_allstar_plus,  {"Likely": 0.30, "Probable": 0.18, "Possible": 0.10}),
-        ("Starter",       p_starter_plus,  {"Likely": 0.45, "Probable": 0.25, "Possible": 0.15}),
-        ("Platoon-Bench", p_mlber,         {"Likely": 0.60, "Probable": 0.40, "Possible": 0.25}),
-    ]
-    risky = " · risky" if high_bust else ""
-    for tier_name, cum_p, thr in tier_checks:
-        if cum_p >= thr["Likely"]:
-            return f"Likely {tier_name}", tier_name
-        if cum_p >= thr["Probable"]:
-            return f"Probable {tier_name}{risky}", tier_name
-        if cum_p >= thr["Possible"] and not high_bust:
-            return f"Possible {tier_name}", tier_name
-
-    return "Potential MLBer", "Platoon-Bench"

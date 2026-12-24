@@ -4,13 +4,12 @@
 # Two modes:
 #
 # - Default (in-season): ingest current-year stats, recompute factors,
-#   rebuild the projection snapshot. Skips label-outcomes,
-#   train-comp-models, and fit-calibration — those are no-ops in-season
-#   because outcome labels only update when a season closes.
+#   rebuild the projection snapshot. Skips label-outcomes and
+#   ingest-contracts, which only change between seasons.
 #
-# - --offseason: also re-labels outcomes, retrains comp models, and
-#   refits the calibrator. Run once after the season ends and before
-#   the next one begins.
+# - --offseason: also re-labels outcomes and re-ingests contracts. Run
+#   once after the season ends and before the next one begins. (The
+#   prospect and MLB models are fit inside build-snapshot.)
 #
 # Logs to data/logs/refresh_<date>.log.
 # Install as a launchd job (macOS) with: scripts/com.diamond.refresh.plist
@@ -213,32 +212,9 @@ fi
     echo "--- clear-cache"
     $PY -m diamond_projections.cli clear-cache
 
-    echo "--- train-comp-models"
-    $PY -m diamond_projections.cli train-comp-models
-
-    # GBM baseline (the blend partner of the comp model). Was missing
-    # from the offseason refresh — pre-2026-05-12, the GBM kept
-    # whatever cohort it was trained on the first time and only got
-    # retrained by manual fit-ensemble invocations. Critical to retrain
-    # when the labeled cohort or features change.
-    echo "--- fit-ensemble"
-    $PY -m diamond_projections.cli fit-ensemble || \
-      echo "fit-ensemble failed (non-fatal); blend will use prior GBM"
-
-    echo "--- fit-calibration"
-    $PY -m diamond_projections.cli fit-calibration || \
-      echo "fit-calibration failed (non-fatal); projections use prior calibrator"
-
-    # Pre-project every prospect into a SQLite table; build-snapshot
-    # reads it for prospect routing and the prospect model's inputs.
-    echo "--- prebuild-prospects"
-    $PY -m diamond_projections.cli prebuild-prospects || \
-      echo "prebuild-prospects failed (non-fatal); app will fall back to live build"
-
     # Front-office snapshot (Phase 2): project every current player
     # through the unified trajectory layer and write one ranking run to
-    # the projection_snapshots tables the API serves. Runs after the
-    # prospect artifacts + prebuilt table are fresh. Non-fatal: on
+    # the projection_snapshots tables the API serves. Non-fatal: on
     # failure the previous snapshot stays is_current. The walk-forward
     # correction factors (data/validation/trajectory_corrections.json)
     # are refit only on demand via `validate-trajectory`.
@@ -250,15 +226,6 @@ fi
     # pick up freshly recomputed factors.
     echo "--- clear-cache"
     $PY -m diamond_projections.cli clear-cache
-
-    # Rebuild the prebuilt prospects table so the dashboard's fast-path
-    # reads the SAME projections the card-payload pipeline produces.
-    # Without this, daily ingest writes new 2026 stats → live features
-    # change → live card payload diverges from the stale cached table.
-    # Audit fix 2026-05-12.
-    echo "--- prebuild-prospects"
-    $PY -m diamond_projections.cli prebuild-prospects || \
-      echo "prebuild-prospects failed (non-fatal); table will read stale until next refresh"
   fi
 
   # 6. Daily: rebuild the snapshot the website serves (the offseason path

@@ -153,11 +153,11 @@ class TestMilbeAsOfYearFreeze:
         sql = str(stmt.compile(compile_kwargs={"literal_binds": True}))
         assert "seasons.year <=" not in sql
 
-    def test_validate_uses_frozen_features(self, monkeypatch):
-        """When `freeze_factors=True` (the default), validate_model should
-        rebuild features with as-of-year factors instead of reading the
-        cached DB factors."""
-        calls = {"engine": 0, "build_h": 0, "cached_build_h": 0}
+    def test_frozen_features_refit_factors_as_of(self, monkeypatch):
+        """``_build_frozen_features`` rebuilds features from as-of-year
+        factors instead of the cached DB factors, and never writes the
+        shared cache."""
+        calls = {"engine": 0}
 
         def fake_engine(as_of_year=None, **kwargs):
             calls["engine"] += 1
@@ -165,82 +165,23 @@ class TestMilbeAsOfYearFreeze:
             return {"batting_factors": {("Foo", 2010): 1.0},
                     "pitching_factors": {}}
 
-        def fake_build_h(batting_factors=None, use_cache=False,
-                         force_rebuild=False, persist_cache=True, **_):
-            if batting_factors is not None:
-                calls["build_h"] += 1
-                calls["passed_factors"] = batting_factors
-                calls["persist_cache"] = persist_cache
-            else:
-                calls["cached_build_h"] += 1
-            return pd.DataFrame({"year": [2015], "effective_draft_year": [2010],
-                                 "has_outcome": [False]})
-
-        def fake_build_p(**_):
-            return pd.DataFrame({"year": [2015], "effective_draft_year": [2010],
-                                 "has_outcome": [False]})
-
-        def fake_pool(*args, **kwargs):
-            return pd.DataFrame()  # empty → validate_model returns early
-
-        monkeypatch.setattr(validate_mod, "run_league_season_engine",
-                            fake_engine)
-        monkeypatch.setattr(validate_mod, "build_hitter_features",
-                            fake_build_h)
-        monkeypatch.setattr(validate_mod, "build_pitcher_features",
-                            fake_build_p)
-        monkeypatch.setattr(validate_mod, "build_historical_pool",
-                            fake_pool)
-
-        result = validate_mod.validate_model(
-            player_type="hitter", as_of_year=2015, holdout_lookback=4,
-            freeze_factors=True,
-        )
-        assert "error" in result  # empty pool is expected
-        assert calls["engine"] == 1
-        assert calls["as_of_year"] == 2015
-        assert calls["build_h"] == 1
-        assert calls["cached_build_h"] == 0
-        assert calls["passed_factors"] == {("Foo", 2010): 1.0}
-        # Regression: frozen features must not pollute the shared cache.
-        assert calls["persist_cache"] is False
-
-    def test_validate_without_freeze_uses_cache(self, monkeypatch):
-        """Opt-out path: `freeze_factors=False` must skip the engine call
-        and use the DB-cached features, preserving the old behavior for
-        A/B comparison."""
-        calls = {"engine": 0, "build_h": 0, "build_h_cached": 0}
-
-        def fake_engine(**kwargs):
-            calls["engine"] += 1
-            return {"batting_factors": {}, "pitching_factors": {}}
-
-        def fake_build_h(batting_factors=None, use_cache=False,
-                         force_rebuild=False, persist_cache=True, **_):
-            if use_cache:
-                calls["build_h_cached"] += 1
-            else:
-                calls["build_h"] += 1
-            return pd.DataFrame({"year": [2015], "effective_draft_year": [2010],
-                                 "has_outcome": [False]})
-
-        def fake_pool(*args, **kwargs):
+        def fake_build_h(batting_factors=None, use_cache=True,
+                         persist_cache=True, as_of_year=None, **_):
+            calls.update(passed_factors=batting_factors, use_cache=use_cache,
+                         persist_cache=persist_cache, build_as_of=as_of_year)
             return pd.DataFrame()
 
-        monkeypatch.setattr(validate_mod, "run_league_season_engine",
-                            fake_engine)
-        monkeypatch.setattr(validate_mod, "build_hitter_features",
-                            fake_build_h)
-        monkeypatch.setattr(validate_mod, "build_historical_pool",
-                            fake_pool)
+        monkeypatch.setattr(validate_mod, "run_league_season_engine", fake_engine)
+        monkeypatch.setattr(validate_mod, "build_hitter_features", fake_build_h)
 
-        validate_mod.validate_model(
-            player_type="hitter", as_of_year=2015, holdout_lookback=4,
-            freeze_factors=False,
-        )
-        assert calls["engine"] == 0
-        assert calls["build_h_cached"] == 1
-        assert calls["build_h"] == 0
+        validate_mod._build_frozen_features("hitter", as_of_year=2015)
+        assert calls["engine"] == 1
+        assert calls["as_of_year"] == 2015
+        assert calls["build_as_of"] == 2015
+        assert calls["passed_factors"] == {("Foo", 2010): 1.0}
+        assert calls["use_cache"] is False
+        # Regression: frozen features must not pollute the shared cache.
+        assert calls["persist_cache"] is False
 
 
 class TestDirectionBalance:
