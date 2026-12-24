@@ -753,3 +753,17 @@ class Roster40Man(Base):
     status_code = Column(String)  # "A" active, "D60" 60-day IL, ...
     position = Column(String)
     as_of = Column(Date, nullable=False)
+
+
+class MLBStandings(Base):
+    """Current MLB records from StatsAPI (2026-12-24), replaced whole by
+    ``ingest-standings``. Says how much of the season is left and feeds the
+    in-season projected standings."""
+
+    __tablename__ = "mlb_standings"
+
+    org = Column(String, primary_key=True)
+    season = Column(Integer, nullable=False)
+    wins = Column(Integer, nullable=False)
+    losses = Column(Integer, nullable=False)
+    as_of = Column(Date, nullable=False)

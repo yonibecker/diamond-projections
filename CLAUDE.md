@@ -53,7 +53,7 @@ the headline number, the rank and the API sort key.
 - **Storage.** `roc_mean`, `war3_mean` and `surplus_mean` columns, plus
   `player_trajectory_points.mean`, added by Alembic `c5d8e2a4f6b1`. They
   are null in older snapshots.
-- **API.** `RESPONSE_REVISION` is 6 (3 added the means), and the chart line is the per-season
+- **API.** `RESPONSE_REVISION` is 12 (3 added the means), and the chart line is the per-season
   mean.
 
 **Model: unified comp paradigm, split feature pipelines.**
@@ -386,6 +386,47 @@ snapshot. Run instructions and env vars are in the README "API" section.
   the reference; `tests/test_api_contract.py` checks the API against the
   golden output. Sums are in `id` order with half-up rounding so both match
   exactly.
+
+### In-season mode and the 40-man rule (2026-12-24)
+
+Model 4.3.0, `RESPONSE_REVISION` 12, Alembic `c0e2a4b6d8f1` (`mlb_standings`).
+
+- **40-man status** (`snapshot.apply_40man`). A player on a club's 40-man
+  (`roster_40man`) without a contract row belongs to that club and is
+  `pre_arb` or `arb` from his service time. Before, 64 were listed as free
+  agents and 349 as minor leaguers on the 2026-12-23 snapshot, so projected
+  rosters ran 18-34 deep. A move newer than the roster pull still wins.
+  Without a payroll row they carry modeled salaries only.
+- **Only finished seasons are history** (`snapshot.default_data_through`):
+  a season counts once it is over (Oct 5) *and* its FG rows were fetched after
+  that. Until then it is the first projected season. `refresh.sh` runs
+  `ingest-mlb-seasons` for the current year from Oct 5 through November.
+- **Season underway** (`in_season.py`). `remaining` = the share of games left,
+  from `mlb_standings` (`ingest-standings`, daily Mar-Oct), else the calendar.
+  - RoC and surplus count that share of this season; next-3 is rolling
+    (`r·S0 + S1 + S2 + (1−r)·S3`). Trajectory points stay at a full-season pace.
+  - `surplus.by_season[].cost_m` is what is left; `full_cost_m` is the full
+    season, which payroll uses. Tender, option and Rule 5 lists move on to the
+    next winter (`decision_season`).
+  - Projected standings start from the actual records.
+- **This year's results** move the draws: `c·n/(n+K) × (observed − expected)`
+  wOBA or FIP (from StatsAPI lines, so FanGraphs isn't needed), turned into WAR
+  and faded by `war_scale`. Fit by `scripts/fit_in_season.py` into
+  `data/validation/in_season_update.json` (fit 2008-2017, checked 2018-2025).
+  - The updated rate beats both the preseason rate and this year's line alone
+    in all 32 held-out cells.
+  - Held-out WAR slopes (1 = right size): hitters 0.96-1.10 through +5;
+    pitchers 0.90-1.09 through +2, then 0.79 / 0.66 / 0.49 at +3 / +4 / +5, so
+    pitchers' later years still move too much.
+  - Without the fade, shifts past +3 were too big (hitters ~0.8, pitchers
+    ~0.5), because the shift assumes this year's playing time forever.
+- **Limits.** Seasons were split at random, so within-season trends (velocity
+  loss, an injury) aren't captured. An injured player's rest of season isn't
+  cut. Prospects without an MLB line move only through their MiLB features.
+- **Backup.** `scripts/backup_db.py`, run daily by `refresh.sh`, keeps 5 recent
+  and 6 monthly private copies in iCloud Drive (or `DIAMOND_BACKUP_DIR`). Never
+  put the DB in a GitHub release (`scripts/snapshot_db.py` does): the repo is
+  public and the DB holds FanGraphs data.
 
 ### Phase 3: contracts + surplus value (built 2026-11-12)
 

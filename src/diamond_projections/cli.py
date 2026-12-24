@@ -590,6 +590,18 @@ def ingest_transactions_cmd(since):
         click.echo(f"40-man rosters skipped: {e}", err=True)
 
 
+@cli.command("ingest-standings")
+@click.option("--season", type=int, default=None, help="Default: this calendar year.")
+def ingest_standings_cmd(season):
+    """Current MLB records from StatsAPI: how much of the season is left
+    (in-season projections) and the projected standings' starting point."""
+    from datetime import date
+    from diamond_projections.db import engine
+    from diamond_projections.transaction_ingest import ingest_standings
+    season = season or date.today().year
+    click.echo(f"Standings {season}: {ingest_standings(engine, season)} clubs")
+
+
 @cli.command("contracts-stale")
 def contracts_stale_cmd():
     """List clubs whose saved payroll page has changed since it was saved

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useCombo } from "@/lib/useCombo";
 import { api } from "@/lib/api";
-import { usePlayer, useTrajectory } from "@/lib/hooks";
+import { useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
 import type { PlayerDetail, RankingRow, TrajectoryResponse } from "@/lib/types";
 import { CONTRACT_LABEL, ORG_NAMES } from "@/lib/labels";
 import { fmtWar } from "@/lib/format";
@@ -94,10 +94,17 @@ function PlayerSearch() {
 const warBy = (traj: TrajectoryResponse, first: number, n: number) =>
   Array.from({ length: n }, (_, k) => traj.projected.find((x) => x.season === first + k)?.mean ?? 0);
 
+/** First season a new deal or call-up plan can cover: the first projected one, or the next once it is underway. */
+function useDecisionSeason(traj: TrajectoryResponse): number {
+  const { data: meta } = useMeta();
+  const first = traj.projected[0]?.season ?? 0;
+  return meta?.season_progress?.season === first ? first + 1 : first;
+}
+
 /* ---------------- Extension ---------------- */
 
 function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }) {
-  const first = traj.projected[0]?.season ?? 0;
+  const first = useDecisionSeason(traj);
   const rate = p.surplus.war_dollar_rate_m;
   const war = useMemo(() => warBy(traj, first, 8), [traj, first]);
   const rows = useMemo(() => extensionTable(war, p.surplus.by_season ?? [], first, rate), [war, p, first, rate]);
@@ -316,7 +323,7 @@ function ExtensionTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }
 /* ---------------- Call-up timing ---------------- */
 
 function CallupTab({ p, traj }: { p: PlayerDetail; traj: TrajectoryResponse }) {
-  const first = traj.projected[0]?.season ?? 0;
+  const first = useDecisionSeason(traj);
   const startDays = Math.round((p.service_time?.decimal ?? 0) * DAYS_PER_YEAR);
   const [day, setDay] = useState(0);
   const plan = useMemo(() => servicePlan(first, day, SEASON_DAYS, startDays), [first, day, startDays]);

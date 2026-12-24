@@ -42,6 +42,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy import text
 
+from diamond_projections import in_season as IS
 from diamond_projections import market as MK
 from diamond_projections import pick_value as PV
 from diamond_projections import trajectory as T
@@ -50,7 +51,7 @@ from diamond_projections.mlb_features import HORIZON, RETIRED_GAP, classify_play
 
 logger = logging.getLogger(__name__)
 
-MODEL_VERSION = "4.2.0"
+MODEL_VERSION = "4.3.0"
 API_VERSION = "v1"
 WAR_RATE_M = V.DOLLARS_PER_WAR / 1e6
 COMPS_STORED = 30
@@ -85,10 +86,17 @@ def combine_sides(main: tuple, off: tuple) -> tuple:
     return S + So, np.maximum(PL, PLo)
 
 
-def side_views(sides: dict) -> dict:
+def _views(draws: dict, remaining: float) -> dict:
+    return {name: {"roc_war": T.band(IS.remaining_draws(S, remaining).sum(axis=1)),
+                   "war_3yr": T.band(IS.next3(S, remaining))}
+            for name, (S, _) in draws.items()}
+
+
+def side_views(sides: dict, remaining: float = 1.0) -> dict:
     """Per-side RoC / next-3 bands for the detail panel."""
-    return {name: {"roc_war": T.band(S.sum(axis=1)), "war_3yr": T.band(S[:, :3].sum(axis=1))}
-            for name, (S, _) in sides.items()}
+    return _views(sides, remaining)
+
+
 REAL_MLBAM_MAX = 5_000_000      # synthetic amateur ids start at 9.5M
 ROOKIE_AB, ROOKIE_IP = 130, 50.0
 
@@ -269,12 +277,13 @@ def _empty_surplus(first_season: int) -> dict:
 
 
 def _surplus_group(S: np.ndarray, first_season: int, contract, start: int,
-                   service: float, by_season: list | None = None
-                   ) -> tuple[np.ndarray, np.ndarray, int | None, int | None]:
+                   service: float, by_season: list | None = None,
+                   remaining: float = 1.0) -> tuple[np.ndarray, np.ndarray, int | None, int | None]:
     """→ (surplus $M per draw, horizon WAR per draw, horizon_through, fa season).
     ``by_season``, when given, receives the per-season breakdown."""
     war = {first_season + k: S[:, k] for k in range(S.shape[1])}
-    res = V.surplus_value(war, contract or None, start_season=start, service_years=service)
+    res = V.surplus_value(war, contract or None, start_season=start, service_years=service,
+                          underway=(first_season, remaining) if remaining < 1.0 else None)
     if by_season is not None:
         by_season.extend(res.by_season)
     counted = sorted(b.season for b in res.by_season if b.decision in COUNTED)
@@ -292,8 +301,12 @@ def _surplus_group(S: np.ndarray, first_season: int, contract, start: int,
 
 def surplus_for(S: np.ndarray, PL: np.ndarray, first_season: int,
                 contract: list[V.ContractYear], *, modeled_control: bool,
-                service: float) -> tuple[dict, int | None]:
+                service: float, remaining: float = 1.0) -> tuple[dict, int | None]:
     """SurplusBreakdown dict and (for modeled control) the FA season.
+
+    ``remaining`` < 1 (season underway): the first season counts that share
+    of its WAR and salary; its row also carries ``full_cost_m``, the
+    full-season salary, for payrolls.
 
     * contract rows → ``surplus_value`` on all draws at once.
     * ``modeled_control`` (minor-leaguer without a contract row): draws are
@@ -304,12 +317,14 @@ def surplus_for(S: np.ndarray, PL: np.ndarray, first_season: int,
     * otherwise (free agent): empty horizon.
     """
     n = len(S)
+    S = IS.remaining_draws(S, remaining)
     if contract:
         fut = [c for c in contract if c.season >= first_season]
         if not fut:
             return _empty_surplus(first_season), None
         seasons: list = []
-        sur, hw, through, _ = _surplus_group(S, first_season, fut, first_season, service, seasons)
+        sur, hw, through, _ = _surplus_group(S, first_season, fut, first_season, service, seasons,
+                                             remaining)
         fa_season = None
     elif modeled_control:
         debut = np.where(PL.any(axis=1), PL.argmax(axis=1), -1)
@@ -318,7 +333,8 @@ def surplus_for(S: np.ndarray, PL: np.ndarray, first_season: int,
         info = {}
         for d in np.unique(debut[debut >= 0]):
             m = debut == d
-            s, h, thr, fa = _surplus_group(S[m], first_season, [], first_season + int(d), service)
+            s, h, thr, fa = _surplus_group(S[m], first_season, [], first_season + int(d), service,
+                                        remaining=remaining)
             sur[m], hw[m] = s, h
             info[int(d)] = (thr, fa)
         if not info:
@@ -336,6 +352,13 @@ def surplus_for(S: np.ndarray, PL: np.ndarray, first_season: int,
            "war_dollar_rate_m": WAR_RATE_M,
            "by_season": [season_row(b) for b in seasons] if contract else [],
            "_samples": sur}
+    if remaining < 1.0:
+        full = {c.season: c for c in contract}.get(first_season)
+        for b in out["by_season"]:
+            if b["season"] == first_season:
+                known = full is not None and full.salary is not None
+                b["full_cost_m"] = round(full.salary / 1e6 if known
+                                         else b["cost_m"] / max(remaining, 0.05), 2)
     return out, fa_season
 
 
@@ -397,6 +420,12 @@ class Inputs:
 
         self.data_through = data_through
         self.bat, self.pit = load_fg_tables(engine)
+        # Finished seasons only: a season being played is projected, and its
+        # lines reach the projections through ``in_season``.
+        self.bat = self.bat[self.bat["year"] <= data_through].reset_index(drop=True)
+        self.pit = self.pit[self.pit["year"] <= data_through].reset_index(drop=True)
+        self.progress = IS.SeasonProgress(data_through + 1)
+        self.this_season: dict = {}
         self.side = load_side_tables(engine)
         self.players = pd.read_sql(
             "select id, mlb_id, name_full, birth_date, height_inches, weight_lbs, bats, "
@@ -433,9 +462,10 @@ class Inputs:
             otx = pd.DataFrame()
         self.option_years = option_years(otx)
         try:
-            r40 = pd.read_sql("select mlbam_id, org from roster_40man", engine)
+            r40 = pd.read_sql("select mlbam_id, org, as_of from roster_40man", engine)
         except Exception:  # noqa: BLE001 — table absent before the migration
-            r40 = pd.DataFrame(columns=["mlbam_id", "org"])
+            r40 = pd.DataFrame(columns=["mlbam_id", "org", "as_of"])
+        self.forty_man_as_of = str(r40["as_of"].max())[:10] if len(r40) else ""
         self.forty_man = {int(m): o for m, o in zip(r40["mlbam_id"], r40["org"])}
         # Market AAV curve for free agents (market.py), fit on saved FA deals.
         with engine.connect() as con:
@@ -460,6 +490,44 @@ class Inputs:
             self.parent_map = load_team_parent_map()
         except Exception:  # noqa: BLE001
             self.parent_map = {}
+
+    def load_season(self, engine, as_of: date) -> None:
+        """Season underway: how much is left, and each player's line so far."""
+        first = self.data_through + 1
+        try:
+            st = pd.read_sql("select org, season, wins, losses from mlb_standings", engine)
+        except Exception:  # noqa: BLE001 — table absent before its migration
+            st = pd.DataFrame()
+        self.progress = IS.season_progress(first, as_of, st)
+        if not self.progress.active:
+            return
+        self.update_params = IS.load_params()
+        with engine.connect() as con:
+            for pt in ("hitter", "pitcher"):
+                d = IS.load_lines(con, pt, first - 3, first)
+                hist: dict = {}
+                cur: dict = {}
+                for r in d.to_dict("records"):
+                    mid = int(r["mlbam_id"])
+                    if int(r["year"]) == first:
+                        cur[mid] = {"n": r["n"], "rel": r["rel"], "rate": r["pts"] / r["n"],
+                                    "starter_share": (r["gs"] / r["g"] if r.get("g") else 0.0)
+                                    if pt == "pitcher" else 1.0}
+                    else:
+                        hist.setdefault(mid, {})[int(r["year"])] = (r["n"], r["rel"])
+                self.this_season[pt] = (cur, hist)
+
+    def season_update(self, player_type: str, mlbam) -> dict | None:
+        """``in_season.season_update`` for a player with a line this season."""
+        if mlbam is None or player_type not in self.this_season:
+            return None
+        cur, hist = self.this_season[player_type]
+        line = cur.get(int(mlbam))
+        if line is None:
+            return None
+        u = IS.season_update(player_type, line, hist.get(int(mlbam), {}), self.progress.season,
+                             1.0 - self.progress.remaining, self.update_params[player_type], HORIZON)
+        return {**u, "rate": line["rate"]}
 
     def deferral_note(self, mlbam) -> str | None:
         if mlbam is None or pd.isna(mlbam) or "deferral_note" not in self.contracts:
@@ -516,7 +584,7 @@ def build_population(inp: Inputs, prospects: pd.DataFrame, feats: dict) -> tuple
     con = inp.contracts
     con_any = set(con["mlb_id"].astype(int))
     con_future = set(con.loc[con["season"] > dt, "mlb_id"].astype(int))
-    milb_now = set(inp.seasons.loc[(inp.seasons["year"] == dt)
+    milb_now = set(inp.seasons.loc[(inp.seasons["year"] >= dt)
                                    & (inp.seasons["level"] != "MLB"), "player_id"])
 
     rows: dict[str, dict] = {}
@@ -713,7 +781,7 @@ def latest_milb_org(ss: pd.DataFrame, parent_map: dict) -> str | None:
     return None
 
 
-def model_views(pros, mlbd) -> dict | None:
+def model_views(pros, mlbd, remaining: float = 1.0) -> dict | None:
     """Each model's own RoC / next-3 bands, when both projected the player.
 
     ``pros`` / ``mlbd`` are ``(S, PL)`` draw pairs (corrections applied) or
@@ -722,8 +790,7 @@ def model_views(pros, mlbd) -> dict | None:
     """
     if pros is None or mlbd is None:
         return None
-    return {name: {"roc_war": T.band(S.sum(axis=1)), "war_3yr": T.band(S[:, :3].sum(axis=1))}
-            for name, (S, _) in (("prospect", pros), ("mlb", mlbd))}
+    return _views({"prospect": pros, "mlb": mlbd}, remaining)
 
 
 def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
@@ -768,7 +835,9 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             m = T.mlb_draws(model, qr, first, rng_seed=int(zlib.crc32(f"{mlbam}:{pt}".encode())),
                             n_draws=n_draws, corrections=cor)
             if m is not None:
-                off_draws[mlbam] = (pt, m[0], m[1])
+                u = inp.season_update(pt, mlbam)
+                So = m[0] if u is None else IS.apply_shift(m[0], m[1], u["shift"])
+                off_draws[mlbam] = (pt, So, m[1])
         logger.info("%s: %d players; prospect WAR model (pool %d) + MLB model + query rows "
                     "in %.0fs", pt, len(sub), len(pool), time.time() - t0)
         for i, (_, p) in enumerate(sub.iterrows()):
@@ -801,16 +870,20 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
                 w = 1.0 if mlbd is not None else 0.0
             else:
                 w = T.ramp_weight(pt, mv, ramp) if mlbd is not None else 0.0
+            upd = inp.season_update(pt, mlbam)
+            if upd is not None:   # his line this season moves both models' draws
+                pros, mlbd = (None if d is None else (IS.apply_shift(d[0], d[1], upd["shift"]), d[1])
+                              for d in (pros, mlbd))
             draws = T.blend_draws(pros, mlbd, w, rng, n_draws)
             if draws is None:
                 continue
-            views = model_views(pros, mlbd)
+            views = model_views(pros, mlbd, inp.progress.remaining)
             raw_p2 = float((draws[0].sum(axis=1) >= T.P_WAR2_THRESHOLD).mean())
             recs.append({"key": p["key"], "player_id": p["player_id"], "mlbam": mlbam,
                          "player_type": pt, "routing": p["routing"],
                          "in_prospect_table": p["in_prospect_table"], "mlb_vol": mv,
                          "w": w, "S": draws[0], "PL": draws[1], "row": row,
-                         "views": views,
+                         "views": views, "update": upd,
                          "p_war2": cor.calibrate_p_war2(raw_p2),
                          "qrow": qr,
                          "proj_p": proj_p, "proj_m": proj_m, "pid_draft": pid_draft,
@@ -824,7 +897,8 @@ def project_population(inp: Inputs, pop: pd.DataFrame, prospects: pd.DataFrame,
             continue
         off_pt, So, PLo = off
         sides = {rec["player_type"]: (rec["S"], rec["PL"]), off_pt: (So, PLo)}
-        rec["sides"] = side_views({"hitting": sides["hitter"], "pitching": sides["pitcher"]})
+        rec["sides"] = side_views({"hitting": sides["hitter"], "pitching": sides["pitcher"]},
+                                  inp.progress.remaining)
         rec["S"], rec["PL"] = combine_sides((rec["S"], rec["PL"]), (So, PLo))
         logger.info("two-way %s: added %s side", rec["key"], off_pt)
     return recs
@@ -835,7 +909,8 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
     """Per-player record → projection columns, detail body, points, comps."""
     pt, mlbam, pid = rec["player_type"], rec["mlbam"], rec["player_id"]
     S, PL = rec["S"], rec["PL"]
-    summ = T.summarize(S, PL)
+    left = inp.progress.remaining
+    summ = T.summarize(S, PL, left)
     prow = inp.by_pid.loc[pid] if pid is not None and pid in inp.by_pid.index else None
     bd = prow["birth_date"] if prow is not None and isinstance(prow["birth_date"], date) else None
     brows = inp.bat_by.get(mlbam, inp.bat.iloc[:0]) if mlbam is not None else inp.bat.iloc[:0]
@@ -891,7 +966,8 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
 
     # --- level / org ---
     ss = inp.seasons[inp.seasons["player_id"] == pid] if pid is not None else inp.seasons.iloc[:0]
-    if inp.data_through in mlb_years:
+    played_now = inp.progress.active and len(ss) and int(ss["year"].max()) > inp.data_through
+    if inp.data_through in mlb_years and not played_now:
         level = "MLB"
     elif len(ss):
         ly = ss[ss["year"] == ss["year"].max()]
@@ -956,19 +1032,32 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
     else:
         service = estimate_service_days(brows, prows) if mlb_years else 0.0
     st = service_display(service)
+    # Claimed / traded / selected onto a club with no saved contract row: he's
+    # under club control now, by service time.
     if (move is not None and move["kind"] == "joined" and move["org"]
             and contract_status == "free_agent"):
-        # Claimed / traded / selected onto a club with no saved contract row:
-        # he's under club control now, by service time, and is valued on the
-        # modeled control schedule (with Super Two inferred).
-        contract_status = "pre_arb" if service < 3.0 and not V.is_super_two(service) else "arb"
-        cf["status"] = contract_status
-        contract = V.default_control_schedule(first, service)
-        cf["fa_eligible_season"] = next(c.season for c in contract if c.status == V.STATUS_FREE_AGENT)
+        contract_status = control_status(service)
+    contract_status, org = apply_40man(
+        contract_status, org, roster_org=inp.forty_man.get(int(mlbam)) if mlbam is not None else None,
+        roster_as_of=inp.forty_man_as_of, move=move, service=service)
+    if cf["status"] in ("free_agent", "minor_league") and contract_status in ("pre_arb", "arb"):
+        # No contract on file. Valued on the modeled control schedule (with
+        # Super Two inferred): from now for an established big leaguer, from
+        # each draw's debut for a player still on the prospect model.
+        contract = [] if rec["w"] < 1 else V.default_control_schedule(first, service)
+        if contract:
+            cf["fa_eligible_season"] = next(c.season for c in contract
+                                            if c.status == V.STATUS_FREE_AGENT)
+        debut_control = not contract
+    else:
+        debut_control = contract_status == "minor_league" and rec["w"] < 1
+    cf["status"] = contract_status
     ab = inp.mlb_ab.get(pid) if pid is not None else None
     if ab is None or pd.isna(ab):
         ab = 0.89 * float(brows["pa"].sum()) if len(brows) else 0.0
     ip = float(prows["ip"].sum()) if len(prows) else 0.0
+    if mlbam is not None and "pitcher" in inp.this_season:   # innings so far this season
+        ip += float(inp.this_season["pitcher"][0].get(int(mlbam), {}).get("n", 0.0))
     if ab < ROOKIE_AB and ip < ROOKIE_IP:
         status = "prospect"
     elif st["decimal"] >= 6.0:
@@ -977,9 +1066,9 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         status = "mlb"
 
     # --- surplus ---
-    modeled = contract_status == "minor_league" and rec["w"] < 1
+    modeled = debut_control
     surplus, fa_mod = surplus_for(S, PL, first, contract if contract_status != "minor_league" else [],
-                                  modeled_control=modeled, service=service)
+                                  modeled_control=modeled, service=service, remaining=left)
     if modeled:
         cf["fa_eligible_season"] = fa_mod
     sur_samples = surplus.pop("_samples", None)
@@ -995,7 +1084,7 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
             if len(v):
                 cbt[int(season)] = float(v.sum()) / 1e6
     for b in surplus.get("by_season", []):
-        b["cbt_m"] = round(cbt.get(b["season"], b["cost_m"]), 2)
+        b["cbt_m"] = round(cbt.get(b["season"], b.get("full_cost_m", b["cost_m"])), 2)
 
     w = rec["w"]
     source = T.model_source(w)
@@ -1090,7 +1179,9 @@ def assemble(rec: dict, inp: Inputs, prospects_by_pid: pd.DataFrame, first: int,
         "qo_eligible": (qo_eligible(inp, mlbam) if contract_status == "free_agent" else None),
         # Every QO he received: [{offseason, club, decision}], oldest first.
         "qo_history": (inp.qo.get(int(mlbam), []) if mlbam is not None else []),
-        "dist": dist_summary(S.sum(axis=1), S[:, :3].sum(axis=1), sur_samples),
+        "dist": dist_summary(IS.remaining_draws(S, left).sum(axis=1), IS.next3(S, left), sur_samples),
+        # Season underway: his line so far and what it moved (null otherwise).
+        "season_to_date": season_to_date(rec.get("update"), pt, inp.progress.season),
         # Free agents: estimated market AAV from recent deals (market.py).
         "market": (MK.estimate(inp.market, MK.weighted_war(inp.market_war, int(mlbam), first))
                    if contract_status == "free_agent" and status in ("mlb", "vet") and mlbam is not None
@@ -1112,6 +1203,50 @@ def _options_block(inp: "Inputs", mlbam, service_years) -> dict | None:
                            mid in inp.forty_man, service_years)
 
 
+def control_status(service_years: float) -> str:
+    """pre_arb / arb by service time, with Super Two inferred."""
+    return "pre_arb" if service_years < 3.0 and not V.is_super_two(service_years) else "arb"
+
+
+def apply_40man(status: str, org: str | None, *, roster_org: str | None, roster_as_of: str,
+                move: dict | None, service: float) -> tuple[str, str | None]:
+    """(contract status, org) after checking the 40-man rosters.
+
+    A 40-man player is under that club's control, whatever the payroll page
+    (which lists only part of a 40-man roster) or his last stint said: a
+    "free agent" or "minor leaguer" becomes pre-arb or arb by service time,
+    or guaranteed with 6+ years (terms not ingested). A pre-arb / arb player
+    outrighted off the 40-man is a minor leaguer. A move newer than the
+    roster pull wins over it. With no roster data nothing changes.
+    """
+    if not roster_as_of or (move is not None and move["date"] > roster_as_of):
+        return status, org
+    if roster_org is not None:
+        if status in ("free_agent", "minor_league"):
+            status = "guaranteed" if service >= 6.0 else control_status(service)
+        return status, roster_org
+    outrighted = move is not None and " outright" in (move.get("description") or "").lower()
+    if outrighted and status in ("pre_arb", "arb"):
+        status = "minor_league"
+    return status, org
+
+
+def season_to_date(update: dict | None, player_type: str, season: int) -> dict | None:
+    """Detail-panel block: this season's line against what was expected."""
+    if update is None:
+        return None
+    from diamond_projections.metrics import get_year_constants
+
+    const = 0.0 if player_type == "hitter" else float(get_year_constants(season)["fip_constant"])
+    league = update["rate"] - update["observed"] + const
+    nd = 3 if player_type == "hitter" else 2
+    return {"season": season, "stat": "wOBA" if player_type == "hitter" else "FIP",
+            "volume": round(float(update["n"]), 1),
+            "observed": round(update["rate"] + const, nd),
+            "expected": round(league + update["expected"], nd),
+            "war_shift": round(float(update["shift"][0]), 1)}
+
+
 def rank_population(items: list[dict]) -> None:
     """1-based ranks over the full population by the mean (expected
     value), per contract tie-breaks."""
@@ -1126,6 +1261,27 @@ def rank_population(items: list[dict]) -> None:
             items[i]["row"].setdefault("ranks", {})[metric] = r
 
 
+def default_data_through(engine, as_of: date) -> int:
+    """Last finished MLB season with complete FanGraphs lines.
+
+    A season counts once it is over *and* its rows were fetched after it
+    ended, so a mid-season pull is never mistaken for a full season."""
+    d = pd.read_sql("select year, max(updated_at) as fetched from fg_batting_seasons "
+                    "group by year order by year desc", engine)
+    done = IS.last_complete_season(as_of)
+    for r in d.itertuples(index=False):
+        y = int(r.year)
+        if y > done:
+            continue
+        over = date(y, *IS.SEASON_COMPLETE).isoformat()
+        if r.fetched is None or pd.isna(r.fetched) or str(r.fetched)[:10] >= over:
+            if y < done:
+                logger.warning("no complete FanGraphs lines for %d (run ingest-mlb-seasons "
+                               "--start %d --end %d); projecting from %d", done, done, done, y)
+            return y
+    raise RuntimeError("no finished season in fg_batting_seasons; run ingest-mlb-seasons")
+
+
 def build_snapshot(*, as_of: date | None = None, data_through: int | None = None,
                    n_draws: int = T.N_DRAWS, limit: int | None = None,
                    keep_snapshots: int = 2, engine=None) -> dict:
@@ -1137,9 +1293,11 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
     engine = engine or default_engine
     t0 = time.time()
     as_of = as_of or date.today()
-    inp = Inputs(engine, data_through or int(pd.read_sql(
-        "select max(year) y from fg_batting_seasons", engine)["y"][0]))
+    inp = Inputs(engine, data_through or default_data_through(engine, as_of))
     first = inp.data_through + 1
+    inp.load_season(engine, as_of)
+    if inp.progress.active:
+        logger.info("season %d underway: %.0f%% left", first, 100 * inp.progress.remaining)
     prospects = load_prebuilt_prospects()
     if prospects is None:
         prospects = build_prospects_table()
@@ -1183,6 +1341,8 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
                                   "assemble_failed": len(failed)},
         "routing_counts": route_counts, "model_source_counts": source_counts,
         "data_through": inp.data_through, "n_draws": n_draws,
+        # Season underway: share left and current records (null before it starts).
+        "season_progress": inp.progress.to_meta(),
         "ramp": {k: list(v) for k, v in ramp.items()},
         "corrections": {k: corr_json.get(k) for k in ("prospect", "mlb")},
         # /free-agents: the market AAV curve (market.py); null if too few deals.

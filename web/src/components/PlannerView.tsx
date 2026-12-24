@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { api } from "@/lib/api";
-import { useFilters, useFreeAgents, usePlayers, useTeam, useTeams, useTrajectories } from "@/lib/hooks";
+import { useFilters, useFreeAgents, useMeta, usePlayers, useTeam, useTeams, useTrajectories } from "@/lib/hooks";
 import { seasonCost } from "@/lib/trade";
 import type { FreeAgentRow, Position, RankingRow } from "@/lib/types";
 import { fmtMoney, fmtWar } from "@/lib/format";
@@ -133,6 +133,7 @@ export function PlannerView() {
   const teams = useMemo(() => (options?.orgs ?? []).filter((o) => o.value !== "FA"), [options]);
   const { data: team } = useTeam(org);
   const { data: league } = useTeams();
+  const progress = useMeta().data?.season_progress ?? null;
   const fa = useFreeAgents();
   const { byId: ins } = usePlayers(plan.inn);
   const trajs = useTrajectories(plan.inn);
@@ -167,18 +168,19 @@ export function PlannerView() {
     war3Before -
     removed.reduce((a, r) => a + r.war_3yr.mean, 0) +
     acquired.reduce((a, p) => a + p.war_3yr.mean, 0) +
-    signings.reduce((a, s) => a + s.row.war_by_season.slice(0, 3).reduce((x, y) => x + y, 0), 0);
+    signings.reduce((a, s) => a + s.row.war_3yr.mean, 0);
 
   // Projected record and playoff odds, now and with the plan (other clubs unchanged).
   const warDelta = sum(pos.after) - sum(pos.before);
   const outlook = useMemo(() => {
     if (!league || !org) return null;
-    const now = standings(league.items).find((t) => t.org === org);
+    const now = standings(league.items, progress).find((t) => t.org === org);
     const plan = standings(
       league.items.map((t) => (t.org === org ? { ...t, roster_war_next: t.roster_war_next + warDelta } : t)),
+      progress,
     ).find((t) => t.org === org);
     return now && plan ? { now, plan } : null;
-  }, [league, org, warDelta]);
+  }, [league, org, warDelta, progress]);
 
   // Luxury-tax payroll by season, before and after.
   const payroll = seasons.map((season) => {

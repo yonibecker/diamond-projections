@@ -100,7 +100,7 @@ function RosterTab({ data }: { data: TeamResponse }) {
           Non-tender candidates <span className="aside">tender deadline: late November</span>
         </h2>
         <p className="note" style={{ marginTop: 0 }}>
-          Arb-eligible players whose expected {season} salary is at least 80% of their expected value (WAR × $8M).
+          Arb-eligible players whose expected {data.decision_season ?? season} salary is at least 80% of their expected value (WAR × $8M).
           &ldquo;Non-tender&rdquo; means the surplus model already lets them go.
         </p>
         {data.non_tender.length ? (
@@ -196,7 +196,7 @@ function FortyMan({ data }: { data: TeamResponse }) {
 }
 
 function FarmTab({ data }: { data: TeamResponse }) {
-  const draft = data.next_season ? data.next_season - 1 : null;
+  const draft = data.decision_season ? data.decision_season - 1 : null;
   return (
     <div className="team-cols">
       <section>

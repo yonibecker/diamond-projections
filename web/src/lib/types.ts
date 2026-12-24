@@ -250,6 +250,18 @@ export interface PlayerDetail extends RankingRow {
   qo_eligible?: boolean | null;
   /** Qualifying offers received, oldest first. Absent in older snapshots. */
   qo_history?: QualifyingOffer[];
+  /** This season's line vs what was expected, and the WAR per season it moved. null out of season. */
+  season_to_date?: SeasonToDate | null;
+}
+
+export interface SeasonToDate {
+  season: number;
+  stat: "wOBA" | "FIP";
+  /** PA for hitters, IP for pitchers. */
+  volume: number;
+  observed: number;
+  expected: number;
+  war_shift: number;
 }
 
 export interface QualifyingOffer {
@@ -375,6 +387,16 @@ export interface MetaResponse {
   /** Newest of `data_sources[].updated_at`: when an ingest last brought new data. */
   data_updated_at: string | null;
   data_sources: DataSource[];
+  /** Set while the first projected season is being played; null before it starts. */
+  season_progress: SeasonProgress | null;
+}
+
+export interface SeasonProgress {
+  season: number;
+  /** Share of the schedule still to play. RoC, 3-yr and surplus count only this share of the season. */
+  remaining: number;
+  /** org → [wins, losses]; empty when standings aren't ingested. */
+  records: Record<string, [number, number]>;
 }
 
 export interface DataSource {
@@ -440,6 +462,8 @@ export interface RosterRow extends RankingRow {
 
 export interface TeamResponse {
   next_season: number | null;
+  /** Season the next tender and Rule 5 decisions are about: `next_season`, or the one after once it is underway. */
+  decision_season: number | null;
   cbt_thresholds_m: number[];
   summary: TeamSummary;
   /** Sorted by `war_next` desc. */
@@ -502,6 +526,8 @@ export interface SeasonValue {
   surplus_m: number;
   /** Luxury-tax charge (FG's CBT hit when known, else the cost). */
   cbt_m?: number;
+  /** Only on a season being played, where `cost_m` is what is left: the full season's cost. */
+  full_cost_m?: number;
 }
 
 /** 50 evenly spaced quantiles (1%..99%) of each metric's simulated outcomes. */

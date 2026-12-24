@@ -344,6 +344,7 @@ def meta(s: Session, snap: Snapshot) -> dict:
         "data_updated_at": max((d["updated_at"] for d in sources if d.get("updated_at")),
                                default=None),
         "data_sources": sources,
+        "season_progress": m.get("season_progress"),
     }
 
 
@@ -402,6 +403,17 @@ def _next_season_means(s: Session, snapshot_id: int, keys: list[str]) -> tuple[i
     return first, {k: (m or 0.0) for k, m in rows}
 
 
+def _decision_season(s: Session, snapshot_id: int, first: int | None) -> int | None:
+    """The season the next tender / option / Rule 5 decisions are about: the
+    first projected one, or the one after it while that season is being
+    played (its decisions were made last winter)."""
+    if first is None:
+        return None
+    m = s.execute(select(ProjectionSnapshot.meta_json).where(
+        ProjectionSnapshot.id == snapshot_id)).scalar()
+    return first + 1 if m and json.loads(m).get("season_progress") else first
+
+
 def _org_rows(s: Session, snapshot_id: int, org: str | None = None) -> list[dict]:
     q = select(PP.detail_json).where(PP.snapshot_id == snapshot_id, PP.org.is_not(None))
     if org is not None:
@@ -423,7 +435,8 @@ def _payroll(players: list[dict], first: int | None) -> list[dict]:
         for p in players:
             for b in _seasons(p):
                 if b["season"] == season and b["decision"] in PAID_DECISIONS:
-                    cost += b["cost_m"]
+                    # full_cost_m: a season underway, whose cost_m is what's left.
+                    cost += b.get("full_cost_m", b["cost_m"])
                     cbt += b.get("cbt_m", b["cost_m"])
         out.append({"season": season, "cost_m": _r1(cost), "cbt_m": _r1(cbt)})
     return out
@@ -491,14 +504,16 @@ def team(s: Session, snapshot_id: int, org: str) -> dict | None:
     season, war_next = _next_season_means(s, snapshot_id, [p["id"] for p in players])
     roster = [p for p in players if p["contract_status"] in ROSTER_CONTRACTS]
     roster.sort(key=lambda p: (-war_next.get(p["id"], 0.0), -p["roc_war"]["mean"], p["id"]))
+    decide = _decision_season(s, snapshot_id, season)
     return {
         "next_season": season,
+        "decision_season": decide,
         "cbt_thresholds_m": CBT_THRESHOLDS_M,
         "summary": _summary(org, players, war_next, season),
         "roster": [{**_row(p), "war_next": _round(war_next.get(p["id"], 0.0), 2)} for p in roster],
         "prospects": [_row(p) for p in _farm(players)],
-        "non_tender": _non_tender(roster, season),
-        "rule5": _rule5(players, season),
+        "non_tender": _non_tender(roster, decide),
+        "rule5": _rule5(players, decide),
         "payroll_rows": _payroll_rows(players, season),
         "forty_man": _forty_man(players, war_next),
     }
@@ -580,7 +595,7 @@ def _payroll_rows(players: list[dict], season: int | None) -> list[dict]:
         cells = {}
         for b in _seasons(p):
             if b["season"] in years and b["decision"] in PAID_DECISIONS:
-                cells[str(b["season"])] = {"cost_m": b["cost_m"], "cbt_m": b.get("cbt_m", b["cost_m"]),
+                cells[str(b["season"])] = {"cost_m": b.get("full_cost_m", b["cost_m"]), "cbt_m": b.get("cbt_m", b["cost_m"]),
                                            "status": b["status"], "decision": b["decision"]}
         if cells:
             rows.append({"id": p["id"], "name": p["name"], "position": p["position"],
@@ -654,6 +669,7 @@ def decision_rows(players: list[dict], season: int | None) -> list[dict]:
 def decisions(s: Session, snapshot_id: int) -> dict:
     players = _org_rows(s, snapshot_id)
     season, _ = _next_season_means(s, snapshot_id, [])
+    season = _decision_season(s, snapshot_id, season)
     return {"next_season": season, "war_dollar_rate_m": WAR_RATE_M, "items": decision_rows(players, season)}
 
 

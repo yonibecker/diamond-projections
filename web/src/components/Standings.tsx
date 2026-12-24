@@ -4,13 +4,17 @@ import Link from "next/link";
 import { useMemo } from "react";
 import type { TeamsResponse } from "@/lib/types";
 import { DIVISIONS, GAMES, WIN_SD, standings } from "@/lib/standings";
+import { useMeta } from "@/lib/hooks";
 import { fmtWar } from "@/lib/format";
 
 const pct = (p: number) => (p >= 0.995 ? ">99%" : p > 0 && p < 0.005 ? "<1%" : `${Math.round(p * 100)}%`);
 
 /** Projected standings by division, from each club's rostered next-season WAR. */
 export function Standings({ data }: { data: TeamsResponse }) {
-  const rows = useMemo(() => standings(data.items), [data]);
+  const { data: meta } = useMeta();
+  const progress = meta?.season_progress ?? null;
+  const rows = useMemo(() => standings(data.items, progress), [data, progress]);
+  const live = !!progress && Object.keys(progress.records).length > 0;
   const by = new Map(rows.map((r) => [r.org, r]));
   const team = new Map(data.items.map((t) => [t.org, t]));
   const leagueAvg = rows.length ? rows.reduce((a, r) => a + r.war, 0) / rows.length : 0;
@@ -82,11 +86,17 @@ export function Standings({ data }: { data: TeamsResponse }) {
         })}
       </div>
       <p className="note">
-        Wins = 81 + the club&rsquo;s rostered {data.next_season ?? "next-season"} WAR above the league average (
+        {live && (
+          <>
+            Wins so far count as they are; the {Math.round(progress.remaining * 100)}% of {progress.season} still to play is
+            projected as below.{" "}
+          </>
+        )}
+        {live ? "Full-season pace" : "Wins"} = 81 + the club&rsquo;s rostered {data.next_season ?? "next-season"} WAR above the league average (
         {fmtWar(leagueAvg)}), so 1 WAR ≈ 1 win and the league stays at .500 while free agents are unsigned. Rosters are
         players on pre-arb, arb and guaranteed deals today, so clubs with open spots project low until they sign
         someone; try moves in the Planner. Odds come from 10,000 simulated seasons with each club&rsquo;s wins spread
-        ±{WIN_SD} (one standard deviation) around its projection.
+        ±{WIN_SD} (one standard deviation{live ? ", less as games are played" : ""}) around its projection.
       </p>
     </>
   );
