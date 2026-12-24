@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { useMedia, useModal } from "@/lib/useModal";
-import type { HistoryResponse, PlayerDetail } from "@/lib/types";
+import type { HistoryResponse, PlayerDetail, SeasonToDate } from "@/lib/types";
 import { useComps, useHistory, useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
 import { playerCard, slug } from "@/lib/shareCard";
 import { ShareImage } from "./ShareImage";
@@ -119,6 +119,13 @@ export function MetricTiles({ p }: { p: PlayerDetail }) {
       </div>
     </div>
   );
+}
+
+/** ".371 wOBA in 212 PA, expected .342 · +0.7 WAR/yr" */
+export function seasonToDate(s: SeasonToDate): string {
+  const rate = (x: number) => (s.stat === "wOBA" ? x.toFixed(3).replace(/^0/, "") : x.toFixed(2));
+  const vol = s.stat === "wOBA" ? `${Math.round(s.volume)} PA` : `${fmtWar(s.volume)} IP`;
+  return `${rate(s.observed)} ${s.stat} in ${vol}, expected ${rate(s.expected)} · ${signed(s.war_shift)} WAR/yr`;
 }
 
 const signed = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${fmtWar(Math.abs(n))}`;
@@ -306,6 +313,14 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
                   </dd>
                 </>
               )}
+              {p.season_to_date && (
+                <>
+                  <dt>{p.season_to_date.season} so far</dt>
+                  <dd title="His line this season against what his last three seasons implied (regressed). The gap moves every projected season, by an amount fit on past seasons that grows with playing time.">
+                    {seasonToDate(p.season_to_date)}
+                  </dd>
+                </>
+              )}
               {p.p_war2 != null && (
                 <>
                   <dt>2+ WAR career</dt>
@@ -337,6 +352,13 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
               Surplus thru {p.surplus.horizon_through}: {fmtWar(p.surplus.horizon_war.mean)} WAR × $
               {p.surplus.war_dollar_rate_m}M − ${fmtWar(p.surplus.cost_m, 0)}M cost. Range {fmtMoney(p.surplus_m.p10)} to{" "}
               {fmtMoney(p.surplus_m.p90)}.
+              {meta?.season_progress && (
+                <>
+                  {" "}
+                  Totals count the {Math.round(meta.season_progress.remaining * 100)}% of {meta.season_progress.season} still to
+                  play; the chart shows {meta.season_progress.season} at a full-season pace.
+                </>
+              )}
             </div>
             {extra?.(p)}
 

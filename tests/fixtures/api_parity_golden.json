@@ -4045,6 +4045,7 @@
  "team": {
   "ARI": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -4533,6 +4534,7 @@
   },
   "ATH": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -4842,6 +4844,7 @@
   },
   "ATL": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -5482,6 +5485,7 @@
   },
   "BAL": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -5980,6 +5984,7 @@
   },
   "BOS": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -6580,6 +6585,7 @@
   },
   "CHC": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -6730,6 +6736,7 @@
   },
   "CHW": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -7322,6 +7329,7 @@
   },
   "CIN": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -7560,6 +7568,7 @@
   },
   "CLE": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -7911,6 +7920,7 @@
   },
   "COL": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -8765,6 +8775,7 @@
   },
   "DET": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -9213,6 +9224,7 @@
   },
   "HOU": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -9853,6 +9865,7 @@
   },
   "KCR": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -10200,6 +10213,7 @@
   },
   "LAA": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -10748,6 +10762,7 @@
   },
   "LAD": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -11582,6 +11597,7 @@
   },
   "MIA": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -12030,6 +12046,7 @@
   },
   "MIL": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -12239,6 +12256,7 @@
   },
   "MIN": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -12726,6 +12744,7 @@
   },
   "NYM": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -13412,6 +13431,7 @@
   },
   "NYY": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -13770,6 +13790,7 @@
   },
   "PIT": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -14319,6 +14340,7 @@
   },
   "SDP": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -14866,6 +14888,7 @@
   },
   "SFG": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -15172,6 +15195,7 @@
   },
   "SEA": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -15774,6 +15798,7 @@
   },
   "TBR": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -16028,6 +16053,7 @@
   },
   "TEX": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -16475,6 +16501,7 @@
   },
   "TOR": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,
@@ -17223,6 +17250,7 @@
   },
   "WSN": {
    "next_season": 2027,
+   "decision_season": 2027,
    "cbt_thresholds_m": [
     244,
     264,

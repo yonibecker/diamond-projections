@@ -1,4 +1,5 @@
 import { rng } from "./trade";
+import type { SeasonProgress } from "./types";
 
 /** MLB divisions (2026 alignment), in the snapshot's org codes. */
 export const DIVISIONS: { league: "AL" | "NL"; name: string; orgs: string[] }[] = [
@@ -13,6 +14,9 @@ export const DIVISIONS: { league: "AL" | "NL"; name: string; orgs: string[] }[] 
 export const GAMES = 162;
 /** Spread of a club's season win total around its projection: game-to-game luck (~6.4 wins) plus projection error. */
 export const WIN_SD = 8;
+/** WIN_SD split: game-to-game luck shrinks with √(share left), projection error with the share left. */
+const LUCK_SD = 6.4;
+const TALENT_SD = Math.sqrt(WIN_SD ** 2 - LUCK_SD ** 2);
 const SIMS = 10_000;
 
 export interface Standing {
@@ -31,12 +35,34 @@ export interface Standing {
  * no roster yet). Playoff odds come from seeded simulations: each club's
  * wins ~ Normal(projection, WIN_SD); the three division winners and the
  * three best other records in each league make it.
+ *
+ * With the season underway (`progress`), wins already banked count as they
+ * are and only the games left are projected and simulated.
  */
-export function standings(teams: { org: string; roster_war_next: number }[], seed = 7): Standing[] {
+export function standings(
+  teams: { org: string; roster_war_next: number }[],
+  progress: SeasonProgress | null = null,
+  seed = 7,
+): Standing[] {
   const known = teams.filter((t) => DIVISIONS.some((d) => d.orgs.includes(t.org)));
   if (!known.length) return [];
   const mean = known.reduce((a, t) => a + t.roster_war_next, 0) / known.length;
-  const proj = new Map(known.map((t) => [t.org, GAMES / 2 + (t.roster_war_next - mean)]));
+  const share = new Map(
+    known.map((t) => {
+      const rec = progress?.records[t.org];
+      return [t.org, rec ? Math.max(0, 1 - (rec[0] + rec[1]) / GAMES) : 1];
+    }),
+  );
+  const proj = new Map(
+    known.map((t) => {
+      const full = GAMES / 2 + (t.roster_war_next - mean);
+      return [t.org, (progress?.records[t.org]?.[0] ?? 0) + full * share.get(t.org)!];
+    }),
+  );
+  const sd = (org: string) => {
+    const s = share.get(org)!;
+    return Math.sqrt(LUCK_SD ** 2 * s + (TALENT_SD * s) ** 2);
+  };
   const div = new Map<string, number>();
   const po = new Map<string, number>();
   const r = rng(seed);
@@ -46,7 +72,7 @@ export function standings(teams: { org: string; roster_war_next: number }[], see
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
   };
   for (let i = 0; i < SIMS; i++) {
-    const w = new Map([...proj].map(([o, m]) => [o, m + WIN_SD * normal()]));
+    const w = new Map([...proj].map(([o, m]) => [o, m + sd(o) * normal()]));
     for (const league of ["AL", "NL"] as const) {
       const winners: string[] = [];
       for (const d of DIVISIONS.filter((x) => x.league === league)) {

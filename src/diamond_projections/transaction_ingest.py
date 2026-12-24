@@ -373,3 +373,43 @@ def ingest_40man(engine, client: httpx.Client | None = None, today: date | None 
         conn.execute(Roster40Man.__table__.insert(), rows)
     logger.info("40-man rosters: %d players", len(rows))
     return len(rows)
+
+
+def parse_standings(payload: dict, season: int) -> list[dict]:
+    """StatsAPI ``/standings`` -> one {org, season, wins, losses} per club."""
+    from diamond_projections.snapshot import NAME_TO_ABBR
+
+    out = []
+    for div in payload.get("records", []):
+        for t in div.get("teamRecords", []):
+            org = NAME_TO_ABBR.get((t.get("team") or {}).get("name"))
+            if org is not None:
+                out.append({"org": org, "season": int(season), "wins": int(t.get("wins") or 0),
+                            "losses": int(t.get("losses") or 0)})
+    return out
+
+
+def ingest_standings(engine, season: int, client: httpx.Client | None = None,
+                     today: date | None = None) -> int:
+    """Replace ``mlb_standings`` with ``season``'s current records."""
+    from diamond_projections.models import MLBStandings
+
+    own = client is None
+    client = client or httpx.Client(timeout=httpx.Timeout(60.0, connect=10.0), headers=_HEADERS,
+                                    follow_redirects=True)
+    try:
+        r = client.get(f"{_BASE}/standings", params={
+            "leagueId": "103,104", "season": season, "standingsTypes": "regularSeason"})
+        r.raise_for_status()
+        rows = parse_standings(r.json(), season)
+    finally:
+        if own:
+            client.close()
+    if len({x["org"] for x in rows}) < 30:
+        raise RuntimeError(f"standings for only {len({x['org'] for x in rows})} clubs")
+    as_of = today or date.today()
+    MLBStandings.__table__.create(engine, checkfirst=True)   # runs without a manual migration
+    with engine.begin() as conn:
+        conn.execute(MLBStandings.__table__.delete())
+        conn.execute(MLBStandings.__table__.insert(), [{**x, "as_of": as_of} for x in rows])
+    return len(rows)

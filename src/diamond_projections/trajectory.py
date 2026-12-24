@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from diamond_projections import in_season as IS
 from diamond_projections.mlb_features import HORIZON, RETIRED_GAP
 
 N_DRAWS = 1000
@@ -563,10 +564,14 @@ def band(x: np.ndarray, nd: int = 1) -> dict:
             "p90": round(float(p90), nd), "mean": round(float(x.mean()), nd)}
 
 
-def summarize(S: np.ndarray, PL: np.ndarray) -> dict:
-    """RoC / next-3 bands (from summed draws) + per-season marginals."""
-    roc = S.sum(axis=1)
-    n3 = S[:, :3].sum(axis=1)
+def summarize(S: np.ndarray, PL: np.ndarray, remaining: float = 1.0) -> dict:
+    """RoC / next-3 bands (from summed draws) + per-season marginals.
+
+    ``remaining`` < 1 while the first projected season is being played: RoC
+    and next-3 count only that share of it (``in_season``); the per-season
+    marginals stay at a full-season pace."""
+    roc = IS.remaining_draws(S, remaining).sum(axis=1)
+    n3 = IS.next3(S, remaining)
     return {
         "roc": band(roc), "war3": band(n3),
         "roc_mean": float(roc.mean()), "war3_mean": float(n3.mean()),

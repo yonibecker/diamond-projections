@@ -211,7 +211,7 @@ function payroll(players: PlayerDetail[], first: number | null): PayrollSeason[]
     for (const p of players)
       for (const b of seasonsOf(p))
         if (b.season === season && PAID_DECISIONS.includes(b.decision)) {
-          cost += b.cost_m;
+          cost += b.full_cost_m ?? b.cost_m;
           cbt += b.cbt_m ?? b.cost_m;
         }
     out.push({ season, cost_m: roundTo(cost), cbt_m: roundTo(cbt) });
@@ -282,6 +282,11 @@ export function teams(data: FixtureData): TeamsResponse {
   return { next_season: season, cbt_thresholds_m: CBT_THRESHOLDS_M, items };
 }
 
+/** Tender, option and Rule 5 decisions for a season being played were made last winter. */
+function decisionSeason(data: FixtureData, first: number | null): number | null {
+  return first !== null && data.meta.season_progress ? first + 1 : first;
+}
+
 export function team(data: FixtureData, org: string): TeamResponse {
   const code = org.toUpperCase();
   const players = data.players.filter((p) => p.org === code);
@@ -293,12 +298,13 @@ export function team(data: FixtureData, org: string): TeamResponse {
     .sort((a, b) => b.w - a.w || b.p.roc_war.mean - a.p.roc_war.mean || byId(a.p, b.p));
   return {
     next_season: season,
+    decision_season: decisionSeason(data, season),
     cbt_thresholds_m: CBT_THRESHOLDS_M,
     summary: summary(data, code, players, season),
     roster: roster.map(({ p, w }) => ({ ...toRow(p), war_next: roundTo(w, 2) })),
     prospects: farm(players).map(toRow),
-    non_tender: nonTender(roster.map(({ p }) => p), season),
-    rule5: rule5(players, season),
+    non_tender: nonTender(roster.map(({ p }) => p), decisionSeason(data, season)),
+    rule5: rule5(players, decisionSeason(data, season)),
     payroll_rows: payrollRows(players, season),
     forty_man: fortyMan(data, players, season),
   };
@@ -360,7 +366,7 @@ function payrollRows(players: PlayerDetail[], season: number | null): PayrollRow
     const cells: PayrollRow["seasons"] = {};
     for (const b of seasonsOf(p))
       if (b.season >= season && b.season < season + PAYROLL_YEARS && PAID_DECISIONS.includes(b.decision))
-        cells[String(b.season)] = { cost_m: b.cost_m, cbt_m: b.cbt_m ?? b.cost_m, status: b.status, decision: b.decision };
+        cells[String(b.season)] = { cost_m: b.full_cost_m ?? b.cost_m, cbt_m: b.cbt_m ?? b.cost_m, status: b.status, decision: b.decision };
     if (Object.keys(cells).length)
       rows.push({ id: p.id, name: p.name, position: p.position, contract_status: p.contract_status, seasons: cells });
   }
@@ -592,6 +598,7 @@ export function inflate(data: FixtureData, target: number): FixtureData {
       ...data.meta,
       data_updated_at: data.meta.data_updated_at ?? null,
       data_sources: data.meta.data_sources ?? [],
+      season_progress: data.meta.season_progress ?? null,
       population: { total: players.length, prospect: st("prospect"), mlb: st("mlb"), vet: st("vet") },
     },
     draftPicks: data.draftPicks,

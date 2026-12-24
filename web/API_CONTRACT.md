@@ -46,8 +46,8 @@ changes.
 
 | Term | Definition |
 |---|---|
-| **RoC fWAR** (`roc_war`) | Rest-of-career fWAR, from the season after `as_of_date` until retirement. |
-| **Next-3-year fWAR** (`war_3yr`) | Σ fWAR over the next three seasons. |
+| **RoC fWAR** (`roc_war`) | Rest-of-career fWAR, from the season after `as_of_date` until retirement. While a season is being played it is the first season counted, for the share still to play (`/meta.season_progress.remaining`). |
+| **Next-3-year fWAR** (`war_3yr`) | Σ fWAR over the next three seasons. During a season it is a rolling three seasons' worth of games: the rest of this one, the next two, and the matching share of the one after. |
 | **Surplus** (`surplus_m`) | Σ projected fWAR × `war_dollar_rate_m` ($8M), minus the expected cost, over the **surplus horizon**. The horizon is the seasons the current club controls the player: through `guaranteed_through` for players on guaranteed deals, and through the season before `fa_eligible_season` for minor-league, pre-arb, and arb players. Expected cost is guaranteed salary plus projected pre-arb and arb salaries. Free agents have a horizon of zero, so `surplus_m = 0`. The exact salary model is owned by Phase 3 (contract ingest). The API only promises the fields in `SurplusBreakdown`. |
 | **Status** | `prospect`: still rookie-eligible (< 130 MLB AB and < 50 MLB IP). `mlb`: not rookie-eligible, < 6.000 service years. `vet`: >= 6.000 service years. |
 | **Contract status** | `minor_league`: not on a 40-man roster. `pre_arb`: 40-man, < 3.000 service, not Super Two. `arb`: arbitration-eligible, not on a multi-year deal. `guaranteed`: on a multi-year guaranteed MLB deal. `free_agent`: unsigned. |
@@ -143,6 +143,7 @@ Every `RankingRow` field (same values as in `/rankings`), plus:
 | `two_way_sides` | `{hitting: ModelView, pitching: ModelView}` \| null | Two-way players only (a season in the last three with ≥100 PA and ≥20 IP; `position = TWP`): each side's own projection. The headline `roc_war`, `war_3yr`, `surplus_m` and trajectory are both sides added draw by draw, so they are not the sum of these bands' quantiles. Null otherwise and in older snapshots. |
 | `latest_move` | `{date, description}` \| null | The player's latest roster move since Sept 1 of the season just played, from the MLB transactions feed (signing, trade, waiver claim, 40-man add, outright, release). A newer move than the saved payroll page also overrides `org` and `contract_status` (a release → `free_agent`; an MLB signing → `guaranteed`, terms not yet ingested). Retired players are dropped from the rankings. null if none. |
 | `p_war2` | number \| null | Prospects only (`status = prospect`): calibrated chance of a 2+ fWAR career, 0–1. It is the share of the player's simulated careers that reach 2 WAR, recalibrated on walk-forward cohorts. null for other players and in older snapshots. |
+| `season_to_date` | `{season, stat, volume, observed, expected, war_shift}` \| null | In season only: the player's MLB line so far (`stat` is `wOBA` or `FIP`, `volume` is PA or IP), the rate expected before the season, and the WAR per full season the difference moved his projection. null out of season and without an MLB line. |
 
 `Contract`:
 
@@ -324,6 +325,7 @@ One club's page: its `/teams` summary, projected roster and top prospects.
 ```jsonc
 {
   "next_season": 2027,
+  "decision_season": 2027,         // next_season, or the one after while next_season is being played
   "summary": { /* TeamSummary, as in /teams */ },
   "roster": [ { /* RankingRow */, "war_next": 4.3 }, ... ],   // war_next desc, then roc_war.mean desc, then id
   "prospects": [ { /* RankingRow */ }, ... ],                  // top 30 by roc_war.mean desc, then id
@@ -336,18 +338,19 @@ One club's page: its `/teams` summary, projected roster and top prospects.
 }
 ```
 
-- `non_tender`: roster players whose `next_season` row is an arb year with
+- `non_tender`: roster players whose `decision_season` row is an arb year with
   `decision` "non-tendered", or `cost_m` ≥ 0.8 × `value_m`. Worst margin
   (value − cost) first.
 - `rule5`: players with `contract_status` minor_league, not protected, and
-  `rule5_eligible_season` ≤ `next_season` − 1. Top 25 by `roc_war.mean`.
+  `rule5_eligible_season` ≤ `decision_season` − 1. Top 25 by `roc_war.mean`.
   Protected = `options.on_40man`; in snapshots without `options`: MLB
   service, `level` MLB, or a 40-man selection as the latest move.
 - `forty_man`: org players with `options.on_40man`. Out of options first
   (`left` 0 and `optionable`), then by `left` ascending, then `war_next`
   desc, then `id`; players who aren't `optionable` last.
 - `payroll_rows`: every org player with a paid season in the next 5, by
-  next-season cost desc.
+  next-season cost desc. For a season being played, costs are the full
+  season's (`surplus.by_season[].full_cost_m`; its `cost_m` is what is left).
 
 ---
 
@@ -509,7 +512,8 @@ order in this document.
   "validation": [ { "label": "RoC fWAR RMSE (MLB, walk-forward)", "value": null, "note": "Phase 1 pending" } ],
   "is_fixture": false,
   "data_updated_at": "2026-11-12T23:15:59Z",
-  "data_sources": [ { "source": "FanGraphs MLB seasons", "updated_at": "2026-11-12T23:15:55Z" }, ... ]
+  "data_sources": [ { "source": "FanGraphs MLB seasons", "updated_at": "2026-11-12T23:15:55Z" }, ... ],
+  "season_progress": null           // in season: { "season": 2027, "remaining": 0.66, "records": { "NYM": [32, 23], ... } }
 }
 ```
 

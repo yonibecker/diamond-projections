@@ -86,7 +86,7 @@ export function TradeFinderView() {
       for (const r of rows) {
         if (seen.has(r.id)) continue;
         seen.add(r.id);
-        out.push({ id: r.id, position: r.position, surplus: r.surplus_m.mean, war3: r.war_3yr.mean, roster, row: r });
+        out.push({ id: r.id, position: r.position, surplus: r.surplus_m.mean, war3: r.war_3yr.mean, roster: roster && r.status !== "prospect", row: r });
       }
     }
     return out.filter((a) => a.surplus > 0).sort((a, b) => b.surplus - a.surplus);

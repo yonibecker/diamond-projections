@@ -26,3 +26,26 @@ describe("standings", () => {
     expect(standings([...teams, { org: "XXX", roster_war_next: 99 }])).toHaveLength(30);
   });
 });
+
+describe("standings in season", () => {
+  const progress = (w: number, l: number) => ({
+    season: 2027,
+    remaining: 1 - (w + l) / GAMES,
+    records: Object.fromEntries(teams.map((t, i) => [t.org, (i % 2 ? [w, l] : [l, w]) as [number, number]])),
+  });
+
+  it("banks wins and projects only the games left", () => {
+    const s = standings(teams, progress(50, 31));
+    expect(s.reduce((a, t) => a + t.wins, 0)).toBeCloseTo((GAMES / 2) * 30, 6);
+    const full = standings(teams);
+    expect(s[1].wins).toBeCloseTo(50 + full[1].wins / 2, 6);
+  });
+
+  it("is certain once every game is played", () => {
+    const recs = progress(0, 0);
+    teams.forEach((t, i) => (recs.records[t.org] = [60 + i, 102 - i]));
+    const s = standings(teams, { ...recs, remaining: 0 });
+    expect(s.map((t) => t.wins)).toEqual(teams.map((_, i) => 60 + i));
+    expect(new Set(s.map((t) => t.p_division))).toEqual(new Set([0, 1]));
+  });
+});

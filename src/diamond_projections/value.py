@@ -240,7 +240,8 @@ def surplus_value(war_by_season: Mapping[int, float | Sequence[float]],
                   *,
                   start_season: int | None = None,
                   service_years: float = 0.0,
-                  dollars_per_war: float = DOLLARS_PER_WAR) -> SurplusResult:
+                  dollars_per_war: float = DOLLARS_PER_WAR,
+                  underway: tuple[int, float] | None = None) -> SurplusResult:
     """Surplus value ($M) of a player to his current club.
 
     ``war_by_season`` maps future season → projected WAR, as a float
@@ -252,6 +253,11 @@ def surplus_value(war_by_season: Mapping[int, float | Sequence[float]],
     ``start_season`` with ``service_years`` of service. Only seasons
     >= ``start_season`` count (default: the first projected season).
     Option and control rules are documented in the block comment above.
+
+    ``underway=(season, remaining)`` marks a season being played: its WAR
+    must already be cut to what is left, its salary is charged for the
+    ``remaining`` share only, and its tender / option / opt-out decision has
+    been made (he is on the club), so none is modeled.
     """
     w_seasons, w_mat = _normalize_war(war_by_season) if war_by_season else ([], np.zeros((1, 0)))
     n = w_mat.shape[0]
@@ -272,6 +278,9 @@ def surplus_value(war_by_season: Mapping[int, float | Sequence[float]],
     total = np.zeros(n)
     by_season: list[SeasonSurplus] = []
     controlled = 0
+
+    def _left(season: int) -> float:
+        return underway[1] if underway is not None and season == underway[0] else 1.0
 
     def _add(c: ContractYear, decision: str, cost: np.ndarray, counts_value: bool):
         nonlocal total, controlled
@@ -297,12 +306,29 @@ def surplus_value(war_by_season: Mapping[int, float | Sequence[float]],
         if c.status == STATUS_FREE_AGENT:
             break
 
+        left = _left(c.season)
+        if underway is not None and c.season == underway[0] and c.status not in (
+                STATUS_GUARANTEED, STATUS_PRE_ARB):
+            if c.status == STATUS_ARB:
+                if salary is None:
+                    share = ARB_SHARE_OF_VALUE.get(c.arb_year or 1, ARB_SHARE_OF_VALUE[3])
+                    cost = np.maximum(league_minimum(c.season) * left,
+                                      share * np.maximum(war, 0.0) * dollars_per_war)
+                else:
+                    cost = np.full(n, float(salary) * left)
+                _add(c, "controlled", cost, True)
+            else:
+                _add(c, "stays" if c.status == STATUS_OPT_OUT else "exercised",
+                     np.full(n, float(salary or 0.0) * left), True)
+            i += 1
+            continue
+
         if c.status == STATUS_GUARANTEED:
-            _add(c, "guaranteed", np.full(n, float(salary or 0.0)), True)
+            _add(c, "guaranteed", np.full(n, float(salary or 0.0) * left), True)
 
         elif c.status == STATUS_PRE_ARB:
             cost = salary if salary is not None else league_minimum(c.season)
-            _add(c, "controlled", np.full(n, float(cost)), True)
+            _add(c, "controlled", np.full(n, float(cost) * left), True)
 
         elif c.status == STATUS_ARB:
             floor = league_minimum(c.season)

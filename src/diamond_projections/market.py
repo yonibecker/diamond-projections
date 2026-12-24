@@ -76,6 +76,8 @@ def deals(con, war: dict) -> pd.DataFrame:
 
 def fit(d: pd.DataFrame) -> dict | None:
     """Least-squares market curves; None with too few deals to fit."""
+    if d.empty:   # no contracts ingested
+        return None
     d = d[d["wwar"] >= MIN_WWAR]
     if len(d) < 10:
         return None

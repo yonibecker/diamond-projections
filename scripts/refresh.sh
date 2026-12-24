@@ -170,6 +170,23 @@ fi
     osascript -e "display notification \"Re-save RosterResource payroll pages: $CLUBS\" with title \"Diamond Projections\"" 2>/dev/null || true
   fi
 
+  # 1f. In season: current records, which say how much of the season is left
+  #     (in_season.py). Without them the snapshot falls back to the calendar.
+  if [ "$MONTH" -ge 3 ] && [ "$MONTH" -le 10 ]; then
+    echo "--- ingest-standings"
+    $PY -m diamond_projections.cli ingest-standings --season "$CURRENT_YEAR" \
+        || echo "ingest-standings failed (non-fatal); season progress uses the last pull or the calendar"
+  fi
+  # 1g. Just after the season: the finished season's FanGraphs lines and OAA.
+  #     Only then do the MLB models move on to next year. Not pulled in
+  #     season (partial lines aren't used). FanGraphs may block it (403): the
+  #     snapshot warns and keeps projecting from the last complete season.
+  if [ "$MONTH" -eq 10 ] && [ "$((10#$(date +%d)))" -ge 5 ] || [ "$MONTH" -eq 11 ]; then
+    echo "--- ingest-mlb-seasons $CURRENT_YEAR"
+    $PY -m diamond_projections.cli ingest-mlb-seasons --start "$CURRENT_YEAR" --end "$CURRENT_YEAR" \
+        || echo "ingest-mlb-seasons failed (non-fatal); MLB models stay on the last complete season"
+  fi
+
   # 2. Recompute MiLBe factors. Cheap and worth doing daily so projections
   #    pick up the latest in-season transitions, even if the in-season
   #    cells are mostly fallback until ~July.
@@ -257,6 +274,13 @@ fi
   echo "--- deploy_vercel --api-only"
   "$PROJECT_DIR/scripts/deploy_vercel.sh" --api-only || \
     echo "deploy_vercel failed (non-fatal); live site keeps the previous snapshot"
+
+  # 6c. Private backup of the DB to ~/Diamond Projections backups (or DIAMOND_BACKUP_DIR).
+  echo "--- backup_db"
+  if ! $PY "$PROJECT_DIR/scripts/backup_db.py"; then
+    echo "backup_db failed (non-fatal); the DB has no fresh backup"
+    osascript -e 'display notification "Database backup failed. See the refresh log." with title "Diamond Projections"' 2>/dev/null || true
+  fi
 
   # 7. Snapshot a version stamp so every projection can be traced back.
   STAMP_FILE="$PROJECT_DIR/data/refresh_stamp.txt"

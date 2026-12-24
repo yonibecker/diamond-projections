@@ -335,7 +335,7 @@ def test_filters_shape(client):
 def test_meta_matches_fixture(client):
     # Fixture snapshots carry no ingest timestamps.
     assert client.get("/v1/meta").json() == {**FX["meta"], "data_updated_at": None,
-                                             "data_sources": []}
+                                             "data_sources": [], "season_progress": None}
 
 
 def _images(p: dict) -> dict:

@@ -127,7 +127,7 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 # 6: /signals, /available, FA last_org + qo_eligible; 7: /decisions;
 # 8: /draft-picks; 9: options, team forty_man; 10: free-agent market AAV;
 # 11: qo_history, contract incentives).
-RESPONSE_REVISION = 11
+RESPONSE_REVISION = 12
 
 
 def _etag(snap: store.Snapshot) -> str:
