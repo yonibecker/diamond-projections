@@ -4,7 +4,15 @@ import { FilterBar } from "./FilterBar";
 import { BandBar } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
 import { Deferrals, ModelViews, SideViews } from "./DetailPanel";
+import { PlayerView } from "./PlayerView";
 import type { FiltersResponse, PlayerDetail, RankingsQuery, TrajectoryResponse } from "@/lib/types";
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "fx-0001" }),
+  usePathname: () => "/players/fx-0001",
+  useRouter: () => ({ push: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 const options: FiltersResponse = {
   positions: [
@@ -135,5 +143,18 @@ describe("Deferrals", () => {
     } as unknown as PlayerDetail;
     render(<dl><Deferrals p={p} /></dl>);
     expect(screen.getByText("Deferred").nextSibling?.textContent).toMatch(/\$68 million deferred annually .*present value/);
+  });
+});
+
+describe("PlayerView", () => {
+  it("shows a player's career stats, outlook and comps", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    render(<PlayerView />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Aaron Winslow" })).toBeInTheDocument();
+    const stats = await screen.findByRole("region", { name: "Career stats" });
+    expect(within(stats).getByRole("columnheader", { name: "ERA" })).toBeInTheDocument();
+    expect(within(stats).getAllByText("MLB").length).toBeGreaterThan(0);
+    expect(await screen.findByRole("region", { name: "Projection by season" })).toBeInTheDocument();
+    expect(await screen.findByText("Comparable players")).toBeInTheDocument();
   });
 });

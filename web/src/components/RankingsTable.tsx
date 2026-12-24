@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import type { RankingRow, SortKey, SortOrder } from "@/lib/types";
-import { fmtMoney, fmtRankDelta, fmtWar } from "@/lib/format";
+import { fmtMoney, fmtRankDelta, fmtWar, playerHref } from "@/lib/format";
 import { STATUS_LABEL } from "@/lib/labels";
 import { Avatar, BandBar, OrgLabel, StatusChip } from "./bits";
 
@@ -166,16 +167,18 @@ export function RankingsTable({
                       className={`avatar${compareSet.has(r.id) ? " cmp" : ""}`}
                     />
                     <div>
-                      <button
-                        type="button"
+                      {/* Selected first, so Back returns to this row. */}
+                      <Link
+                        href={playerHref(r.id)}
+                        prefetch={false}
                         className="name row-btn"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onSelect(r.id, { open: true });
+                          onSelect(r.id);
                         }}
                       >
                         {r.name}
-                      </button>
+                      </Link>
                       <div className="sub">
                         {r.position}
                         <span className="sep">·</span>

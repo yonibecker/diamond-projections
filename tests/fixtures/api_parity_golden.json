@@ -21201,6 +21201,758 @@
   "since": "2026-10-13",
   "items": []
  },
+ "player_stats": {
+  "fx-0001": {
+   "player_id": "fx-0001",
+   "batting": [],
+   "pitching": [
+    {
+     "year": 2026,
+     "level": "MLB",
+     "age": 32,
+     "teams": [
+      "FA"
+     ],
+     "g": 59,
+     "gs": 0,
+     "sv": 1,
+     "ip": 58.2,
+     "era": 4.71,
+     "whip": 1.07,
+     "k9": 11.4,
+     "bb9": 3.8,
+     "hr9": 0.9,
+     "fip": 4.43,
+     "mlb_eq": null,
+     "war": 0.6
+    },
+    {
+     "year": 2025,
+     "level": "MLB",
+     "age": 31,
+     "teams": [
+      "FA"
+     ],
+     "g": 64,
+     "gs": 0,
+     "sv": 1,
+     "ip": 63.2,
+     "era": 2.86,
+     "whip": 1.3,
+     "k9": 8.7,
+     "bb9": 2.2,
+     "hr9": 1.2,
+     "fip": 3.2,
+     "mlb_eq": null,
+     "war": 0.6
+    },
+    {
+     "year": 2024,
+     "level": "MLB",
+     "age": 30,
+     "teams": [
+      "FA"
+     ],
+     "g": 66,
+     "gs": 0,
+     "sv": 5,
+     "ip": 66,
+     "era": 3.78,
+     "whip": 1.28,
+     "k9": 11.8,
+     "bb9": 3.1,
+     "hr9": 1.2,
+     "fip": 4.57,
+     "mlb_eq": null,
+     "war": 1.2
+    },
+    {
+     "year": 2023,
+     "level": "MLB",
+     "age": 29,
+     "teams": [
+      "FA"
+     ],
+     "g": 65,
+     "gs": 0,
+     "sv": 5,
+     "ip": 65,
+     "era": 2.82,
+     "whip": 1.36,
+     "k9": 10.4,
+     "bb9": 3.6,
+     "hr9": 1.3,
+     "fip": 3.02,
+     "mlb_eq": null,
+     "war": 1.1
+    },
+    {
+     "year": 2022,
+     "level": "MLB",
+     "age": 28,
+     "teams": [
+      "FA"
+     ],
+     "g": 60,
+     "gs": 0,
+     "sv": 3,
+     "ip": 60,
+     "era": 3.21,
+     "whip": 1.26,
+     "k9": 11.2,
+     "bb9": 3.1,
+     "hr9": 0.6,
+     "fip": 3.03,
+     "mlb_eq": null,
+     "war": 1
+    },
+    {
+     "year": 2021,
+     "level": "MLB",
+     "age": 27,
+     "teams": [
+      "FA"
+     ],
+     "g": 60,
+     "gs": 0,
+     "sv": 6,
+     "ip": 60,
+     "era": 3.37,
+     "whip": 1.19,
+     "k9": 7.1,
+     "bb9": 2.7,
+     "hr9": 0.7,
+     "fip": 3.66,
+     "mlb_eq": null,
+     "war": 1.3
+    },
+    {
+     "year": 2020,
+     "level": "MLB",
+     "age": 26,
+     "teams": [
+      "FA"
+     ],
+     "g": 24,
+     "gs": 0,
+     "sv": 8,
+     "ip": 24.1,
+     "era": 3.88,
+     "whip": 1.11,
+     "k9": 10.1,
+     "bb9": 3.7,
+     "hr9": 0.7,
+     "fip": 3.95,
+     "mlb_eq": null,
+     "war": 0.5
+    },
+    {
+     "year": 2019,
+     "level": "MLB",
+     "age": 25,
+     "teams": [
+      "FA"
+     ],
+     "g": 64,
+     "gs": 0,
+     "sv": 3,
+     "ip": 64.1,
+     "era": 3.49,
+     "whip": 1.4,
+     "k9": 9.2,
+     "bb9": 2.1,
+     "hr9": 0.7,
+     "fip": 2.89,
+     "mlb_eq": null,
+     "war": 0.8
+    },
+    {
+     "year": 2018,
+     "level": "MLB",
+     "age": 24,
+     "teams": [
+      "FA"
+     ],
+     "g": 53,
+     "gs": 0,
+     "sv": 4,
+     "ip": 53,
+     "era": 3.76,
+     "whip": 1.09,
+     "k9": 11.2,
+     "bb9": 4.1,
+     "hr9": 1.4,
+     "fip": 3.86,
+     "mlb_eq": null,
+     "war": 0.9
+    },
+    {
+     "year": 2017,
+     "level": "MLB",
+     "age": 23,
+     "teams": [
+      "FA"
+     ],
+     "g": 60,
+     "gs": 0,
+     "sv": 8,
+     "ip": 59.2,
+     "era": 4.38,
+     "whip": 1.11,
+     "k9": 8.8,
+     "bb9": 2,
+     "hr9": 1.3,
+     "fip": 3.09,
+     "mlb_eq": null,
+     "war": 0.4
+    },
+    {
+     "year": 2016,
+     "level": "MLB",
+     "age": 22,
+     "teams": [
+      "FA"
+     ],
+     "g": 17,
+     "gs": 0,
+     "sv": 4,
+     "ip": 17.1,
+     "era": 3.38,
+     "whip": 1.05,
+     "k9": 9.4,
+     "bb9": 2.4,
+     "hr9": 1.1,
+     "fip": 4.38,
+     "mlb_eq": null,
+     "war": 0.1
+    },
+    {
+     "year": 2015,
+     "level": "AAA",
+     "age": 21,
+     "teams": [
+      "FA AAA affiliate"
+     ],
+     "g": 127,
+     "gs": 0,
+     "sv": 9,
+     "ip": 127.1,
+     "era": 2.8,
+     "whip": 1.31,
+     "k9": 8.4,
+     "bb9": 3.1,
+     "hr9": 0.8,
+     "fip": 3.04,
+     "mlb_eq": 4.01,
+     "war": null
+    },
+    {
+     "year": 2014,
+     "level": "AA",
+     "age": 20,
+     "teams": [
+      "FA AA affiliate"
+     ],
+     "g": 49,
+     "gs": 0,
+     "sv": 0,
+     "ip": 49.1,
+     "era": 4.22,
+     "whip": 1.06,
+     "k9": 9.2,
+     "bb9": 4.4,
+     "hr9": 0.8,
+     "fip": 2.94,
+     "mlb_eq": 4.51,
+     "war": null
+    },
+    {
+     "year": 2013,
+     "level": "A+",
+     "age": 19,
+     "teams": [
+      "FA A+ affiliate"
+     ],
+     "g": 104,
+     "gs": 0,
+     "sv": 3,
+     "ip": 104,
+     "era": 3,
+     "whip": 1.16,
+     "k9": 10.4,
+     "bb9": 2.6,
+     "hr9": 1.5,
+     "fip": 3.12,
+     "mlb_eq": 4.65,
+     "war": null
+    },
+    {
+     "year": 2012,
+     "level": "A",
+     "age": 18,
+     "teams": [
+      "FA A affiliate"
+     ],
+     "g": 77,
+     "gs": 0,
+     "sv": 4,
+     "ip": 77.1,
+     "era": 3.99,
+     "whip": 1.22,
+     "k9": 8.5,
+     "bb9": 2.1,
+     "hr9": 1.5,
+     "fip": 4.24,
+     "mlb_eq": 5.51,
+     "war": null
+    }
+   ]
+  },
+  "fx-0002": {
+   "player_id": "fx-0002",
+   "batting": [
+    {
+     "year": 2026,
+     "level": "CPX",
+     "age": 19,
+     "teams": [
+      "PIT CPX affiliate"
+     ],
+     "pa": 248,
+     "avg": 0.252,
+     "obp": 0.355,
+     "slg": 0.472,
+     "hr": 3,
+     "sb": 11,
+     "cs": 1,
+     "bb_pct": 0.1267,
+     "k_pct": 0.2668,
+     "mlb_eq": 0.28,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2025,
+     "level": "DSL",
+     "age": 18,
+     "teams": [
+      "PIT DSL affiliate"
+     ],
+     "pa": 452,
+     "avg": 0.276,
+     "obp": 0.338,
+     "slg": 0.381,
+     "hr": 10,
+     "sb": 2,
+     "cs": 1,
+     "bb_pct": 0.0742,
+     "k_pct": 0.2189,
+     "mlb_eq": 0.283,
+     "wrc_plus": null,
+     "war": null
+    }
+   ],
+   "pitching": []
+  },
+  "fx-0003": {
+   "player_id": "fx-0003",
+   "batting": [
+    {
+     "year": 2026,
+     "level": "MLB",
+     "age": 24,
+     "teams": [
+      "SFG"
+     ],
+     "pa": 359,
+     "avg": 0.257,
+     "obp": 0.336,
+     "slg": 0.444,
+     "hr": 15,
+     "sb": 10,
+     "cs": 1,
+     "bb_pct": 0.0954,
+     "k_pct": 0.2174,
+     "mlb_eq": null,
+     "wrc_plus": 110,
+     "war": 0.5
+    },
+    {
+     "year": 2025,
+     "level": "AAA",
+     "age": 23,
+     "teams": [
+      "SFG AAA affiliate"
+     ],
+     "pa": 461,
+     "avg": 0.274,
+     "obp": 0.37,
+     "slg": 0.433,
+     "hr": 6,
+     "sb": 3,
+     "cs": 1,
+     "bb_pct": 0.1214,
+     "k_pct": 0.1852,
+     "mlb_eq": 0.29,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2024,
+     "level": "AA",
+     "age": 22,
+     "teams": [
+      "SFG AA affiliate"
+     ],
+     "pa": 351,
+     "avg": 0.246,
+     "obp": 0.343,
+     "slg": 0.444,
+     "hr": 17,
+     "sb": 3,
+     "cs": 2,
+     "bb_pct": 0.1183,
+     "k_pct": 0.2095,
+     "mlb_eq": 0.309,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2023,
+     "level": "A+",
+     "age": 21,
+     "teams": [
+      "SFG A+ affiliate"
+     ],
+     "pa": 170,
+     "avg": 0.281,
+     "obp": 0.37,
+     "slg": 0.457,
+     "hr": 8,
+     "sb": 7,
+     "cs": 2,
+     "bb_pct": 0.1124,
+     "k_pct": 0.2495,
+     "mlb_eq": 0.251,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2022,
+     "level": "A",
+     "age": 20,
+     "teams": [
+      "SFG A affiliate"
+     ],
+     "pa": 445,
+     "avg": 0.257,
+     "obp": 0.349,
+     "slg": 0.483,
+     "hr": 18,
+     "sb": 12,
+     "cs": 4,
+     "bb_pct": 0.1125,
+     "k_pct": 0.2489,
+     "mlb_eq": 0.297,
+     "wrc_plus": null,
+     "war": null
+    }
+   ],
+   "pitching": []
+  },
+  "fx-0004": {
+   "player_id": "fx-0004",
+   "batting": [
+    {
+     "year": 2026,
+     "level": "AA",
+     "age": 23,
+     "teams": [
+      "TEX AA affiliate"
+     ],
+     "pa": 198,
+     "avg": 0.283,
+     "obp": 0.384,
+     "slg": 0.461,
+     "hr": 5,
+     "sb": 10,
+     "cs": 2,
+     "bb_pct": 0.1297,
+     "k_pct": 0.2002,
+     "mlb_eq": 0.322,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2025,
+     "level": "A+",
+     "age": 22,
+     "teams": [
+      "TEX A+ affiliate"
+     ],
+     "pa": 464,
+     "avg": 0.26,
+     "obp": 0.355,
+     "slg": 0.499,
+     "hr": 22,
+     "sb": 18,
+     "cs": 1,
+     "bb_pct": 0.1175,
+     "k_pct": 0.2309,
+     "mlb_eq": 0.242,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2024,
+     "level": "A",
+     "age": 21,
+     "teams": [
+      "TEX A affiliate"
+     ],
+     "pa": 400,
+     "avg": 0.275,
+     "obp": 0.321,
+     "slg": 0.378,
+     "hr": 6,
+     "sb": 13,
+     "cs": 2,
+     "bb_pct": 0.0531,
+     "k_pct": 0.2331,
+     "mlb_eq": 0.31,
+     "wrc_plus": null,
+     "war": null
+    },
+    {
+     "year": 2023,
+     "level": "CPX",
+     "age": 20,
+     "teams": [
+      "TEX CPX affiliate"
+     ],
+     "pa": 278,
+     "avg": 0.257,
+     "obp": 0.329,
+     "slg": 0.385,
+     "hr": 9,
+     "sb": 6,
+     "cs": 0,
+     "bb_pct": 0.0855,
+     "k_pct": 0.2474,
+     "mlb_eq": 0.256,
+     "wrc_plus": null,
+     "war": null
+    }
+   ],
+   "pitching": []
+  },
+  "fx-0005": {
+   "player_id": "fx-0005",
+   "batting": [],
+   "pitching": [
+    {
+     "year": 2026,
+     "level": "MLB",
+     "age": 28,
+     "teams": [
+      "ARI"
+     ],
+     "g": 33,
+     "gs": 33,
+     "sv": 0,
+     "ip": 175,
+     "era": 3.93,
+     "whip": 1.33,
+     "k9": 7.3,
+     "bb9": 2.1,
+     "hr9": 0.5,
+     "fip": 4.52,
+     "mlb_eq": null,
+     "war": 0.6
+    },
+    {
+     "year": 2025,
+     "level": "MLB",
+     "age": 27,
+     "teams": [
+      "ARI"
+     ],
+     "g": 26,
+     "gs": 26,
+     "sv": 0,
+     "ip": 137.2,
+     "era": 4.17,
+     "whip": 1.29,
+     "k9": 11.8,
+     "bb9": 2.4,
+     "hr9": 1.5,
+     "fip": 4.68,
+     "mlb_eq": null,
+     "war": 0.6
+    },
+    {
+     "year": 2024,
+     "level": "MLB",
+     "age": 26,
+     "teams": [
+      "ARI"
+     ],
+     "g": 28,
+     "gs": 28,
+     "sv": 0,
+     "ip": 148,
+     "era": 4.15,
+     "whip": 1.03,
+     "k9": 7.5,
+     "bb9": 2.9,
+     "hr9": 0.5,
+     "fip": 3.81,
+     "mlb_eq": null,
+     "war": 0.2
+    },
+    {
+     "year": 2023,
+     "level": "MLB",
+     "age": 25,
+     "teams": [
+      "ARI"
+     ],
+     "g": 33,
+     "gs": 33,
+     "sv": 0,
+     "ip": 174,
+     "era": 4.45,
+     "whip": 1.36,
+     "k9": 9.1,
+     "bb9": 4.2,
+     "hr9": 1.5,
+     "fip": 4.69,
+     "mlb_eq": null,
+     "war": 0.5
+    },
+    {
+     "year": 2022,
+     "level": "MLB",
+     "age": 24,
+     "teams": [
+      "ARI"
+     ],
+     "g": 28,
+     "gs": 28,
+     "sv": 0,
+     "ip": 148.2,
+     "era": 3.52,
+     "whip": 1.3,
+     "k9": 10,
+     "bb9": 3.4,
+     "hr9": 0.7,
+     "fip": 4.76,
+     "mlb_eq": null,
+     "war": 0.5
+    },
+    {
+     "year": 2021,
+     "level": "MLB",
+     "age": 23,
+     "teams": [
+      "ARI"
+     ],
+     "g": 17,
+     "gs": 17,
+     "sv": 0,
+     "ip": 92.1,
+     "era": 4.58,
+     "whip": 1.29,
+     "k9": 10.2,
+     "bb9": 3.1,
+     "hr9": 0.9,
+     "fip": 3.6,
+     "mlb_eq": null,
+     "war": 0.1
+    },
+    {
+     "year": 2020,
+     "level": "AAA",
+     "age": 22,
+     "teams": [
+      "ARI AAA affiliate"
+     ],
+     "g": 24,
+     "gs": 24,
+     "sv": 0,
+     "ip": 124.2,
+     "era": 4.21,
+     "whip": 1.05,
+     "k9": 7.6,
+     "bb9": 2.1,
+     "hr9": 1,
+     "fip": 4.42,
+     "mlb_eq": 5.11,
+     "war": null
+    },
+    {
+     "year": 2019,
+     "level": "AA",
+     "age": 21,
+     "teams": [
+      "ARI AA affiliate"
+     ],
+     "g": 24,
+     "gs": 24,
+     "sv": 0,
+     "ip": 129.2,
+     "era": 2.85,
+     "whip": 1.1,
+     "k9": 7.3,
+     "bb9": 3.4,
+     "hr9": 1,
+     "fip": 4.17,
+     "mlb_eq": 4.98,
+     "war": null
+    },
+    {
+     "year": 2018,
+     "level": "A+",
+     "age": 20,
+     "teams": [
+      "ARI A+ affiliate"
+     ],
+     "g": 24,
+     "gs": 24,
+     "sv": 0,
+     "ip": 127,
+     "era": 4.35,
+     "whip": 1.04,
+     "k9": 11.4,
+     "bb9": 2,
+     "hr9": 1.3,
+     "fip": 4.67,
+     "mlb_eq": 4.05,
+     "war": null
+    },
+    {
+     "year": 2017,
+     "level": "A",
+     "age": 19,
+     "teams": [
+      "ARI A affiliate"
+     ],
+     "g": 15,
+     "gs": 15,
+     "sv": 0,
+     "ip": 79,
+     "era": 4.78,
+     "whip": 1.22,
+     "k9": 10.3,
+     "bb9": 3,
+     "hr9": 1.2,
+     "fip": 3.41,
+     "mlb_eq": 5.56,
+     "war": null
+    }
+   ]
+  }
+ },
  "history": {
   "fx-0001": {
    "player_id": "fx-0001",

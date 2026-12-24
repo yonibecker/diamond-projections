@@ -45,6 +45,7 @@ from sqlalchemy import text
 from diamond_projections import in_season as IS
 from diamond_projections import market as MK
 from diamond_projections import pick_value as PV
+from diamond_projections import player_stats
 from diamond_projections import trajectory as T
 from diamond_projections import value as V
 from diamond_projections.mlb_features import HORIZON, RETIRED_GAP, classify_players
@@ -665,6 +666,19 @@ def _fg_span(inp: Inputs, mlbam) -> tuple[int | None, int | None]:
     return int(min(yrs)), (None if last > inp.data_through - RETIRED_GAP else last)
 
 
+def one_per_player(comps: list[dict]) -> list[dict]:
+    """One row per comp player: the models match player-seasons, so a star can
+    match several times. Keeps his most similar season (``comps`` is sorted)
+    and adds up his weight. Display only; the draws use every match."""
+    best: dict[str, dict] = {}
+    for c in comps:
+        if c["comp_key"] in best:
+            best[c["comp_key"]]["weight"] = round(best[c["comp_key"]]["weight"] + c["weight"], 5)
+        else:
+            best[c["comp_key"]] = dict(c)
+    return list(best.values())
+
+
 def prospect_comps(proj: dict, row: pd.Series, inp: Inputs, pid_to_draft: dict,
                    player_type: str, first_season: int) -> list[dict]:
     comps = proj["comps"]
@@ -698,7 +712,7 @@ def prospect_comps(proj: dict, row: pd.Series, inp: Inputs, pid_to_draft: dict,
             "weight": round(float(w[i]), 5),
         })
     out.sort(key=lambda d: -d["similarity"])
-    return out[:COMPS_STORED]
+    return one_per_player(out)[:COMPS_STORED]
 
 
 def mlb_comps(proj: dict, model, inp: Inputs, player_type: str) -> list[dict]:
@@ -726,7 +740,7 @@ def mlb_comps(proj: dict, model, inp: Inputs, player_type: str) -> list[dict]:
             "weight": round(float(c["weight"]), 5),
         })
     out.sort(key=lambda d: -d["similarity"])
-    return out[:COMPS_STORED]
+    return one_per_player(out)[:COMPS_STORED]
 
 
 # ---------------------------------------------------------------------------
@@ -1350,9 +1364,12 @@ def build_snapshot(*, as_of: date | None = None, data_through: int | None = None
         # /draft-picks: surplus value of a draft pick by slot (pick_value.py).
         "draft_picks": _draft_picks(engine, inp.data_through),
     }
+    stats = player_stats.build(
+        engine, [(it["row"]["id"], it["player_id"], it["mlbam"], it["row"]["player_type"])
+                 for it in items])
     # A --limit run is partial: never make it current, prune or add history from it.
     snap_id = write_snapshot(engine, items, meta, as_of, keep_snapshots=keep_snapshots,
-                             current=not limit)
+                             current=not limit, stats=stats)
     t_end = time.time()
     return {"snapshot_id": snap_id, "n": len(items), "meta": meta, "items": items,
             "timing_s": {"total": round(t_end - t0, 1), "projection": round(t_proj - t0, 1),
@@ -1451,12 +1468,13 @@ def history_rows(snap_id: int, as_of: date, model_version: str, proj_rows: list[
 
 
 def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
-                   keep_snapshots: int = 2, current: bool = True) -> int:
+                   keep_snapshots: int = 2, current: bool = True,
+                   stats: dict[str, dict] | None = None) -> int:
     """Insert everything and flip ``is_current`` inside one transaction.
     ``current=False`` (a partial debug run) only inserts the rows."""
     from diamond_projections.models import (
-        PlayerComp, PlayerProjection, PlayerProjectionHistory, PlayerTrajectoryPoint,
-        ProjectionSnapshot,
+        PlayerComp, PlayerProjection, PlayerProjectionHistory, PlayerStatLines,
+        PlayerTrajectoryPoint, ProjectionSnapshot,
     )
 
     with engine.begin() as conn:
@@ -1536,6 +1554,13 @@ def write_snapshot(engine, items: list[dict], meta: dict, as_of: date,
         hist = history_rows(snap_id, as_of, meta["model_version"], proj_rows, last)
         if hist:
             conn.execute(PlayerProjectionHistory.__table__.insert(), hist)
+        if stats is not None:
+            # Also created by Alembic; here so a daily refresh doesn't need a migration run.
+            PlayerStatLines.__table__.create(conn, checkfirst=True)
+            conn.execute(PlayerStatLines.__table__.delete())
+            conn.execute(PlayerStatLines.__table__.insert(), [
+                {"player_key": k, "stats_json": json.dumps(v, ensure_ascii=False, default=_json_default)}
+                for k, v in stats.items()])
         conn.execute(text("update projection_snapshots set is_current = 0 where id != :s"),
                      {"s": snap_id})
         conn.execute(text("update projection_snapshots set is_current = 1 where id = :s"),

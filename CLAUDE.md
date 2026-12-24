@@ -429,6 +429,27 @@ Model 4.3.0, `RESPONSE_REVISION` 12, Alembic `c0e2a4b6d8f1` (`mlb_standings`).
   put the DB in a GitHub release (`scripts/snapshot_db.py` does): the repo is
   public and the DB holds FanGraphs data.
 
+### Player page (2026-12-24)
+
+`/players/<id>` (`PlayerView`, `RESPONSE_REVISION` 13). Clicking a player's
+name in Rankings (or Enter on the selected row) opens it; clicking elsewhere in
+the row still previews him in the side panel, which links to it.
+- Shows career stats, the trajectory, a season-by-season table (WAR, range,
+  chance he plays, salary, surplus), bio, every panel fact, projection history
+  and up to 30 comps. `PlayerFacts`, `SurplusNote` and `CompsList` are shared
+  with `DetailPanel`.
+- **Stats** (`player_stats.py`, `GET /players/{id}/stats`): `build-snapshot`
+  writes `player_stat_lines` (Alembic `d1f3b5c7e9a2`, created if missing), one
+  JSON row per player, ~17 MB for the population; `build_api_db.py` copies it.
+  Hitters show PA, not games: `ingest-stats` never updated `seasons.games`
+  after the first pull (fixed 2026-12-24, but 2026 rows stay stale until
+  re-pulled). FV and tool grades are not shown.
+- **Comps list each player once** (`snapshot.one_per_player`). The kNN matches
+  player-seasons, so Witt's 30 comps were ~18 players (Altuve twice). Display
+  only: the draws still use every match. Whether capping matches per player
+  would improve accuracy hasn't been tested.
+- Fixture lines: `web/scripts/generate-stats-fixture.mjs`.
+
 ### Phase 3: contracts + surplus value (built 2026-11-12)
 
 **Source: FanGraphs RosterResource payroll pages**

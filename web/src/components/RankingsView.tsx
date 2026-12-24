@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import type { RankingsQuery, SortKey } from "@/lib/types";
 import { parseQuery, serializeQuery, SORTS } from "@/lib/query";
 import { useFilters, useRankings } from "@/lib/hooks";
@@ -13,6 +13,7 @@ import { ComparePanel } from "./ComparePanel";
 import { HelpOverlay } from "./HelpOverlay";
 import { KeyboardBar } from "./KeyboardBar";
 import { SERIES } from "./bits";
+import { playerHref } from "@/lib/format";
 import { downloadCsv, fetchAll, toCsv } from "@/lib/csv";
 
 const MAX_COMPARE = 4;
@@ -34,6 +35,7 @@ const isTyping = (t: EventTarget | null) =>
 const isNarrow = () => window.matchMedia("(max-width: 900px)").matches;
 
 export function RankingsView() {
+  const router = useRouter();
   const sp = useSearchParams();
   const query = useMemo(() => parseQuery(new URLSearchParams(sp.toString())), [sp]);
   const sort = query.sort ?? "roc_war";
@@ -190,7 +192,8 @@ export function RankingsView() {
       } else if (k === "x" || k === "X") {
         setCompare([]);
       } else if (k === "Enter") {
-        if (selectedId && isNarrow()) setSheetOpen(true);
+        // On a focused link or button, Enter is that control's own.
+        if (selectedId && !(e.target instanceof Element && e.target.closest("a, button"))) router.push(playerHref(selectedId));
       } else if (k === "Escape") {
         if (openFilter) setOpenFilter(null);
         else if (sheetOpen) setSheetOpen(false);
@@ -200,7 +203,7 @@ export function RankingsView() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [move, helpOpen, compareOpen, openFilter, setSort, sort, selectedId, toggleCompare, compareIds, setCompare, sheetOpen]);
+  }, [router, move, helpOpen, compareOpen, openFilter, setSort, sort, selectedId, toggleCompare, compareIds, setCompare, sheetOpen]);
 
   const compareNames = useMemo(() => {
     const byId = new Map(rows.map((r) => [r.id, r.name]));

@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # Rebuilt by build-snapshot; ~60% of the DB. The projection history stays.
-REBUILT = ("player_comps", "player_trajectory_points", "player_projections", "projection_snapshots")
+REBUILT = ("player_stat_lines", "player_comps", "player_trajectory_points", "player_projections", "projection_snapshots")
 KEEP_DAILY, KEEP_MONTHLY = 5, 6
 _NAME = re.compile(r"^diamond-(\d{4}-\d{2}-\d{2})\.db\.gz$")
 

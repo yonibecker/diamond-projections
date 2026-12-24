@@ -107,6 +107,12 @@ def test_history_parity(client):
         assert client.get(f"/v1/players/{pid}/history").json() == expected
 
 
+def test_player_stats_parity(client):
+    for pid, expected in GOLDEN["player_stats"].items():
+        assert client.get(f"/v1/players/{pid}/stats").json() == expected
+    _err(client.get("/v1/players/nope/stats"), 404, "not_found")
+
+
 def test_team_and_history_not_found(client):
     _err(client.get("/v1/teams/ZZZ"), 404, "not_found")
     _err(client.get("/v1/players/nope/history"), 404, "not_found")

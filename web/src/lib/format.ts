@@ -15,6 +15,9 @@ export function fmtMoney(n: number): string {
   return `${r > 0 ? "+" : "−"}$${Math.abs(r)}M`;
 }
 
+/** A player's full page. */
+export const playerHref = (id: string) => `/players/${encodeURIComponent(id)}`;
+
 export function initials(name: string): string {
   return name
     .replace(/#\d+$/, "")

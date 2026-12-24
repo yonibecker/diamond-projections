@@ -18,6 +18,7 @@ import type {
   HistoryResponse,
   MetaResponse,
   PlayerDetail,
+  PlayerStatsResponse,
   RankingRow,
   RankingsQuery,
   RankingsResponse,
@@ -45,6 +46,8 @@ export interface FixtureData {
   meta: MetaResponse;
   draftPicks: DraftPicksResponse;
   market: MarketModel | null;
+  /** Career lines by player id. */
+  stats?: Record<string, Omit<PlayerStatsResponse, "player_id">>;
 }
 
 export class NotFoundError extends Error {
@@ -472,6 +475,11 @@ export function freeAgents(data: FixtureData): FreeAgentsResponse {
     })
     .sort((a, b) => b.war_3yr.mean - a.war_3yr.mean || byId(a, b));
   return { first_season: first, war_dollar_rate_m: WAR_RATE_M, items, market_model: data.market };
+}
+
+export function playerStats(data: FixtureData, id: string): PlayerStatsResponse {
+  if (!data.players.some((x) => x.id === id)) throw new NotFoundError(`player ${id} not found`);
+  return { player_id: id, ...(data.stats?.[id] ?? { batting: [], pitching: [] }) };
 }
 
 /** Fixtures have one snapshot, so each player's history is one point. */

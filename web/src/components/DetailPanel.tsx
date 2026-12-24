@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { useRef } from "react";
 import { useMedia, useModal } from "@/lib/useModal";
-import type { HistoryResponse, PlayerDetail, SeasonToDate } from "@/lib/types";
+import type { Comp, HistoryResponse, PlayerDetail, SeasonToDate } from "@/lib/types";
 import { useComps, useHistory, useMeta, usePlayer, useTrajectory } from "@/lib/hooks";
 import { playerCard, slug } from "@/lib/shareCard";
 import { ShareImage } from "./ShareImage";
-import { fmtDate, fmtEra, fmtMoney, fmtOptions, fmtQOs, fmtWar } from "@/lib/format";
+import { fmtDate, fmtEra, fmtMoney, fmtOptions, fmtQOs, fmtWar, playerHref } from "@/lib/format";
 import { CONTRACT_LABEL } from "@/lib/labels";
 import { Avatar, OrgLabel, StatusChip } from "./bits";
 import { TrajectoryChart } from "./TrajectoryChart";
@@ -188,6 +188,137 @@ export function History({ h }: { h: HistoryResponse }) {
   );
 }
 
+/** Everything the snapshot knows about him, one line each. */
+export function PlayerFacts({ p }: { p: PlayerDetail }) {
+  return (
+    <dl className="d-facts">
+      <dt>Ranks</dt>
+      <dd>
+        #{p.ranks.roc_war} RoC · #{p.ranks.war_3yr} 3-yr · #{p.ranks.surplus} surplus
+      </dd>
+      <dt>Service</dt>
+      <dd>
+        {p.service_time.display}
+        {p.debut_season ? ` · debut ${p.debut_season}` : ""}
+        {p.career_war ? ` · ${fmtWar(p.career_war)} career fWAR` : ""}
+      </dd>
+      <dt>Contract</dt>
+      <dd>{contractLine(p)}</dd>
+      {p.contract.deferrals && <Deferrals p={p} />}
+      {p.contract.incentives && (
+        <>
+          <dt>Incentives</dt>
+          <dd title="As listed on the payroll page; surplus doesn't count incentives.">{p.contract.incentives}</dd>
+        </>
+      )}
+      {p.latest_move && (
+        <>
+          <dt>Latest move</dt>
+          <dd title="From MLB's transactions feed. A move newer than the saved contract data also updates the org and contract status.">
+            <time dateTime={p.latest_move.date}>{fmtDate(p.latest_move.date)}</time>: {p.latest_move.description}
+          </dd>
+        </>
+      )}
+      {p.qo_history && p.qo_history.length > 0 && (
+        <>
+          <dt>Qualifying offer</dt>
+          <dd title="A player can receive the qualifying offer once in his career (since 2017). From MLB.com's yearly QO decisions.">
+            {fmtQOs(p.qo_history)}
+          </dd>
+        </>
+      )}
+      {/* A free agent is trivially off every 40-man roster. */}
+      {p.options && p.contract_status !== "free_agent" && (
+        <>
+          <dt>40-man</dt>
+          <dd title="Option years: a season with 20+ days on optional assignment (MLB transactions since 2010). A fourth option year isn't modeled.">
+            {fmtOptions(p.options)}
+          </dd>
+        </>
+      )}
+      {p.season_to_date && (
+        <>
+          <dt>{p.season_to_date.season} so far</dt>
+          <dd title="His line this season against what his last three seasons implied (regressed). The gap moves every projected season, by an amount fit on past seasons that grows with playing time.">
+            {seasonToDate(p.season_to_date)}
+          </dd>
+        </>
+      )}
+      {p.p_war2 != null && (
+        <>
+          <dt>2+ WAR career</dt>
+          <dd title="Share of this player's simulated careers that reach 2 fWAR, calibrated on past prospects.">
+            {Math.round(p.p_war2 * 100)}% chance
+          </dd>
+        </>
+      )}
+      {p.contract.options.length > 0 && (
+        <>
+          <dt>Options</dt>
+          <dd>{p.contract.options.join("; ")}</dd>
+        </>
+      )}
+      <dt>Model</dt>
+      <dd>
+        {p.model_source === "blend"
+          ? `blend · ${Math.round(p.mlb_model_weight * 100)}% MLB comps`
+          : p.model_source === "mlb"
+            ? "MLB comp model"
+            : "prospect comp model"}
+      </dd>
+      {p.model_views && <ModelViews p={p} />}
+      {p.two_way_sides && <SideViews p={p} />}
+    </dl>
+  );
+}
+
+/** How surplus was reached, and what the totals count during a season. */
+export function SurplusNote({ p }: { p: PlayerDetail }) {
+  const { data: meta } = useMeta();
+  return (
+    <div className="foot-note" style={{ marginTop: -8 }}>
+      Surplus thru {p.surplus.horizon_through}: {fmtWar(p.surplus.horizon_war.mean)} WAR × $
+      {p.surplus.war_dollar_rate_m}M − ${fmtWar(p.surplus.cost_m, 0)}M cost. Range {fmtMoney(p.surplus_m.p10)} to{" "}
+      {fmtMoney(p.surplus_m.p90)}.
+      {meta?.season_progress && (
+        <>
+          {" "}
+          Totals count the {Math.round(meta.season_progress.remaining * 100)}% of {meta.season_progress.season} still to
+          play; the chart shows {meta.season_progress.season} at a full-season pace.
+        </>
+      )}
+    </div>
+  );
+}
+
+export function CompsList({ comps }: { comps: Comp[] }) {
+  return (
+    <ul className="comps">
+      {comps.map((c, i) => (
+        <li key={`${c.comp_id}-${c.match_season}`} title={`Matched at age ${c.match_age} (${c.match_season}); weight ${(c.weight * 100).toFixed(1)}%`}>
+          <span className="cr">{i + 1}</span>
+          <span className="cn">
+            {c.name}
+            <span className="era">
+            {fmtEra(c.debut_season, c.final_season)}
+            {c.match_age != null && ` · at ${c.match_age}`}
+          </span>
+          </span>
+          <span className="cw">
+            {fmtWar(c.outcome_war)} WAR
+            {c.outcome_censored && (
+              <span className="cens" title="Still active: outcome is a lower bound">
+                +
+              </span>
+            )}
+          </span>
+          <span className="cs">{Math.round(c.similarity * 100)}%</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function Skeleton() {
   return (
     <div aria-busy="true">
@@ -250,7 +381,9 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
             <div className="d-head">
               <Avatar src={p.headshot_url} name={p.name} className="d-avatar" />
               <div style={{ minWidth: 0 }}>
-                <h2>{p.name}</h2>
+                <h2>
+                  <Link href={playerHref(p.id)}>{p.name}</Link>
+                </h2>
                 <div className="d-sub">
                   {p.position}
                   <span className="sep">·</span>
@@ -268,98 +401,10 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
                 </div>
               </div>
             </div>
-            <dl className="d-facts">
-              <dt>Ranks</dt>
-              <dd>
-                #{p.ranks.roc_war} RoC · #{p.ranks.war_3yr} 3-yr · #{p.ranks.surplus} surplus
-              </dd>
-              <dt>Service</dt>
-              <dd>
-                {p.service_time.display}
-                {p.debut_season ? ` · debut ${p.debut_season}` : ""}
-                {p.career_war ? ` · ${fmtWar(p.career_war)} career fWAR` : ""}
-              </dd>
-              <dt>Contract</dt>
-              <dd>{contractLine(p)}</dd>
-              {p.contract.deferrals && <Deferrals p={p} />}
-              {p.contract.incentives && (
-                <>
-                  <dt>Incentives</dt>
-                  <dd title="As listed on the payroll page; surplus doesn't count incentives.">{p.contract.incentives}</dd>
-                </>
-              )}
-              {p.latest_move && (
-                <>
-                  <dt>Latest move</dt>
-                  <dd title="From MLB's transactions feed. A move newer than the saved contract data also updates the org and contract status.">
-                    <time dateTime={p.latest_move.date}>{fmtDate(p.latest_move.date)}</time>: {p.latest_move.description}
-                  </dd>
-                </>
-              )}
-              {p.qo_history && p.qo_history.length > 0 && (
-                <>
-                  <dt>Qualifying offer</dt>
-                  <dd title="A player can receive the qualifying offer once in his career (since 2017). From MLB.com's yearly QO decisions.">
-                    {fmtQOs(p.qo_history)}
-                  </dd>
-                </>
-              )}
-              {/* A free agent is trivially off every 40-man roster. */}
-              {p.options && p.contract_status !== "free_agent" && (
-                <>
-                  <dt>40-man</dt>
-                  <dd title="Option years: a season with 20+ days on optional assignment (MLB transactions since 2010). A fourth option year isn't modeled.">
-                    {fmtOptions(p.options)}
-                  </dd>
-                </>
-              )}
-              {p.season_to_date && (
-                <>
-                  <dt>{p.season_to_date.season} so far</dt>
-                  <dd title="His line this season against what his last three seasons implied (regressed). The gap moves every projected season, by an amount fit on past seasons that grows with playing time.">
-                    {seasonToDate(p.season_to_date)}
-                  </dd>
-                </>
-              )}
-              {p.p_war2 != null && (
-                <>
-                  <dt>2+ WAR career</dt>
-                  <dd title="Share of this player's simulated careers that reach 2 fWAR, calibrated on past prospects.">
-                    {Math.round(p.p_war2 * 100)}% chance
-                  </dd>
-                </>
-              )}
-              {p.contract.options.length > 0 && (
-                <>
-                  <dt>Options</dt>
-                  <dd>{p.contract.options.join("; ")}</dd>
-                </>
-              )}
-              <dt>Model</dt>
-              <dd>
-                {p.model_source === "blend"
-                  ? `blend · ${Math.round(p.mlb_model_weight * 100)}% MLB comps`
-                  : p.model_source === "mlb"
-                    ? "MLB comp model"
-                    : "prospect comp model"}
-              </dd>
-              {p.model_views && <ModelViews p={p} />}
-              {p.two_way_sides && <SideViews p={p} />}
-            </dl>
+            <PlayerFacts p={p} />
 
             <MetricTiles p={p} />
-            <div className="foot-note" style={{ marginTop: -8 }}>
-              Surplus thru {p.surplus.horizon_through}: {fmtWar(p.surplus.horizon_war.mean)} WAR × $
-              {p.surplus.war_dollar_rate_m}M − ${fmtWar(p.surplus.cost_m, 0)}M cost. Range {fmtMoney(p.surplus_m.p10)} to{" "}
-              {fmtMoney(p.surplus_m.p90)}.
-              {meta?.season_progress && (
-                <>
-                  {" "}
-                  Totals count the {Math.round(meta.season_progress.remaining * 100)}% of {meta.season_progress.season} still to
-                  play; the chart shows {meta.season_progress.season} at a full-season pace.
-                </>
-              )}
-            </div>
+            <SurplusNote p={p} />
             {extra?.(p)}
 
             <div className="section-title">
@@ -401,32 +446,16 @@ export function DetailPanel({ id, open, onClose, inCompare = false, compareFull 
               </span>
             </div>
             {compsData ? (
-              <ul className="comps">
-                {compsData.comps.map((c, i) => (
-                  <li key={`${c.comp_id}-${c.match_season}`} title={`Matched at age ${c.match_age} (${c.match_season}); weight ${(c.weight * 100).toFixed(1)}%`}>
-                    <span className="cr">{i + 1}</span>
-                    <span className="cn">
-                      {c.name}
-                      <span className="era">{fmtEra(c.debut_season, c.final_season)}</span>
-                    </span>
-                    <span className="cw">
-                      {fmtWar(c.outcome_war)} WAR
-                      {c.outcome_censored && (
-                        <span className="cens" title="Still active: outcome is a lower bound">
-                          +
-                        </span>
-                      )}
-                    </span>
-                    <span className="cs">{Math.round(c.similarity * 100)}%</span>
-                  </li>
-                ))}
-              </ul>
+              <CompsList comps={compsData.comps} />
             ) : (
               <div className="skeleton" style={{ height: 200 }} />
             )}
-            <div className="foot-note">Outcome = fWAR after the matched age. + = still active (lower bound).</div>
+            <div className="foot-note">Each comp at his most similar age; outcome = fWAR after it. + = still active (lower bound).</div>
 
             <div className="detail-actions">
+              <Link className="btn primary" href={playerHref(p.id)}>
+                Full profile
+              </Link>
               {!switching && meta && (
                 <ShareImage
                   filename={`${slug(p.name)}-projection.png`}

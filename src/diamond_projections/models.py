@@ -741,6 +741,16 @@ class PlayerComp(Base):
     weight = Column(Float, nullable=False)
 
 
+class PlayerStatLines(Base):
+    """Career stat lines per ranked player (``player_stats.build``), as the
+    JSON the API serves. Replaced whole by each current snapshot."""
+
+    __tablename__ = "player_stat_lines"
+
+    player_key = Column(String, primary_key=True)
+    stats_json = Column(Text, nullable=False)
+
+
 class Roster40Man(Base):
     """Current 40-man rosters from MLB StatsAPI (2026-12-07), replaced whole
     at each ``ingest-transactions``. Drives the options block and the team

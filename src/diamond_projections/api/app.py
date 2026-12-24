@@ -126,8 +126,8 @@ def _int(request: Request, name: str, default: int, lo: int, hi: int | None) -> 
 # 5: payroll, non-tenders, Rule 5, /free-agents, detail by_season + dist;
 # 6: /signals, /available, FA last_org + qo_eligible; 7: /decisions;
 # 8: /draft-picks; 9: options, team forty_man; 10: free-agent market AAV;
-# 11: qo_history, contract incentives).
-RESPONSE_REVISION = 12
+# 11: qo_history, contract incentives; 12: season progress; 13: player stats).
+RESPONSE_REVISION = 13
 
 
 def _etag(snap: store.Snapshot) -> str:
@@ -263,6 +263,14 @@ def create_app(db_path: str | Path | None = None, cors_origins: list[str] | None
             snap = store.current_snapshot(s)
             _require_player(s, snap, player_id)
             body = store.history(s, player_id)
+        return _cached(request, snap, body)
+
+    @v1.get("/players/{player_id}/stats")
+    def player_stats(request: Request, player_id: str):
+        with Session(engine) as s:
+            snap = store.current_snapshot(s)
+            _require_player(s, snap, player_id)
+            body = store.player_stats(s, player_id)
         return _cached(request, snap, body)
 
     @v1.get("/teams")

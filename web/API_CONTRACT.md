@@ -244,7 +244,9 @@ The player's nearest historical neighbours. Returns `404` for an unknown id.
   This is the quantity the comp model aggregates. For prospect-model comps,
   the matched point is the comp's matching dev stage.
 - `outcome_censored` is true when the comp is still active, so the outcome is a lower bound.
-- `weight` is the comp's normalised kNN weight over all `k` neighbours.
+- `weight` is the comp's normalised kNN weight over all `k` neighbours. The models
+  match player-seasons; each player is listed once, at his most similar season,
+  with the weights of all his matches added up.
 - For `blend` players, the list comes from whichever model carries more weight. Ties go to `mlb`.
 
 ---
@@ -275,6 +277,33 @@ consecutive points always differ. Fixture snapshots have one point.
 ```
 
 404 `not_found` when the player is not in the current snapshot.
+
+---
+
+## `GET /players/{id}/stats`
+
+Career stat lines, one per season and level, newest season first and highest
+level first within a season. `404` for an unknown id; empty lists when there
+are none (or the snapshot predates them).
+
+```jsonc
+{
+  "player_id": "m677951",
+  "batting": [ { "year": 2024, "level": "MLB", "age": 24, "teams": ["Kansas City Royals"],
+                 "pa": 709, "avg": 0.332, "obp": 0.389, "slg": 0.588, "hr": 32, "sb": 31, "cs": 12,
+                 "bb_pct": 0.0804, "k_pct": 0.1495, "wrc_plus": 168, "war": 10.4, "mlb_eq": null } ],
+  "pitching": [ { "year": 2025, "level": "AAA", "age": 23, "teams": ["Nashville Sounds"],
+                  "g": 13, "gs": 12, "sv": 0, "ip": 63.1, "era": 2.13, "whip": 1.09, "k9": 11.4,
+                  "bb9": 4.4, "hr9": 0.6, "fip": 2.92, "war": null, "mlb_eq": 3.61 } ]
+}
+```
+
+- `level` is a `Level` or `College`. `ip` uses box-score thirds (63.1 = 63⅓).
+- `wrc_plus` and `war` are MLB only (FanGraphs), null until a season's lines
+  are ingested. `mlb_eq` is minors only: wOBA (batting) or FIP (pitching)
+  translated to MLB, null under 20 PA / 10 IP. MLB seasons before 2005 have only FanGraphs' figures.
+- A hitter's pitching appears only for seasons with 20+ IP, a pitcher's
+  batting only with 100+ PA.
 
 ---
 

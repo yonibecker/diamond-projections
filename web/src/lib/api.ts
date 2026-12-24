@@ -15,6 +15,7 @@ import type {
   HistoryResponse,
   MetaResponse,
   PlayerDetail,
+  PlayerStatsResponse,
   RankingsQuery,
   RankingsResponse,
   SignalsResponse,
@@ -55,7 +56,7 @@ async function http<T>(path: string): Promise<T> {
 let fixturePromise: Promise<{ api: typeof import("./fixture-api"); data: FixtureData }> | null = null;
 function fixtures() {
   fixturePromise ??= (async () => {
-    const [api, players, trajectories, comps, meta, draftPicks, market] = await Promise.all([
+    const [api, players, trajectories, comps, meta, draftPicks, market, stats] = await Promise.all([
       import("./fixture-api"),
       import("../../fixtures/players.json"),
       import("../../fixtures/trajectories.json"),
@@ -63,6 +64,7 @@ function fixtures() {
       import("../../fixtures/meta.json"),
       import("../../fixtures/draft_picks.json"),
       import("../../fixtures/market.json"),
+      import("../../fixtures/stats.json"),
     ]);
     const base = {
       players: players.default,
@@ -71,6 +73,7 @@ function fixtures() {
       meta: meta.default,
       draftPicks: draftPicks.default,
       market: market.default,
+      stats: stats.default,
     } as unknown as FixtureData;
     const rows = Number(process.env.NEXT_PUBLIC_FIXTURE_ROWS ?? 0);
     return { api, data: api.inflate(base, rows) };
@@ -112,6 +115,10 @@ export const api = {
   history(id: string): Promise<HistoryResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.history(data, id));
     return http(`/players/${enc(id)}/history`);
+  },
+  playerStats(id: string): Promise<PlayerStatsResponse> {
+    if (USING_FIXTURES) return local(({ api, data }) => api.playerStats(data, id));
+    return http(`/players/${enc(id)}/stats`);
   },
   teams(): Promise<TeamsResponse> {
     if (USING_FIXTURES) return local(({ api, data }) => api.teams(data));

@@ -1100,3 +1100,21 @@ ul.pkg .tag {
 .calib-tick { font-size: 10px; fill: var(--fg-mute); font-family: var(--font-mono); }
 .calib-axis { font-size: 10.5px; fill: var(--fg-dim); }
 @media (max-width: 700px) { .calib-grid { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Player page (2026-12-24) ---- */
+a.row-btn, .d-head h2 a { color: inherit; text-decoration: none; }
+a.row-btn:hover, .d-head h2 a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.detail-actions a.btn { text-decoration: none; }
+.player-head { flex-wrap: wrap; margin-bottom: 14px; }
+.player-head .who { flex: 1; min-width: 0; }
+.player-head p.d-sub { font-size: 12.5px; }
+.player-head .detail-actions { margin: 0; padding: 0; border: 0; }
+.page > .d-metrics { border: 1px solid var(--border); border-radius: var(--r-panel); overflow: hidden; margin: 0 0 16px; }
+.player-cols > div { min-width: 0; }
+table.grid.stats td { white-space: nowrap; }
+table.grid.stats tr.mlb td { color: var(--fg); }
+table.grid.stats .team-cell { max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+table.grid td.yr { font-family: var(--font-mono); font-size: 12px; color: var(--fg); }
+@media (max-width: 640px) {
+  .player-head .detail-actions { width: 100%; }
+}

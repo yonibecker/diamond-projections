@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 const KEYS: [string[], string][] = [
   [["J", "↓"], "Next row"],
   [["K", "↑"], "Previous row"],
-  [["Enter"], "Open detail (phone layout)"],
+  [["Enter"], "Open the player's full page"],
   [["/"], "Search players"],
   [["F"], "Open filters (F again cycles)"],
   [["S"], "Cycle sort: RoC → 3-yr → Surplus"],

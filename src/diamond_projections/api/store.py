@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from sqlalchemy import Engine, and_, asc, create_engine, desc, func, or_, select
+from sqlalchemy import Engine, and_, asc, create_engine, desc, func, inspect, or_, select
 from sqlalchemy.orm import Session
 
 from diamond_projections.api.labels import (
@@ -33,6 +33,7 @@ from diamond_projections.models import (
     PlayerComp,
     PlayerProjection,
     PlayerProjectionHistory,
+    PlayerStatLines,
     PlayerTrajectoryPoint,
     ProjectionSnapshot,
 )
@@ -706,6 +707,16 @@ def free_agents(s: Session, snapshot_id: int, market_model: dict | None = None) 
     items.sort(key=lambda r: (-r["war_3yr"]["mean"], r["id"]))
     return {"first_season": first, "war_dollar_rate_m": rate, "items": items,
             "market_model": market_model}
+
+
+def player_stats(s: Session, player_key: str) -> dict:
+    """Career lines; empty when the DB predates ``player_stat_lines``."""
+    raw = None
+    if inspect(s.get_bind()).has_table(PlayerStatLines.__tablename__):
+        raw = s.execute(select(PlayerStatLines.stats_json).where(
+            PlayerStatLines.player_key == player_key)).scalar_one_or_none()
+    body = json.loads(raw) if raw else {"batting": [], "pitching": []}
+    return {"player_id": player_key, **body}
 
 
 def history(s: Session, player_key: str) -> dict:

@@ -17,8 +17,9 @@ import comps from "../fixtures/comps.json";
 import meta from "../fixtures/meta.json";
 import draftPicks from "../fixtures/draft_picks.json";
 import market from "../fixtures/market.json";
+import stats from "../fixtures/stats.json";
 
-const data = { players, trajectories, comps, meta, draftPicks, market } as unknown as fx.FixtureData;
+const data = { players, trajectories, comps, meta, draftPicks, market, stats } as unknown as fx.FixtureData;
 
 const CASES: Record<string, string>[] = [
   {},
@@ -80,6 +81,7 @@ const out = {
   signals: fx.signals(data),
   decisions: fx.decisions(data),
   available: fx.available(data),
+  player_stats: Object.fromEntries(data.players.slice(0, 5).map((p) => [p.id, fx.playerStats(data, p.id)])),
   history: Object.fromEntries(data.players.slice(0, 5).map((p) => [p.id, fx.history(data, p.id)])),
 };
 const dest = resolve(__dirname, "../../tests/fixtures/api_parity_golden.json");

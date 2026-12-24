@@ -15,6 +15,8 @@ TABLES = ("projection_snapshots", "player_projections",
           "player_trajectory_points", "player_comps")
 # Copied whole: it spans snapshots (only rows where a projection moved).
 HISTORY = "player_projection_history"
+# Also whole; absent until the first snapshot that writes it.
+STATS = "player_stat_lines"
 
 
 def main() -> None:
@@ -29,7 +31,7 @@ def main() -> None:
         "select id from projection_snapshots where is_current = 1").fetchone()
     ddl = [r[0] for r in src.execute(
         "select sql from sqlite_master where sql is not null and tbl_name in (%s)"
-        % ",".join("?" * (len(TABLES) + 1)), (*TABLES, HISTORY))]
+        % ",".join("?" * (len(TABLES) + 2)), (*TABLES, HISTORY, STATS))]
     src.close()
     out = sqlite3.connect(f"file:{a.out}", uri=True)   # uri: lets attach use mode=ro
     for stmt in ddl:
@@ -39,8 +41,9 @@ def main() -> None:
                 " where id = ?", (snap,))
     for t in TABLES[1:]:
         out.execute(f"insert into {t} select * from src.{t} where snapshot_id = ?", (snap,))
-    if ddl and any(HISTORY in d for d in ddl):
-        out.execute(f"insert into {HISTORY} select * from src.{HISTORY}")
+    for t in (HISTORY, STATS):
+        if any(t in d for d in ddl):
+            out.execute(f"insert into {t} select * from src.{t}")
     out.commit()
     out.execute("detach database src")
     out.execute("vacuum")

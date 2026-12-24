@@ -21,6 +21,7 @@ from diamond_projections.models import (
     PlayerComp,
     PlayerProjection,
     PlayerProjectionHistory,
+    PlayerStatLines,
     PlayerTrajectoryPoint,
     ProjectionSnapshot,
 )
@@ -32,6 +33,7 @@ SNAPSHOT_TABLES = [
     PlayerTrajectoryPoint.__table__,
     PlayerComp.__table__,
     PlayerProjectionHistory.__table__,
+    PlayerStatLines.__table__,
 ]
 
 
@@ -72,6 +74,7 @@ def load_fixture_snapshot(
     meta = _read(fixtures_dir, "meta.json")
     draft_picks = _read(fixtures_dir, "draft_picks.json")
     market = _read(fixtures_dir, "market.json")
+    stats = _read(fixtures_dir, "stats.json")
 
     with Session(engine) as s, s.begin():
         current = s.execute(
@@ -107,8 +110,10 @@ def load_fixture_snapshot(
         # One history point per fixture player: the fixture snapshot itself.
         s.execute(delete(PlayerProjectionHistory).where(
             PlayerProjectionHistory.player_key.in_([p["id"] for p in players])))
+        s.execute(delete(PlayerStatLines))
         for p in players:
             key = p["id"]
+            s.add(PlayerStatLines(player_key=key, stats_json=json.dumps(stats[key])))
             s.add(PlayerProjectionHistory(
                 snapshot_id=snap.id, player_key=key, as_of_date=snap.as_of_date,
                 model_version=meta["model_version"], roc_mean=p["roc_war"]["mean"],

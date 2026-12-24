@@ -254,6 +254,53 @@ export interface PlayerDetail extends RankingRow {
   season_to_date?: SeasonToDate | null;
 }
 
+/** One season at one level; rates are fractions, null when the source has no figure. */
+interface StatLineBase {
+  year: number;
+  level: Level | "College";
+  age: number | null;
+  /** Clubs that season at that level, in order. */
+  teams: string[];
+  /** Minors only: wOBA / FIP translated to the MLB scale, as the prospect model reads it. */
+  mlb_eq: number | null;
+  /** MLB fWAR; null in the minors and for a season without FanGraphs data. */
+  war: number | null;
+}
+
+export interface BattingLine extends StatLineBase {
+  pa: number;
+  avg: number | null;
+  obp: number | null;
+  slg: number | null;
+  hr: number | null;
+  sb: number | null;
+  cs: number | null;
+  bb_pct: number | null;
+  k_pct: number | null;
+  wrc_plus: number | null;
+}
+
+export interface PitchingLine extends StatLineBase {
+  g: number;
+  gs: number;
+  sv: number | null;
+  /** Box-score innings: 6.2 is six and two thirds. */
+  ip: number;
+  era: number | null;
+  whip: number | null;
+  k9: number | null;
+  bb9: number | null;
+  hr9: number | null;
+  fip: number | null;
+}
+
+/** Newest season first, highest level first within a season. */
+export interface PlayerStatsResponse {
+  player_id: string;
+  batting: BattingLine[];
+  pitching: PitchingLine[];
+}
+
 export interface SeasonToDate {
   season: number;
   stat: "wOBA" | "FIP";

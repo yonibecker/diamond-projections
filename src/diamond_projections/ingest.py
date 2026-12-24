@@ -339,6 +339,12 @@ def _parse_season_year(season_str) -> int:
     return int(str(season_str).split(".")[0])
 
 
+def _refresh_games(season: Season, stat: dict) -> None:
+    """Games played on an existing season (never down: a two-way player's
+    batting and pitching lines share the row)."""
+    season.games = max(season.games or 0, stat.get("gamesPlayed") or 0) or None
+
+
 def _update_batting_stats(row, stat: dict) -> None:
     """Refresh fields on an existing BattingStats row from a fresh
     API split. Used by the daily-refresh path so re-fetched in-season
@@ -416,6 +422,7 @@ def _store_batting_splits(
         if existing_list:
             # Use the first existing season record for this key
             season_rec = existing_list[0]
+            _refresh_games(season_rec, stat)
         else:
             # Determine stint_order: count how many stints already exist for this key
             stint_order = len(existing_list) + 1
@@ -512,6 +519,7 @@ def _store_pitching_splits(
 
         if existing_list:
             season_rec = existing_list[0]
+            _refresh_games(season_rec, stat)
         else:
             # Determine stint_order: count how many stints already exist for this key
             stint_order = len(existing_list) + 1
