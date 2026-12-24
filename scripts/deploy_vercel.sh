@@ -43,12 +43,19 @@ fi
 # name, and its .vercel/ link is kept between runs.
 STAGE="$ROOT/build/diamond-projections-api"
 mkdir -p "$STAGE"
-rm -rf "$STAGE/diamond_projections" "$STAGE/snapshot.db"
+# Wipe everything but the .vercel project link: `vercel deploy` uploads the
+# whole directory, so any stray leftover file (e.g. a past macOS "file 2.db"
+# copy conflict) silently inflates the bundle past the function size cap.
+find "$STAGE" -mindepth 1 -maxdepth 1 ! -name .vercel -exec rm -rf {} +
 cp "$ROOT"/deploy/vercel-api/{index.py,requirements.txt} "$STAGE/"
 mkdir -p "$STAGE/diamond_projections"
 cp "$ROOT"/src/diamond_projections/{__init__,config,models}.py "$STAGE/diamond_projections/"
 rsync -a --exclude __pycache__ "$ROOT/src/diamond_projections/api" "$STAGE/diamond_projections/"
 "$PY" "$ROOT/scripts/build_api_db.py" "$STAGE/snapshot.db"
+# Gzipped (~5.5x smaller): the raw snapshot now runs ~100 MB, which pushed
+# the bundled function over Vercel's 225 MB cap. index.py decompresses to
+# /tmp on cold start.
+gzip -9 -f "$STAGE/snapshot.db"
 
 echo "--- deploy API"
 (cd "$STAGE" && vercel deploy --prod --yes --env "DIAMOND_API_CORS_ORIGINS=$WEB_URL")
